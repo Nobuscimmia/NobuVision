@@ -10,6 +10,8 @@ built with Flutter for Windows and Android.
 
 **English** · [Italiano](README.it.md)
 
+[**⬇ Download for Windows & Android**](../../releases/latest) · [How to install](#download--install)
+
 ![Version](https://img.shields.io/badge/version-0.3.10-E8B84A)
 ![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
@@ -63,6 +65,45 @@ native and multi-platform.
     <td align="center"><b>Library</b>: categories, types, genres, decades and sources</td>
   </tr>
 </table>
+
+## Download & install
+
+Get the latest version from the **[Releases](../../releases/latest)** page.
+
+### Windows 10 / 11 (64-bit)
+
+1. Download **`NobuVision-Setup-<version>.exe`**.
+2. Run it. The installer is not code-signed, so Windows may show
+   *"Windows protected your PC"*: click **More info → Run anyway**.
+3. Accept the administrator prompt (the app installs in *Program Files*)
+   and follow the wizard (Italian or English).
+4. Open **NobuVision** from the Start menu or the desktop shortcut.
+
+To update, run the new installer over the old one: library, profiles and
+settings are kept. To uninstall, use *Settings → Apps* in Windows.
+
+### Android 7.0+ / Android TV
+
+1. Download **`NobuVision-<version>.apk`** on the phone (or copy it there).
+2. Open it. The first time, Android asks to **allow installs from this
+   source** (your browser or file manager): turn it on and go back.
+3. Tap **Install**. Ignore the Play Protect warning, if any: the app is
+   not on the Play Store, so Google doesn't know it.
+
+On **Android TV**, install it with a file manager or `adb install NobuVision-<version>.apk`,
+then turn on *TV mode* in Settings.
+
+### First launch
+
+The app works straight away with its web sources. For the rest, open
+**Settings**:
+
+| To get… | You need |
+|---|---|
+| Posters and plots of films and series | a free **TMDB API key** ([themoviedb.org](https://www.themoviedb.org/settings/api)) |
+| Telegram channels | **`api_id` and `api_hash`** from [my.telegram.org](https://my.telegram.org), then log in with your phone number |
+| Downloads as `.mp4` with audio (Windows) | **ffmpeg** on `PATH`, e.g. `winget install Gyan.FFmpeg` |
+| The library as a drive letter (Windows) | **[WinFsp](https://winfsp.dev)** (rclone is already included) |
 
 ## Architecture
 

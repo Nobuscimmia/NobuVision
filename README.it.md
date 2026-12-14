@@ -10,6 +10,8 @@ scritto in Flutter per Windows e Android.
 
 [English](README.md) · **Italiano**
 
+[**⬇ Scarica per Windows e Android**](../../releases/latest) · [Come si installa](#scaricare-e-installare)
+
 ![Versione](https://img.shields.io/badge/versione-0.3.10-E8B84A)
 ![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
@@ -63,6 +65,45 @@ multipiattaforma.
     <td align="center"><b>Libreria</b>: categorie, tipi, generi, decenni e fonti</td>
   </tr>
 </table>
+
+## Scaricare e installare
+
+L'ultima versione si scarica dalla pagina **[Releases](../../releases/latest)**.
+
+### Windows 10 / 11 (64 bit)
+
+1. Scarica **`NobuVision-Setup-<versione>.exe`**.
+2. Aprilo. L'installer non ha la firma digitale, quindi Windows può mostrare
+   *«PC protetto da Windows»*: clicca **Ulteriori informazioni → Esegui comunque**.
+3. Accetta la richiesta di amministratore (l'app si installa in *Programmi*)
+   e segui la procedura (in italiano o in inglese).
+4. Apri **NobuVision** dal menu Start o dall'icona sul desktop.
+
+Per aggiornare basta lanciare il nuovo installer sopra il vecchio: libreria,
+profili e impostazioni restano. Per disinstallare usa *Impostazioni → App*
+di Windows.
+
+### Android 7.0 o successivo / Android TV
+
+1. Scarica **`NobuVision-<versione>.apk`** sul telefono (o copialo lì).
+2. Aprilo. La prima volta Android chiede di **consentire le installazioni da
+   questa fonte** (il browser o il gestore file): attivalo e torna indietro.
+3. Tocca **Installa**. Se compare l'avviso di Play Protect, ignoralo: l'app
+   non è sul Play Store, quindi Google non la conosce.
+
+Su **Android TV** si installa con un gestore file o con `adb install NobuVision-<versione>.apk`;
+poi attiva la *Modalità TV* nelle Impostazioni.
+
+### Primo avvio
+
+L'app funziona subito con le fonti web. Per il resto apri **Impostazioni**:
+
+| Per avere… | Serve |
+|---|---|
+| Locandine e trame di film e serie | una **chiave API TMDB** gratuita ([themoviedb.org](https://www.themoviedb.org/settings/api)) |
+| I canali Telegram | **`api_id` e `api_hash`** da [my.telegram.org](https://my.telegram.org), poi l'accesso col tuo numero |
+| I download in `.mp4` con l'audio (Windows) | **ffmpeg** nel `PATH`, per esempio `winget install Gyan.FFmpeg` |
+| La libreria come lettera di unità (Windows) | **[WinFsp](https://winfsp.dev)** (rclone è già incluso) |
 
 ## Architettura
 
