@@ -1,0 +1,77 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+windows/tdlib/
+
+# --- NobuVision: binari pesanti e pacchetti (fuori dal repo) ---
+/dist/
+*.apk
+*.aab
+*.exe
+*.pdb
+*.so
+*.dll
+windows/libmpv/
+windows/rclone/
+android/app/src/main/jniLibs/
+android/.gradle/
+android/build/
+.flutter
+.flutter_tool_state
+
+# --- dati personali e segreti: mai nel repo ---
+*.db
+*.db-journal
+*.session
+*.env
+.env*
+settings.json
+tg_cards.json
+tg_files.json
+download_queue.json
+dump.json
+*.key
+*.pem
+local.properties

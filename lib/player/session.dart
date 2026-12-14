@@ -1,0 +1,584 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../cast/cast_device.dart';
+import '../core/diag.dart';
+import '../data/models.dart';
+import '../data/repository.dart';
+import '../sources/nobustream.dart';
+import '../sources/registry.dart';
+import '../sources/resolver.dart';
+import '../sources/scrapers/vixsrc.dart';
+import '../sources/tracks.dart';
+import 'engine.dart';
+import 'progress.dart';
+import 'skip_times.dart';
+
+/// Riproduzione in corso, indipendente dalla schermata che la mostra.
+///
+/// Prima il motore viveva dentro `PlayerScreen`: uscendo dal player la
+/// riproduzione moriva. Qui invece la sessione sopravvive alla chiusura della
+/// schermata, così il video può continuare in un **mini-lettore** mentre si usa
+/// il resto dell'app (per esempio guardare un tutorial mentre si legge altro).
+///
+/// La schermata a schermo intero e il mini-lettore sono due VISTE della stessa
+/// sessione: mostrano lo stesso motore, non due riproduzioni diverse.
+class PlaybackSession extends ChangeNotifier {
+  PlaybackSession._();
+  static final PlaybackSession instance = PlaybackSession._();
+
+  PlaybackEngine? _engine;
+  PlaybackEngine? get engine => _engine;
+
+  MediaRepository? _repo;
+  MediaItem? _media;
+  Episode? _episode;
+
+  MediaItem? get media => _media;
+  Episode? get episode => _episode;
+
+  /// C'è qualcosa in riproduzione (a schermo intero o nel mini-lettore).
+  bool get active => _engine != null && _media != null;
+
+  /// true quando la schermata a schermo intero è chiusa ma il video continua:
+  /// è la condizione che fa comparire il mini-lettore.
+  bool _minimized = false;
+  bool get minimized => _minimized;
+
+  // ---- stato osservabile dalle viste ----
+  Duration position = Duration.zero;
+  Duration duration = Duration.zero;
+  bool playing = false;
+  bool buffering = true;
+  bool error = false;
+  double volume = 100;
+
+  StreamTracks tracks = StreamTracks.empty;
+
+  /// L'indirizzo che sta riproducendo adesso, gia' risolto.
+  String? urlCorrente;
+
+  /// Su quale TV si sta trasmettendo, se si sta trasmettendo.
+  ///
+  /// Sta QUI e non nello State del player: la schermata si distrugge uscendo, e
+  /// prima con lei si perdeva il riferimento al dispositivo — la TV continuava
+  /// a riprodurre e dall'app non c'era piu' modo di fermarla.
+  CastDevice? suTv;
+
+  /// Gli header con cui quell'indirizzo va chiesto.
+  ///
+  /// Servono a chi NON e' il nostro motore: una TV scarica il video da sola e
+  /// non puo' mandare un `Referer`, quindi un flusso che lo pretende sulla TV
+  /// da' 403 e non c'e' modo di aggirarlo — meglio saperlo prima di dire
+  /// all'utente che la trasmissione e' partita.
+  Map<String, String>? headersCorrenti;
+  List<EngineAudioTrack> audioTracks = const [];
+  String? subtitleLang;
+
+  bool get hasLanguageChoices =>
+      audioTracks.length > 1 || tracks.subtitles.isNotEmpty;
+
+  /// Riproduzione messa in pausa dall'utente: il rilevamento stallo la ignora.
+  bool userPaused = false;
+
+  /// Riproduzione casuale: finita una puntata ne parte un'altra a caso, senza
+  /// ripetizioni finche' non sono uscite tutte.
+  bool shuffle = false;
+  final Set<int> _usciti = {};
+
+  /// Sigla, riassunto e titoli di coda della puntata in corso (vuota se
+  /// nessuno ne sa i tempi).
+  List<SkipSegment> skipSegments = const [];
+  final Set<SkipKind> _saltati = {};
+  bool _sigleChieste = false;
+
+  /// Il pezzo saltabile in cui ci si trova adesso: e' quello che fa comparire
+  /// il pulsante «Salta sigla».
+  SkipSegment? get skipOra {
+    if (duration <= Duration.zero || suTv != null) return null;
+    for (final s in skipSegments) {
+      if (s.contains(position, duration)) return s;
+    }
+    return null;
+  }
+
+  bool _markedWatched = false;
+  bool _resumed = false;
+  bool _switching = false;
+  bool _retriedFresh = false;
+  Duration _lastPos = Duration.zero;
+  DateTime _lastProgress = DateTime.now();
+
+  final List<StreamSubscription> _subs = [];
+  Timer? _stallTimer;
+  Timer? _saveTimer;
+
+  /// Avvia (o sostituisce) la riproduzione.
+  Future<void> start(
+    MediaRepository repo,
+    MediaItem media, {
+    Episode? episode,
+    bool shuffle = false,
+  }) async {
+    // Un titolo diverso sostituisce quello in corso: si chiude il precedente
+    // per non lasciare due motori vivi a consumare rete e memoria.
+    final stessoTitolo = _media?.id == media.id && _episode?.id == episode?.id;
+    if (active && !stessoTitolo) {
+      await stop();
+    }
+    _repo = repo;
+    _media = media;
+    _episode = episode;
+    _minimized = false;
+    if (!stessoTitolo) {
+      // Scegliere una puntata dall'elenco spegne il casuale: l'ha scelta una
+      // persona, e dopo vuole quella che segue.
+      this.shuffle = shuffle;
+      _usciti.clear();
+    }
+    if (_engine != null && stessoTitolo) {
+      notifyListeners(); // già in riproduzione: si riapre solo la vista
+      return;
+    }
+    _retriedFresh = false;
+    _createEngine();
+    _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _save());
+    notifyListeners();
+    await open();
+  }
+
+  /// Nei test si mette un motore finto: quello vero vuole una finestra e un
+  /// video. null = il motore della piattaforma.
+  static PlaybackEngine Function()? engineForTest;
+
+  void _createEngine() {
+    final e = engineForTest?.call() ?? createEngine(quality: streamQualityGetter);
+    _engine = e;
+    _subs.add(e.logs.listen(diag));
+    _subs.add(e.position.listen((p) {
+      if (p != _lastPos) {
+        _lastPos = p;
+        _lastProgress = DateTime.now(); // il video sta davvero avanzando
+      }
+      position = p;
+      _forseSalta();
+      notifyListeners();
+    }));
+    _subs.add(e.duration.listen((d) {
+      duration = d;
+      _maybeResume(d);
+      _chiediSigle();
+      notifyListeners();
+    }));
+    _subs.add(e.playing.listen((p) {
+      playing = p;
+      notifyListeners();
+    }));
+    _subs.add(e.buffering.listen((b) {
+      buffering = b;
+      notifyListeners();
+    }));
+    _subs.add(e.completed.listen((_) => _onCompleted()));
+  }
+
+  /// Risolve la sorgente e apre il flusso. I link sono firmati e scadono,
+  /// quindi si risolve a ogni riproduzione.
+  Future<void> open() async {
+    final media = _media;
+    final engine = _engine;
+    if (media == null || engine == null) return;
+
+    _resumed = false;
+    _markedWatched = false;
+    skipSegments = const [];
+    _saltati.clear();
+    _sigleChieste = false;
+    _stallTimer?.cancel();
+    buffering = true;
+    error = false;
+    notifyListeners();
+
+    diag('risoluzione avviata (${media.sourceType}) "${media.title}"');
+    PlayTarget? target;
+    final tStart = DateTime.now();
+    try {
+      // Il tetto lo decide la sorgente: 40s bastano a uno scraper web, non a
+      // Telegram, che il file lo scarica (e un film sono minuti, non secondi).
+      final tetto = SourceRegistry.handlerFor(media.sourceType)?.resolveTimeout ??
+          const Duration(seconds: 40);
+      target = await resolvePlayback(media, _episode).timeout(tetto);
+    } catch (e) {
+      diag('resolve exception/timeout dopo '
+          '${DateTime.now().difference(tStart).inSeconds}s: $e');
+    }
+    diag('risoluzione conclusa in '
+        '${DateTime.now().difference(tStart).inMilliseconds}ms '
+        '-> ${target == null ? "NULL" : "ok"}');
+
+    if (target == null || target.url.isEmpty) {
+      error = true;
+      buffering = false;
+      notifyListeners();
+      return;
+    }
+    diag('play ${media.title} url=${target.url}');
+    tracks = target.tracks;
+    audioTracks = const [];
+    subtitleLang = null;
+    // Serve a chi vuole mandare lo stesso flusso altrove (la TV): il
+    // risolutore l'ha appena calcolato, e rifarlo costerebbe un altro giro.
+    urlCorrente = target.url;
+    headersCorrenti = target.headers;
+    await engine.open(target.url, target.headers);
+    unawaited(_loadAudioTracks());
+    _startStallWatch();
+  }
+
+  /// Rilevamento STALLO: se la posizione non avanza per 25s (video mai partito
+  /// o segmenti che non arrivano) si ri-risolve UNA volta — vixcloud può
+  /// assegnare un altro server — e solo dopo si dichiara l'errore.
+  void _startStallWatch() {
+    _lastPos = Duration.zero;
+    _lastProgress = DateTime.now();
+    _stallTimer?.cancel();
+    _stallTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
+      if (!active || error || _switching || userPaused) return;
+      if (DateTime.now().difference(_lastProgress) <
+          const Duration(seconds: 25)) {
+        return;
+      }
+      if (!_retriedFresh) {
+        diag('stallo: nessun avanzamento da 25s → ri-risolvo');
+        _retriedFresh = true;
+        invalidatePlayback(_media!, _episode);
+        await open();
+        return;
+      }
+      diag('stallo: bloccato anche dopo la ri-risoluzione → errore');
+      _stallTimer?.cancel();
+      error = true;
+      buffering = false;
+      notifyListeners();
+    });
+  }
+
+  void _maybeResume(Duration total) {
+    if (_resumed || total.inSeconds <= 0) return;
+    _resumed = true;
+    // In casuale una puntata comincia dall'inizio: riprenderla a meta' perche'
+    // tempo fa era stata lasciata li' non e' quello che ci si aspetta.
+    if (shuffle) return;
+    final saved = _episode?.positionSeconds ?? _media?.positionSeconds ?? 0;
+    final point = resumePoint(saved, total);
+    if (point > Duration.zero) _engine?.seek(point);
+  }
+
+  // ---- comandi ----
+
+  Future<void> playOrPause() async {
+    userPaused = playing; // stava andando → ora è pausa volontaria
+    await _engine?.playOrPause();
+  }
+
+  Future<void> seek(Duration to) async =>
+      _engine?.seek(to < Duration.zero ? Duration.zero : to);
+
+  Future<void> seekBy(int seconds) =>
+      seek(position + Duration(seconds: seconds));
+
+  Future<void> setVolume(double v) async {
+    volume = v;
+    notifyListeners();
+    await _engine?.setVolume(v);
+  }
+
+  /// Nasconde la schermata intera ma tiene viva la riproduzione: da qui in poi
+  /// il video si vede nel mini-lettore.
+  void minimize() {
+    if (!active) return;
+    _minimized = true;
+    notifyListeners();
+  }
+
+  /// La schermata intera torna in primo piano.
+  void expand() {
+    _minimized = false;
+    notifyListeners();
+  }
+
+  /// Chiude tutto e libera il motore.
+  Future<void> stop() async {
+    await _save();
+    _stallTimer?.cancel();
+    _saveTimer?.cancel();
+    _stallTimer = null;
+    _saveTimer = null;
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    _subs.clear();
+    final e = _engine;
+    _engine = null;
+    _media = null;
+    _episode = null;
+    _minimized = false;
+    position = Duration.zero;
+    duration = Duration.zero;
+    playing = false;
+    error = false;
+    tracks = StreamTracks.empty;
+    audioTracks = const [];
+    subtitleLang = null;
+    notifyListeners();
+    await e?.dispose();
+  }
+
+  // ---- tracce ----
+
+  /// Il motore espone le tracce audio solo a riproduzione avviata: si riprova
+  /// qualche volta prima di rinunciare.
+  Future<void> _loadAudioTracks() async {
+    for (var tentativo = 0; tentativo < 5; tentativo++) {
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final e = _engine;
+      if (e == null) return;
+      final t = await e.audioTracks();
+      if (t.length > 1) {
+        audioTracks = t;
+        notifyListeners();
+        return;
+      }
+    }
+  }
+
+  Future<void> selectAudio(EngineAudioTrack track) async {
+    await _engine?.selectAudioTrack(track.id);
+    audioTracks = [
+      for (final t in audioTracks)
+        EngineAudioTrack(t.id, t.label, selected: t.id == track.id),
+    ];
+    notifyListeners();
+  }
+
+  /// Attiva i sottotitoli nella lingua scelta, o li spegne se [track] è null.
+  Future<void> selectSubtitle(MediaTrack? track) async {
+    if (track == null) {
+      await _engine?.setSubtitle(null);
+      subtitleLang = null;
+      notifyListeners();
+      return;
+    }
+    // L'URI nel manifest di vixcloud è una playlist: serve il file WebVTT che
+    // contiene. Altre fonti (megaplay, Vidmoly) danno già il .vtt: passarlo
+    // dal risolutore lo storpiava in ".../WEBVTT" e il sottotitolo non
+    // partiva mai.
+    final diretto =
+        Uri.tryParse(track.uri)?.path.toLowerCase().endsWith('.vtt') ?? false;
+    final vtt = diretto
+        ? track.uri
+        // Il Referer e' la casa della playlist stessa: il player cambia
+        // dominio (vixcloud.co -> .cc il 3/12/2026) e una costante qui
+        // smetterebbe di funzionare senza dare errore.
+        : await VixsrcScraper.instance.resolveSubtitleVtt(
+            track.uri,
+            (Uri.tryParse(track.uri)?.hasAuthority ?? false)
+                ? '${Uri.parse(track.uri).origin}/'
+                : 'https://vixcloud.cc/');
+    if (vtt == null) {
+      diag('sottotitoli ${track.language}: VTT non risolto');
+      return;
+    }
+    await _engine?.setSubtitle(vtt);
+    subtitleLang = track.language;
+    notifyListeners();
+  }
+
+  // ---- avanzamento e episodi ----
+
+  Future<void> _save() async {
+    final repo = _repo;
+    final media = _media;
+    if (repo == null || media == null) return;
+    if (duration.inSeconds <= 0 || _switching || error) return;
+    if (!playing && position.inSeconds == 0) return;
+    final ep = _episode;
+    if (ep != null) {
+      await repo.setEpisodePosition(ep, position.inSeconds,
+          durationSeconds: duration.inSeconds);
+    } else {
+      await repo.setPosition(media.id, position.inSeconds,
+          durationSeconds: duration.inSeconds);
+    }
+    if (!_markedWatched && shouldMarkWatched(position, duration)) {
+      _markedWatched = true;
+      if (ep != null) {
+        await repo.setEpisodeWatched(ep.id, true);
+      } else {
+        await repo.setWatched(media.id, true);
+      }
+      NobuStreamSource.instance.notifyWatched(media, ep);
+    }
+  }
+
+  Future<void> _onCompleted() async {
+    if (_switching || !active) return;
+    final repo = _repo;
+    final media = _media;
+    if (repo == null || media == null) return;
+    final ep = _episode;
+    if (!_markedWatched) {
+      _markedWatched = true;
+      if (ep != null) {
+        await repo.setEpisodeWatched(ep.id, true);
+      } else {
+        await repo.setWatched(media.id, true);
+      }
+      NobuStreamSource.instance.notifyWatched(media, ep);
+    }
+    if (ep != null) {
+      final next = await _prossimo(ep);
+      if (next != null) {
+        await playEpisode(next);
+        return;
+      }
+    }
+    // Niente altro da riprodurre: la sessione si chiude (e con essa il
+    // mini-lettore, se era quello a mostrarla).
+    await stop();
+  }
+
+  Future<void> playEpisode(Episode next) async {
+    _switching = true;
+    _retriedFresh = false; // nuovo episodio: riparte il conto dei ritenti
+    _episode = next;
+    position = Duration.zero;
+    duration = Duration.zero;
+    notifyListeners();
+    await open();
+    _switching = false;
+  }
+
+  /// Passa all'episodio successivo, se esiste.
+  Future<void> playNext() async {
+    final ep = _episode;
+    if (_repo == null || ep == null) return;
+    final next = await _prossimo(ep);
+    if (next != null) await playEpisode(next);
+  }
+
+  bool get hasNextEpisode => _episode != null;
+
+  /// La puntata che viene dopo: la successiva, o una a caso se il casuale e'
+  /// acceso.
+  Future<Episode?> _prossimo(Episode ep) async {
+    final repo = _repo;
+    if (repo == null) return null;
+    if (!shuffle) return repo.episodeAfter(ep);
+    final tutte = await repo.episodesOf(ep.mediaId);
+    final id = pickShuffle([for (final e in tutte) e.id], _usciti, corrente: ep.id);
+    for (final e in tutte) {
+      if (e.id == id) return e;
+    }
+    return null;
+  }
+
+  void toggleShuffle() {
+    shuffle = !shuffle;
+    _usciti.clear();
+    notifyListeners();
+  }
+
+  // ---- sigla e titoli di coda ----
+
+  /// Appena si conosce la durata si chiedono i tempi della puntata (servono
+  /// la durata e il numero della puntata: prima non si puo').
+  Future<void> _chiediSigle() async {
+    final media = _media;
+    final ep = _episode;
+    if (_sigleChieste || media == null || ep == null || duration <= Duration.zero) return;
+    _sigleChieste = true;
+    final trovati = await SkipTimes.instance.fetch(media, ep, duration);
+    // Nel frattempo puo' essere partita un'altra puntata.
+    if (_episode?.id != ep.id) return;
+    skipSegments = trovati;
+    if (trovati.isNotEmpty) diag('sigle: $trovati');
+    notifyListeners();
+  }
+
+  /// Salto automatico, UNA volta per pezzo: chi torna indietro apposta per
+  /// rivedere la sigla deve poterla guardare.
+  void _forseSalta() {
+    if (!autoSkipGetter() || _switching || !playing) return;
+    final s = skipOra;
+    if (s == null || !_saltati.add(s.kind)) return;
+    unawaited(_salta(s));
+  }
+
+  /// Il pulsante «Salta»: vale anche col salto automatico spento.
+  Future<void> saltaOra() async {
+    final s = skipOra;
+    if (s == null) return;
+    _saltati.add(s.kind);
+    await _salta(s);
+  }
+
+  Future<void> _salta(SkipSegment s) async {
+    final fine = s.end;
+    if (fine != null) {
+      await seek(fine);
+      return;
+    }
+    // Titoli di coda fino alla fine: si passa alla puntata dopo. Se non c'e'
+    // (era l'ultima) si lasciano scorrere: chiudere il player di colpo
+    // sembrerebbe un errore.
+    final ep = _episode;
+    final repo = _repo;
+    if (ep == null || repo == null) return;
+    final next = await _prossimo(ep);
+    if (next == null) return;
+    if (!_markedWatched) {
+      _markedWatched = true;
+      await repo.setEpisodeWatched(ep.id, true);
+      final m = _media;
+      if (m != null) NobuStreamSource.instance.notifyWatched(m, ep);
+    }
+    await playEpisode(next);
+  }
+
+  /// I tempi segnati a mano per questa serie.
+  ManualSkip get manualSkip {
+    final m = _media;
+    return m == null ? const ManualSkip() : manualSkipOf(m);
+  }
+
+  /// Segna a mano un tempo nel punto in cui si e' adesso; vale per tutte le
+  /// puntate della serie. [cosa]: 'inizio' o 'fine' della sigla, 'coda' =
+  /// qui cominciano i titoli di coda, 'azzera' = si tolgono tutti.
+  Future<void> segnaSigla(String cosa) async {
+    final repo = _repo;
+    final media = _media;
+    if (repo == null || media == null) return;
+    final ora = position.inSeconds;
+    final nuovo = switch (cosa) {
+      'inizio' => manualSkip.copyWith(introStart: ora),
+      'fine' => manualSkip.copyWith(introEnd: ora),
+      'coda' => manualSkip.copyWith(outroFromEnd: duration.inSeconds - ora),
+      _ => const ManualSkip(),
+    };
+    await repo.setManualSkip(media.id, nuovo.isEmpty && cosa == 'azzera' ? null : nuovo.toJson());
+    // La scheda in memoria e' quella vecchia: si rilegge, altrimenti alla
+    // prossima puntata varrebbero ancora i tempi di prima.
+    _media = await repo.itemById(media.id) ?? media;
+    SkipTimes.instance.dimentica(media.id);
+    _sigleChieste = false;
+    // Quello appena segnato non si salta subito: ci si e' dentro apposta.
+    _saltati.addAll(SkipKind.values);
+    await _chiediSigle();
+  }
+}
+
+/// Salto automatico di sigla e titoli di coda: lo decide l'utente nelle
+/// impostazioni (o dal player). Il pulsante «Salta» resta comunque.
+bool Function() autoSkipGetter = () => true;
+Future<void> Function(bool) autoSkipSetter = (_) async {};

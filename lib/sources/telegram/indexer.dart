@@ -1,0 +1,200 @@
+/// Da mucchio di file a libreria in ordine.
+///
+/// Un canale Telegram e' una fila di file senza struttura: le puntate di una
+/// serie sono messaggi separati, spesso mescolati a film e a musica. Qui si
+/// mettono insieme guardando anche le SCHEDE del canale (locandine con la
+/// didascalia, link a TMDB, risposte): vedi `channel_context.dart`.
+library;
+
+import 'dart:convert';
+
+import '../../core/diag.dart';
+import '../../data/repository.dart';
+import '../scanned.dart';
+import 'channel_context.dart';
+import 'file_cache.dart';
+import 'naming.dart';
+import 'telegram_service.dart';
+
+/// Riferimento al singolo messaggio: e' quello che il player risolve.
+String tgRef(int chatId, int messageId) =>
+    jsonEncode({'chat': chatId, 'msg': messageId});
+
+/// Riferimento di UN file tagliato in piu' messaggi (`.001`, `.002`...): il
+/// server di streaming li mette in fila come se fossero un file solo. `msg`
+/// resta il primo pezzo, cosi' chi legge solo `msg` trova comunque l'inizio.
+String tgRefPieces(int chatId, List<int> pieces) => pieces.length == 1
+    ? tgRef(chatId, pieces.first)
+    : jsonEncode({'chat': chatId, 'msg': pieces.first, 'pezzi': pieces});
+
+/// Riferimento della scheda di una serie: non e' un messaggio, e' l'insieme.
+String tgSeriesRef(int chatId, String key) =>
+    jsonEncode({'chat': chatId, 'serie': key});
+
+/// Da riferimento ai messaggi da leggere, in ordine. null se non e' un
+/// riferimento Telegram.
+({int chat, List<int> pieces})? parseTgRef(String ref) {
+  try {
+    final m = jsonDecode(ref) as Map<String, dynamic>;
+    final chat = (m['chat'] as num?)?.toInt();
+    final msg = (m['msg'] as num?)?.toInt();
+    if (chat == null || msg == null) return null;
+    final pezzi = (m['pezzi'] as List?)?.map((e) => (e as num).toInt()).toList();
+    return (chat: chat, pieces: pezzi == null || pezzi.isEmpty ? [msg] : pezzi);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Dai file e dalle schede di un canale agli elementi da salvare. Pura: e' la
+/// parte che si prova nei test.
+List<ScannedItem> scannedFromChannel({
+  required List<TgMedia> trovati,
+  List<TgCard> schede = const [],
+  ChannelKind kind = ChannelKind.auto,
+  Map<int, String> copertine = const {},
+}) {
+  if (trovati.isEmpty) return const [];
+  final chat = trovati.first.chatId;
+  final altri = trovati.where((m) => m.type != 'movie');
+  final opere = _opere(trovati, schede, kind);
+  // Nome e didascalia di ogni messaggio, per leggerne qualita' e lingue.
+  final testi = {for (final m in trovati) m.messageId: '${m.fileName} ${m.caption}'};
+  String testoDi(TgWork o) => [
+        for (final id in [...o.pieces, for (final p in o.parts) ...p]) testi[id] ?? '',
+      ].join(' ');
+
+  return [
+    for (final o in opere)
+      ScannedItem(
+        ref: tgRefPieces(chat, o.parts.isNotEmpty ? o.parts.first : o.pieces),
+        title: o.title,
+        type: 'movie',
+        season: o.season,
+        episode: o.episode,
+        year: o.year,
+        tmdbId: o.tmdbId,
+        tv: o.tv,
+        parts: [for (final p in o.parts) tgRefPieces(chat, p)],
+        cover: o.card == null ? null : copertine[o.card!.msgId],
+        overview: o.card?.overview ?? '',
+        certain: o.method != ClassifyMethod.nome,
+        quality: qualityOf(testoDi(o)),
+        langs: langsOf(testoDi(o)),
+      ),
+    for (final m in altri)
+      ScannedItem(
+        ref: tgRef(m.chatId, m.messageId),
+        title: m.title,
+        type: m.type,
+        season: m.season,
+        episode: m.episode,
+        year: m.year,
+      ),
+  ];
+}
+
+List<TgWork> _opere(List<TgMedia> trovati, List<TgCard> schede, ChannelKind kind) =>
+    classifyChannel([
+      for (final s in schede) CardEntry(s),
+      for (final m in trovati)
+        if (m.type == 'movie')
+          FileEntry(TgFile(
+            msgId: m.messageId,
+            fileName: m.fileName,
+            caption: m.caption,
+            size: m.size,
+            replyTo: m.replyTo,
+            own: NameInfo(
+              title: m.title,
+              season: m.season,
+              episode: m.episode,
+              year: m.year,
+            ),
+          )),
+    ], kind: kind);
+
+/// Salva in libreria i file trovati in un canale, raggruppando le serie.
+///
+/// [enrich] recupera poster e trame (TMDB/AniList): richiede la chiave TMDB
+/// per film e serie, quindi puo' non trovare niente ed e' normale.
+Future<IndexResult> indicizzaCanale({
+  required MediaRepository repo,
+  required int libraryId,
+  required List<TgMedia> trovati,
+  List<TgCard> schede = const [],
+  ChannelKind kind = ChannelKind.auto,
+  bool enrich = true,
+  void Function(int fatti, int totale)? onProgress,
+
+  /// Aggiornamento dal vivo: [trovati] e' solo la coda del canale (i file
+  /// nuovi piu' un po' di contesto), e si salvano solo i file con un
+  /// messaggio dopo questo. null = scansione completa.
+  int? ultimoVisto,
+
+  /// File che l'utente ha messo nel cestino: non devono rientrare.
+  bool Function(String ref)? scartato,
+}) async {
+  final chat = trovati.isEmpty ? 0 : trovati.first.chatId;
+
+  // Grandezza e nome di ogni file: li ha appena detti Telegram, e al disco
+  // virtuale servono per mostrare le cartelle senza richiederli uno per uno.
+  for (final m in trovati) {
+    TgFileCache.instance.metti(m.chatId, m.messageId, m.size, m.fileName);
+  }
+
+  // Le locandine delle schede usate: piccole, si scaricano subito e fanno
+  // da copertina anche senza chiave TMDB.
+  final copertine = <int, String>{};
+  final tg = TelegramService.instance;
+  if (tg.connesso && schede.isNotEmpty) {
+    // Solo le schede a cui appartiene davvero qualcosa: un canale ne ha
+    // migliaia, e scaricarle tutte vorrebbe dire centinaia di MB per niente.
+    final usate = {
+      for (final o in _opere(trovati, schede, kind))
+        if (o.card != null &&
+            (ultimoVisto == null || o.pieces.any((id) => id > ultimoVisto)))
+          o.card!.msgId,
+    };
+    for (final s in schede) {
+      if (s.photoFileId == 0 || !usate.contains(s.msgId)) continue;
+      try {
+        final p = await tg.scaricaFoto(s.photoFileId);
+        if (p != null) copertine[s.msgId] = p;
+      } catch (e) {
+        diag('telegram: locandina ${s.msgId} non scaricata ($e)');
+      }
+    }
+  }
+
+  final tutti = scannedFromChannel(
+    trovati: trovati,
+    schede: schede,
+    kind: kind,
+    copertine: copertine,
+  );
+  return indicizzaTrovati(
+    repo: repo,
+    libraryId: libraryId,
+    sourceType: 'tg',
+    enrich: enrich,
+    onProgress: onProgress,
+    seriesRef: (chiave) => tgSeriesRef(chat, chiave),
+    incrementale: ultimoVisto != null,
+    trovati: [
+      for (final s in ultimoVisto == null ? tutti : soloNuovi(tutti, ultimoVisto))
+        if (!(scartato?.call(s.ref) ?? false)) s,
+    ],
+  );
+}
+
+/// Tiene, di una finestra di file gia' classificati, solo quelli che
+/// contengono almeno un messaggio nuovo. Pura: si prova coi test.
+List<ScannedItem> soloNuovi(List<ScannedItem> finestra, int ultimoVisto) {
+  bool nuovo(String ref) =>
+      parseTgRef(ref)?.pieces.any((id) => id > ultimoVisto) ?? false;
+  return [
+    for (final s in finestra)
+      if (nuovo(s.ref) || s.parts.any(nuovo)) s,
+  ];
+}

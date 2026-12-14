@@ -1,0 +1,151 @@
+<div align="center">
+
+<img src="docs/logo.png" width="120" alt="Logo di NobuVision">
+
+# NobuVision
+
+**Il tuo cinema, ovunque.**
+Un media center personale per film, serie, anime, musica, manga e libri,
+scritto in Flutter per Windows e Android.
+
+[English](README.md) · **Italiano**
+
+![Versione](https://img.shields.io/badge/versione-0.3.10-E8B84A)
+![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
+![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
+![Piattaforme](https://img.shields.io/badge/piattaforme-Windows%20%7C%20Android%20%7C%20Android%20TV-444)
+![Lingue](https://img.shields.io/badge/interfaccia-IT%20%C2%B7%20EN%20%C2%B7%20DE%20%C2%B7%20ES%20%C2%B7%20FR-444)
+![Test](https://img.shields.io/badge/test-400%2B%20verdi-2EA043)
+
+<img src="docs/screenshots/home.jpg" width="900" alt="Schermata principale di NobuVision">
+
+</div>
+
+---
+
+## Cos'è
+
+NobuVision raccoglie in un'unica libreria tutto quello che guardi, leggi e
+ascolti: i tuoi canali Telegram, i file sul disco e le fonti web. Riconosce
+ogni titolo, recupera locandine e trame, ricorda dove ti eri fermato e lo
+riproduce col suo player. Non c'è nessun server da tenere acceso: l'app fa
+tutto da sola, su PC e sul telefono.
+
+È l'erede di **NobuStream**, riscritto da zero in Flutter: nativo e
+multipiattaforma.
+
+## Cosa sa fare
+
+| | |
+|---|---|
+| 🎬 **Una libreria per tutto** | Film, serie, anime, musica, manga e libri, divisi in *Guardare / Leggere / Ascoltare*, con filtri per tipo, genere, decennio e fonte. |
+| 🧠 **Riconoscimento automatico** | Locandine, trame, cast e voti da TMDB, AniList e iTunes. Gli episodi si raggruppano in serie e i nomi dei file disordinati, come `Film.2019.1080p.ITA.AC3`, diventano titoli veri. |
+| ▶️ **Player integrato** | libmpv (media_kit): HLS, tracce audio e sottotitoli, ripresa dal punto giusto, salto di sigla e titoli di coda (AniSkip / TheIntroDB), casuale, mini-lettore. |
+| ✈️ **Telegram, nativo** | TDLib via FFI. I canali vengono indicizzati senza scaricare niente e i video partono in streaming con salti immediati grazie a un ponte HTTP locale. Supporta più account e si aggiorna da solo quando arrivano file nuovi. |
+| 🌐 **Catalogo** | Sfoglia e cerca quello che hanno le fonti web, aggiungi un titolo alla libreria con un tocco o archivia un intero catalogo su un canale Telegram (*Dump su Telegram*). |
+| ⬇️ **Download offline** | Una coda persistente con velocità e tempo stimato, che riprende anche dopo la chiusura dell'app. I video HLS vengono salvati come un unico `.mp4` con tutte le tracce audio (ffmpeg). |
+| 📤 **Caricatore Telegram** | Pubblica ogni titolo con una scheda ricca (voto, durata, generi, regia, cast, trama, link TMDB), divide i file grandi in pezzi e può riscrivere le schede già pubblicate. |
+| 📺 **Sulla TV** | Trasmette alle TV DLNA, ha una modalità Android TV con navigazione a frecce e un telecomando dal telefono. |
+| 💽 **Disco virtuale** | Mostra tutta la libreria come una lettera di unità in Windows (WebDAV + rclone/WinFsp), con cartelle e nomi in stile Jellyfin. |
+| 👥 **Profili e sincronizzazione** | Profili separati per visti, preferiti e posizioni, sincronizzati fra dispositivi via Wi-Fi o tramite i *Messaggi salvati* di Telegram. |
+| 🤖 **Richieste e bot** | Una pagina delle richieste e un bot Telegram: qualcuno chiede un titolo e l'app lo avvisa quando arriva. |
+| 🌍 **5 lingue** | Italiano, inglese, tedesco, spagnolo e francese, con un controllo che tiene allineate tutte le chiavi. |
+
+## Schermate
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/catalog.jpg" alt="Catalogo"></td>
+    <td><img src="docs/screenshots/library.jpg" alt="Libreria"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Catalogo</b>: sfoglia le fonti web e archivia su Telegram</td>
+    <td align="center"><b>Libreria</b>: categorie, tipi, generi, decenni e fonti</td>
+  </tr>
+</table>
+
+## Architettura
+
+```
+lib/
+├── core/        stato dell'app, tema, traduzioni, percorsi, diagnostica
+├── data/        database drift/SQLite (schema v8) e repository reattivo
+├── sources/     registro delle fonti, fonti web, Telegram (TDLib), file locali
+├── metadata/    TMDB · AniList · iTunes con riconoscimento intelligente
+├── player/      sessione media_kit, salto sigla, avanzamento, mini-lettore
+├── downloads/   scaricatore HLS/diretto, ffmpeg, coda persistente
+├── dump/        archiviazione catalogo → Telegram
+├── cast/        scoperta e comando delle TV DLNA
+├── vfs/         server WebDAV e montaggio del disco
+├── profiles/    profili e sincronizzazione via Telegram
+├── remote/      telecomando dal telefono
+├── requests/    richieste e bot Telegram
+├── share/       cataloghi condivisi firmati (Ed25519) e aggiornamenti
+└── ui/          interfaccia adattiva (barra laterale / barra in basso / TV) e schermate
+```
+
+Ogni fonte si aggancia a un unico **`SourceRegistry`**. Per aggiungerne una
+basta scrivere una classe: ricerca, catalogo, episodi e riproduzione
+funzionano in tutta l'app senza toccare l'interfaccia.
+
+## Compilare
+
+**Serve:** Flutter 3.44 o successivo, Visual Studio 2022 o successivo con il
+carico di lavoro C++ (Windows), Android SDK 36 e NDK (Android). Su Windows
+attiva la Modalità sviluppatore.
+
+```powershell
+flutter pub get
+dart run build_runner build      # rigenera il codice del database drift
+flutter test                     # più di 400 test
+flutter build windows --release
+flutter build apk --release --split-per-abi
+```
+
+I binari nativi **non sono nel repository** perché sono pesanti. Vanno messi
+in queste cartelle prima di compilare:
+
+| Binario | Cartella | Come averlo |
+|---|---|---|
+| TDLib (`tdjson.dll` + OpenSSL/zlib) | `windows/tdlib/` | `tool/build_tdlib_windows.ps1` (compila dal sorgente via vcpkg) |
+| TDLib per Android (`libtdjson.so`) | `android/app/src/main/jniLibs/<abi>/` | `tool/build_tdlib_android.ps1` |
+| libmpv (versione completa con HLS) | `windows/libmpv/` | `libmpv-2.dll` da una build completa di mpv |
+| rclone (facoltativo, disco virtuale) | `windows/rclone/` | [rclone.org/downloads](https://rclone.org/downloads/) |
+| ffmpeg (facoltativo, download in `.mp4`) | accanto all'exe o nel `PATH` | [ffmpeg.org](https://ffmpeg.org/download.html) |
+
+L'installer per Windows si crea con Inno Setup da `installer/NobuVision.iss`.
+
+## Configurazione
+
+Si imposta tutto da **Impostazioni** dentro l'app; nel codice non c'è
+nessuna chiave:
+
+- **Chiave API TMDB**: per locandine e trame di film e serie (gratuita su themoviedb.org).
+- **`api_id` / `api_hash` di Telegram**: da my.telegram.org. Numero di telefono e codice li scrivi tu e l'app non li salva.
+- **Token del bot** (facoltativo): da @BotFather, per il bot delle richieste.
+
+## Crediti
+
+Molte funzioni dalla 0.2.0 in poi (canali letti con le loro schede, file a
+pezzi e film in più tempi, richieste e bot, archivio su Telegram, disco
+virtuale, sincronizzazione fra dispositivi, profili, telecomando, catalogo
+condiviso) nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**. Sono
+state riscritte da zero in Dart: il codice di TeeJay (GPLv3) non è stato
+copiato.
+
+Costruito con [Flutter](https://flutter.dev), [media_kit](https://github.com/media-kit/media-kit) / [mpv](https://mpv.io),
+[TDLib](https://github.com/tdlib/td), [drift](https://drift.simonbinder.eu),
+[TMDB](https://www.themoviedb.org), [AniList](https://anilist.co), [AniSkip](https://aniskip.com) e [TheIntroDB](https://theintrodb.org).
+*Questo prodotto usa l'API di TMDB ma non è approvato né certificato da TMDB.*
+
+## Avvertenza
+
+NobuVision è un lettore e un organizzatore personale: non ospita nessun
+contenuto. Assicurati di avere il diritto di accedere a ciò che apri con
+l'app e di scaricarlo.
+
+---
+
+<div align="center">
+<sub>© 2026 Nobuscimmia. Tutti i diritti riservati.</sub>
+</div>

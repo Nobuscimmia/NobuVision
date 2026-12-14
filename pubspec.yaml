@@ -1,0 +1,44 @@
+name: nobuvision
+description: "NobuVision - media center nativo multipiattaforma."
+publish_to: 'none'
+version: 0.3.10+13
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  drift: ^2.20.0
+  media_kit: ^1.1.10
+  media_kit_video: ^1.2.4
+  media_kit_libs_video: ^1.0.4
+  ffi: ^2.1.0
+  http: ^1.2.0
+  cached_network_image: ^3.4.1
+  url_launcher: ^6.3.0
+  sqlite3_flutter_libs: ^0.5.24
+  sqlite3: ^2.4.0
+  path_provider: ^2.1.4
+  path: ^1.9.0
+  video_player: ^2.13.0
+  youtube_explode_dart: ^3.1.0
+  window_manager: ^0.5.2
+  flutter_inappwebview: ^6.1.5
+  file_selector: ^1.1.0
+  encrypt: ^5.0.3
+  archive: ^4.3.0
+  cryptography: ^2.7.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  drift_dev: ^2.20.0
+  build_runner: ^2.4.11
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/locales/

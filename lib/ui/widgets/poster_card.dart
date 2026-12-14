@@ -1,0 +1,246 @@
+import 'package:flutter/material.dart';
+
+import 'poster_image.dart';
+
+import '../../core/theme.dart';
+import '../../data/models.dart';
+import '../../data/repository.dart';
+import '../screens/detail_screen.dart';
+
+/// Card poster 2:3 con hover/focus animato (mouse, touch e D-pad TV).
+class PosterCard extends StatefulWidget {
+  final MediaItem media;
+  final MediaRepository repo;
+  final double width;
+  final bool autofocus;
+
+  const PosterCard({
+    super.key,
+    required this.media,
+    required this.repo,
+    this.width = 150,
+    this.autofocus = false,
+  });
+
+  @override
+  State<PosterCard> createState() => _PosterCardState();
+}
+
+class _PosterCardState extends State<PosterCard> {
+  bool _hover = false;
+  bool _focus = false;
+
+  bool get _active => _hover || _focus;
+
+  void _open() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DetailScreen(mediaId: widget.media.id, repo: widget.repo),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.media;
+    return SizedBox(
+      width: widget.width,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AnimatedScale(
+            scale: _active ? 1.05 : 1.0,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: _active ? NobuTheme.gold : Colors.transparent,
+                  width: 2,
+                ),
+                boxShadow: _active
+                    ? [
+                        BoxShadow(
+                          color: NobuTheme.gold.withValues(alpha: 0.25),
+                          blurRadius: 18,
+                          spreadRadius: 1,
+                        ),
+                      ]
+                    : const [],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: AspectRatio(
+                  aspectRatio: 2 / 3,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Hero(tag: 'poster-${m.id}', child: _poster(m)),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          autofocus: widget.autofocus,
+                          onTap: _open,
+                          onHover: (h) => setState(() => _hover = h),
+                          onFocusChange: (f) {
+                            setState(() => _focus = f);
+                            // Col telecomando il focus si sposta di card in
+                            // card: senza questo finisce fuori schermo e non
+                            // si vede più cosa è selezionato.
+                            if (f) {
+                              Scrollable.ensureVisible(
+                                context,
+                                alignment: 0.5,
+                                duration: const Duration(milliseconds: 250),
+                                curve: Curves.easeOutCubic,
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                      // Le due etichette (idea di TeeJay): la qualita' migliore
+                      // e le lingue, per scegliere senza aprire la scheda.
+                      if (m.qualityLabel.isNotEmpty || m.langsLabel.isNotEmpty)
+                        Positioned(
+                          left: 6,
+                          right: 6,
+                          bottom: m.inProgress ? 10 : 6,
+                          child: IgnorePointer(
+                            child: Wrap(
+                              spacing: 4,
+                              runSpacing: 3,
+                              children: [
+                                if (m.qualityLabel.isNotEmpty)
+                                  _Etichetta(m.qualityLabel, oro: true),
+                                if (m.langsLabel.isNotEmpty)
+                                  _Etichetta(m.langsLabel),
+                              ],
+                            ),
+                          ),
+                        ),
+                      // Puntate nuove dall'ultima volta che si e' aperta la scheda.
+                      if (m.newEpisodes > 0)
+                        Positioned(
+                          top: 8,
+                          left: m.watched ? 34 : 8,
+                          child: IgnorePointer(
+                            child: _Etichetta('+${m.newEpisodes}', oro: true),
+                          ),
+                        ),
+                      if (m.favorite)
+                        const Positioned(
+                          top: 8,
+                          right: 8,
+                          child: Icon(
+                            Icons.favorite_rounded,
+                            size: 18,
+                            color: NobuTheme.gold,
+                            shadows: [
+                              Shadow(blurRadius: 8, color: Colors.black87),
+                            ],
+                          ),
+                        ),
+                      if (m.watched)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.check_rounded,
+                              size: 14,
+                              color: NobuTheme.gold,
+                            ),
+                          ),
+                        ),
+                            if (m.inProgress)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: LinearProgressIndicator(
+                            value: m.progress,
+                            minHeight: 4,
+                            backgroundColor:
+                                Colors.black.withValues(alpha: 0.4),
+                            color: NobuTheme.gold,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            m.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${m.year} · ★ ${m.rating}',
+            style: const TextStyle(color: NobuTheme.textDim, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _poster(MediaItem m) {
+    final fallback = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [m.gradientTop, m.gradientBottom],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: Text(m.emoji, style: TextStyle(fontSize: widget.width * 0.4)),
+      ),
+    );
+    final url = m.posterUrl;
+    if (url == null || url.isEmpty) return fallback;
+    // Puo' essere un indirizzo web o un'immagine scelta a mano sul disco.
+    final img = posterProvider(url);
+    if (img == null) return fallback;
+    return Image(
+      image: img,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => fallback,
+    );
+  }
+}
+
+class _Etichetta extends StatelessWidget {
+  final String testo;
+  final bool oro;
+  const _Etichetta(this.testo, {this.oro = false});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: oro ? NobuTheme.gold : Colors.black.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text(
+          testo,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.2,
+            color: oro ? const Color(0xFF1A1405) : Colors.white,
+          ),
+        ),
+      );
+}

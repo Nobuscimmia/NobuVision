@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Da Android 9 il traffico HTTP in chiaro e' bloccato per impostazione
+  predefinita. NobuVision ne ha bisogno in tre punti, tutti per scelta e tutti
+  dentro casa:
+
+    1. lo streaming da Telegram passa da un server sul telefono stesso
+       (http://127.0.0.1:porta), perche' i player sanno gia' parlare HTTP
+       con le richieste Range;
+    2. la sincronizzazione fra i tuoi dispositivi va per indirizzo IP sulla
+       rete locale, dove non esiste un certificato da validare;
+    3. l'import facoltativo da un vecchio server NobuStream, anche lui in LAN.
+
+  Il traffico verso Internet delle sorgenti resta HTTPS: sono i siti a
+  imporlo, non questo file.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

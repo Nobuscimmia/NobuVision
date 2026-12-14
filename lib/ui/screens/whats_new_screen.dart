@@ -1,0 +1,143 @@
+/// «Novità»: cosa c'è di nuovo e DOVE si trova.
+///
+/// Nata da una segnalazione vera: dopo due aggiornamenti pieni di funzioni,
+/// chi usa l'app non ne vedeva nessuna, perché stavano dietro un'icona senza
+/// nome o in fondo a un menu da scorrere. Aggiungere una funzione senza dire
+/// dov'è equivale a non averla aggiunta. Questa pagina compare da sola al
+/// primo avvio dopo un aggiornamento, e resta raggiungibile dal menu.
+library;
+
+import 'package:flutter/material.dart';
+
+import '../../core/app_state.dart';
+import '../../core/i18n.dart';
+import '../../core/theme.dart';
+
+/// Dove porta il pulsante «Apri» di una voce.
+enum NewsTarget {
+  none,
+  profiles,
+  telegram,
+  requests,
+  verify,
+  remote,
+  trash,
+  settings,
+  downloads,
+}
+
+class NewsItem {
+  final String id;
+  final IconData icon;
+  final NewsTarget target;
+  const NewsItem(this.id, this.icon, [this.target = NewsTarget.none]);
+}
+
+/// Le voci, dalle più recenti. Titolo e testo stanno nelle traduzioni:
+/// `news.<id>.t` e `news.<id>.d` (il testo dice sempre anche DOVE si trova).
+const newsItems = <NewsItem>[
+  NewsItem('dlfast', Icons.speed_rounded, NewsTarget.downloads),
+  NewsItem('cardmeta', Icons.badge_rounded, NewsTarget.downloads),
+  NewsItem('dlresume', Icons.restart_alt_rounded, NewsTarget.downloads),
+  NewsItem('asfix', Icons.healing_rounded),
+  NewsItem('tgfix', Icons.build_circle_rounded, NewsTarget.downloads),
+  NewsItem('dump', Icons.cloud_upload_rounded, NewsTarget.downloads),
+  NewsItem('dlbar', Icons.downloading_rounded, NewsTarget.downloads),
+  NewsItem('mp4', Icons.movie_creation_rounded),
+  NewsItem('eps', Icons.fiber_new_rounded),
+  NewsItem('drive', Icons.storage_rounded, NewsTarget.settings),
+  NewsItem('profiles', Icons.groups_rounded, NewsTarget.profiles),
+  NewsItem('skip', Icons.fast_forward_rounded),
+  NewsItem('shuffle', Icons.shuffle_rounded),
+  NewsItem('dlchoose', Icons.download_rounded),
+  NewsItem('sync', Icons.cloud_sync_rounded, NewsTarget.profiles),
+  NewsItem('live', Icons.send_rounded, NewsTarget.telegram),
+  NewsItem('verify', Icons.fact_check_rounded, NewsTarget.verify),
+  NewsItem('remote', Icons.settings_remote_rounded, NewsTarget.remote),
+  NewsItem('trash', Icons.delete_outline_rounded, NewsTarget.trash),
+  NewsItem('requests', Icons.inbox_rounded, NewsTarget.requests),
+  NewsItem('find', Icons.travel_explore_rounded),
+  NewsItem('settings', Icons.settings_rounded, NewsTarget.settings),
+];
+
+class WhatsNewScreen extends StatelessWidget {
+  /// Chiamata quando si tocca «Apri»: la pagina si chiude e la shell va lì.
+  final void Function(NewsTarget) onOpen;
+  const WhatsNewScreen({super.key, required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        title: Text(t('news.title')),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
+            children: [
+              Text(
+                t('news.subtitle', {'v': AppState.appVersion}),
+                style: const TextStyle(color: NobuTheme.textDim, height: 1.4),
+              ),
+              const SizedBox(height: 16),
+              for (final n in newsItems)
+                Card(
+                  color: NobuTheme.surface,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(n.icon, color: NobuTheme.gold),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t('news.${n.id}.t'),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700, fontSize: 15.5)),
+                              const SizedBox(height: 4),
+                              Text(t('news.${n.id}.d'),
+                                  style: const TextStyle(
+                                      color: Colors.white70, height: 1.4, fontSize: 13.5)),
+                            ],
+                          ),
+                        ),
+                        if (n.target != NewsTarget.none)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: FilledButton.tonal(
+                              onPressed: () {
+                                Navigator.of(context).pop();
+                                onOpen(n.target);
+                              },
+                              child: Text(t('news.open')),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(t('news.close')),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

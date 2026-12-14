@@ -1,0 +1,147 @@
+<div align="center">
+
+<img src="docs/logo.png" width="120" alt="NobuVision logo">
+
+# NobuVision
+
+**Your cinema, everywhere.**
+A personal media center for films, TV shows, anime, music, manga and books,
+built with Flutter for Windows and Android.
+
+**English** · [Italiano](README.it.md)
+
+![Version](https://img.shields.io/badge/version-0.3.10-E8B84A)
+![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
+![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Android%20TV-444)
+![Languages](https://img.shields.io/badge/UI-IT%20%C2%B7%20EN%20%C2%B7%20DE%20%C2%B7%20ES%20%C2%B7%20FR-444)
+![Tests](https://img.shields.io/badge/tests-400%2B%20passing-2EA043)
+
+<img src="docs/screenshots/home.jpg" width="900" alt="NobuVision home screen">
+
+</div>
+
+---
+
+## What it is
+
+NobuVision gathers everything you watch, read and listen to in one library:
+your Telegram channels, files on disk and web sources. It recognises every
+title, fetches posters and plots, remembers where you stopped and plays it
+with a built-in player. There is no server to run: the app does it all on
+its own, on PC and on phone.
+
+It is the successor of **NobuStream**: rewritten from scratch in Flutter,
+native and multi-platform.
+
+## Highlights
+
+| | |
+|---|---|
+| 🎬 **One library for everything** | Films, series, anime, music, manga and books, split into *Watch / Read / Listen*, with filters by type, genre, decade and source. |
+| 🧠 **Automatic recognition** | Posters, plots, cast and ratings from TMDB, AniList and iTunes. Episodes are grouped into series, and messy file names like `Film.2019.1080p.ITA.AC3` become proper titles. |
+| ▶️ **Built-in player** | libmpv (media_kit): HLS, audio and subtitle tracks, resume from where you stopped, skip intro and outro (AniSkip / TheIntroDB), shuffle, mini-player. |
+| ✈️ **Telegram, natively** | TDLib over FFI. Channels are indexed without downloading anything and stream with instant seeking through a local HTTP bridge. Supports multiple accounts and live updates when new files arrive. |
+| 🌐 **Catalogue** | Browse and search what the web sources have, add titles to the library with one tap, or archive a whole catalogue to a Telegram channel (*Dump to Telegram*). |
+| ⬇️ **Offline downloads** | A persistent queue with speed and ETA that resumes after closing the app. HLS videos are saved as a single `.mp4` with every audio track (ffmpeg). |
+| 📤 **Telegram uploader** | Publishes each title with a rich card (rating, runtime, genres, director, cast, plot, TMDB link), splits large files into parts and can rewrite cards it already posted. |
+| 📺 **On the TV** | Casts to DLNA TVs, has an Android TV mode with D-pad navigation and a remote control from your phone. |
+| 💽 **Virtual drive** | Exposes the whole library as a Windows drive letter (WebDAV + rclone/WinFsp), with Jellyfin-style folder and file names. |
+| 👥 **Profiles & sync** | Separate profiles for watched, favourites and positions, synced between devices over Wi-Fi or through *Saved Messages* on Telegram. |
+| 🤖 **Requests & bot** | A request page and a Telegram bot: someone asks for a title, and the app notifies them when it arrives. |
+| 🌍 **5 languages** | Italian, English, German, Spanish and French, with a checker that keeps every key in sync. |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/catalog.jpg" alt="Catalogue"></td>
+    <td><img src="docs/screenshots/library.jpg" alt="Library"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Catalogue</b>: browse web sources and archive to Telegram</td>
+    <td align="center"><b>Library</b>: categories, types, genres, decades and sources</td>
+  </tr>
+</table>
+
+## Architecture
+
+```
+lib/
+├── core/        app state, theme, i18n, paths, diagnostics
+├── data/        drift/SQLite database (schema v8) and reactive repository
+├── sources/     source registry, web sources, Telegram (TDLib), local files
+├── metadata/    TMDB · AniList · iTunes providers with smart matching
+├── player/      media_kit session, skip times, progress, mini-player
+├── downloads/   HLS/direct downloader, ffmpeg, persistent queue
+├── dump/        catalogue → Telegram archiver
+├── cast/        DLNA discovery and control
+├── vfs/         WebDAV server and drive mounting
+├── profiles/    profiles and Telegram sync
+├── remote/      phone-as-remote server
+├── requests/    requests and Telegram bot
+├── share/       signed (Ed25519) shared catalogues and updates
+└── ui/          adaptive shell (sidebar / bottom bar / TV) and screens
+```
+
+Every source plugs into a single **`SourceRegistry`**. Adding one means
+writing one class: search, browse, episodes and playback resolution then work
+in the whole app without touching the UI.
+
+## Building
+
+**Requirements:** Flutter 3.44+, Visual Studio 2022+ with the C++ workload
+(Windows), Android SDK 36 and NDK (Android). On Windows, turn on Developer Mode.
+
+```powershell
+flutter pub get
+dart run build_runner build      # regenerates the drift database code
+flutter test                     # 400+ tests
+flutter build windows --release
+flutter build apk --release --split-per-abi
+```
+
+The native binaries are **not in the repository** (they are large); put them in
+these folders before building:
+
+| Binary | Folder | How to get it |
+|---|---|---|
+| TDLib (`tdjson.dll` + OpenSSL/zlib) | `windows/tdlib/` | `tool/build_tdlib_windows.ps1` (builds from source via vcpkg) |
+| TDLib for Android (`libtdjson.so`) | `android/app/src/main/jniLibs/<abi>/` | `tool/build_tdlib_android.ps1` |
+| libmpv (full build with HLS) | `windows/libmpv/` | `libmpv-2.dll` from a complete mpv build |
+| rclone (optional, virtual drive) | `windows/rclone/` | [rclone.org/downloads](https://rclone.org/downloads/) |
+| ffmpeg (optional, `.mp4` downloads) | next to the exe or on `PATH` | [ffmpeg.org](https://ffmpeg.org/download.html) |
+
+The Windows installer is built with Inno Setup from `installer/NobuVision.iss`.
+
+## Configuration
+
+Everything is set from **Settings** inside the app; no key is stored in the code:
+
+- **TMDB API key**: for posters and plots of films and series (free at themoviedb.org).
+- **Telegram `api_id` / `api_hash`**: from my.telegram.org. You type your phone number and code; the app never saves them.
+- **Bot token** (optional): from @BotFather, for the requests bot.
+
+## Credits
+
+Many features from 0.2.0 onwards (channels read through their cards, split
+files and multi-part films, requests and bot, Telegram archive, virtual drive,
+sync between devices, profiles, remote, shared catalogue) come from the ideas
+of **TeeJay**, the app by **KiraOkabe**. They were rewritten from scratch in
+Dart; no TeeJay code (GPLv3) was copied.
+
+Built on [Flutter](https://flutter.dev), [media_kit](https://github.com/media-kit/media-kit) / [mpv](https://mpv.io),
+[TDLib](https://github.com/tdlib/td), [drift](https://drift.simonbinder.eu),
+[TMDB](https://www.themoviedb.org), [AniList](https://anilist.co), [AniSkip](https://aniskip.com) and [TheIntroDB](https://theintrodb.org).
+*This product uses the TMDB API but is not endorsed or certified by TMDB.*
+
+## Disclaimer
+
+NobuVision is a personal player and organiser: it hosts no content. Make sure
+you have the right to access and download what you open with it.
+
+---
+
+<div align="center">
+<sub>© 2026 Nobuscimmia. All rights reserved.</sub>
+</div>

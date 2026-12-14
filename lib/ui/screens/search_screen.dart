@@ -1,0 +1,387 @@
+import 'dart:async';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/i18n.dart';
+import '../../core/theme.dart';
+import '../../data/models.dart';
+import '../../data/repository.dart';
+import '../../sources/registry.dart';
+import '../screens/detail_screen.dart';
+import '../widgets/poster_card.dart';
+
+class SearchScreen extends StatefulWidget {
+  final MediaRepository repo;
+
+  const SearchScreen({super.key, required this.repo});
+
+  @override
+  State<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends State<SearchScreen> {
+  String _query = '';
+  /// Sorgente scelta; null = cerca nella libreria locale.
+  MediaSource? _src;
+  Timer? _debounce;
+
+  bool _loading = false;
+  String _loadedFor = '';
+  List<SourceResult> _onlineResults = const [];
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  bool get _online => _src != null;
+
+  void _onChanged(String v) {
+    setState(() => _query = v);
+    if (_online) _scheduleOnlineSearch();
+  }
+
+  void _scheduleOnlineSearch() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), _runOnlineSearch);
+  }
+
+  Future<void> _runOnlineSearch() async {
+    final q = _query.trim();
+    final src = _src;
+    if (src == null) return;
+    if (q.length < 2) {
+      setState(() {
+        _onlineResults = const [];
+        _loadedFor = '';
+      });
+      return;
+    }
+    setState(() => _loading = true);
+    // Si controlla anche che la parola cercata sia ANCORA quella scritta: una
+    // risposta lenta per "na" che arriva dopo quella di "naruto" sovrascriveva
+    // i risultati buoni con quelli vecchi, lasciando a schermo una lista che
+    // non c'entrava con quello che c'era scritto nel riquadro.
+    bool sorpassata() => !mounted || src != _src || q != _query.trim();
+    try {
+      final res = await src.search(q);
+      if (sorpassata()) return;
+      setState(() {
+        _onlineResults = res;
+        _loadedFor = q;
+        _loading = false;
+      });
+    } catch (_) {
+      if (sorpassata()) return;
+      setState(() {
+        _onlineResults = const [];
+        _loadedFor = q;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _addOnline(SourceResult item) async {
+    final id = await item.add(widget.repo);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(item.title)));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DetailScreen(mediaId: id, repo: widget.repo),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+          child: TextField(
+            onChanged: _onChanged,
+            onSubmitted: (_) {
+              if (_online) _runOnlineSearch();
+            },
+            decoration: InputDecoration(
+              hintText: _hintText(),
+              prefixIcon:
+                  const Icon(Icons.search_rounded, color: NobuTheme.textDim),
+            ),
+          ),
+        ),
+        _selettoreSorgenti(),
+        Expanded(child: _online ? _onlineBody() : _libraryBody()),
+      ],
+    );
+  }
+
+  String _hintText() => t(_src?.hintKey ?? 'search.hint');
+
+  /// Le sorgenti non si allineano tutte uguali: si raggruppano per cosa ci
+  /// fai (guardare / leggere / ascoltare), altrimenti con una decina di
+  /// pulsanti identici non si trova più niente.
+  Widget _selettoreSorgenti() {
+    Widget gruppo(String etichetta, List<MediaSource> sorgenti) {
+      if (sorgenti.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 2, bottom: 4),
+              child: Text(
+                etichetta.toUpperCase(),
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.1,
+                  color: NobuTheme.textDim,
+                ),
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [for (final s in sorgenti) _srcChip(s)],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _srcChip(null),
+          ),
+          gruppo(t('source.cat.guardare'),
+              SourceRegistry.byCategory(SourceCategory.guardare)),
+          gruppo(t('source.cat.leggere'),
+              SourceRegistry.byCategory(SourceCategory.leggere)),
+          gruppo(t('source.cat.ascoltare'),
+              SourceRegistry.byCategory(SourceCategory.ascoltare)),
+        ],
+      ),
+    );
+  }
+
+  /// [src] null = la libreria locale.
+  Widget _srcChip(MediaSource? src) {
+    final selected = _src == src;
+    final icona = src?.icon ?? Icons.video_library_rounded;
+    return ChoiceChip(
+      avatar: Icon(icona,
+          size: 17, color: selected ? NobuTheme.gold : NobuTheme.textDim),
+      label: Text(src?.name ?? t('search.mode.library')),
+      selected: selected,
+      onSelected: (_) {
+        setState(() {
+          _src = src;
+          _onlineResults = const [];
+          _loadedFor = '';
+        });
+        if (src != null) _scheduleOnlineSearch();
+      },
+      selectedColor: NobuTheme.gold.withValues(alpha: 0.2),
+      labelStyle: TextStyle(
+        color: selected ? NobuTheme.gold : Colors.white70,
+        fontWeight: FontWeight.w600,
+      ),
+      side: BorderSide(
+        color: selected ? NobuTheme.gold : Colors.white.withValues(alpha: 0.12),
+      ),
+      backgroundColor: NobuTheme.surface,
+    );
+  }
+
+  // ---------- Libreria locale ----------
+
+  Widget _libraryBody() {
+    final q = _query.trim();
+    if (q.isEmpty) return _hint(t('search.start'), Icons.movie_filter_rounded);
+    return StreamBuilder<List<MediaItem>>(
+      key: ValueKey(q),
+      stream: widget.repo.watchMedia(query: q),
+      builder: (context, snap) {
+        if (!snap.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final results = snap.data!;
+        if (results.isEmpty) {
+          return _hint(t('search.empty', {'q': q}), Icons.search_off_rounded);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _resultCount(results.length),
+            Expanded(
+              child: GridView.builder(
+                padding: const EdgeInsets.all(24),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 170,
+                  mainAxisSpacing: 18,
+                  crossAxisSpacing: 14,
+                  childAspectRatio: 2 / 3.7,
+                ),
+                itemCount: results.length,
+                itemBuilder: (_, i) => PosterCard(
+                  media: results[i],
+                  repo: widget.repo,
+                  width: 170,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ---------- Ricerca online (SC / AnimeSaturn) ----------
+
+  Widget _onlineBody() {
+    final q = _query.trim();
+    if (q.length < 2) {
+      return _hint(t('search.online.start'), Icons.public_rounded);
+    }
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator(color: NobuTheme.gold));
+    }
+    if (_onlineResults.isEmpty && _loadedFor == q) {
+      return _hint(t('search.empty', {'q': q}), Icons.search_off_rounded);
+    }
+    if (_onlineResults.isEmpty) {
+      return const Center(child: CircularProgressIndicator(color: NobuTheme.gold));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _resultCount(_onlineResults.length),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.all(24),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 170,
+              mainAxisSpacing: 18,
+              crossAxisSpacing: 14,
+              childAspectRatio: 2 / 3.9,
+            ),
+            itemCount: _onlineResults.length,
+            itemBuilder: (_, i) => _OnlineCard(
+              item: _onlineResults[i],
+              onTap: () => _addOnline(_onlineResults[i]),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _resultCount(int n) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+        child: Text(
+          t('search.results', {'n': n}),
+          style: const TextStyle(color: NobuTheme.textDim),
+        ),
+      );
+
+  Widget _hint(String text, IconData icon) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 64, color: Colors.white.withValues(alpha: 0.15)),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 40),
+            child: Text(text,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: NobuTheme.textDim)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Card di un risultato online (non ancora in libreria): poster + "+".
+class _OnlineCard extends StatelessWidget {
+  final SourceResult item;
+  final VoidCallback onTap;
+
+  const _OnlineCard({required this.item, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = DecoratedBox(
+      decoration: const BoxDecoration(color: NobuTheme.surfaceHigh),
+      child: Center(
+        child: Text(item.emoji, style: const TextStyle(fontSize: 46)),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: onTap,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (item.posterUrl != null)
+                      CachedNetworkImage(
+                        imageUrl: item.posterUrl!,
+                        fit: BoxFit.cover,
+                        placeholder: (_, _) => fallback,
+                        errorWidget: (_, _, _) => fallback,
+                      )
+                    else
+                      fallback,
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: const BoxDecoration(
+                          gradient: NobuTheme.goldGradient,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.add_rounded,
+                            size: 18, color: Color(0xFF1A1405)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          item.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+        ),
+        Text(
+          item.subtitle,
+          style: const TextStyle(color: NobuTheme.textDim, fontSize: 12),
+        ),
+      ],
+    );
+  }
+}
