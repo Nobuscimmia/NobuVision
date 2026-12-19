@@ -34,6 +34,7 @@ import '../downloads/download_queue.dart';
 import '../downloads/downloader.dart';
 import '../metadata/metadata_service.dart';
 import '../sources/registry.dart';
+import '../sources/episode_refresh.dart';
 import '../sources/resolver.dart';
 import '../sources/telegram/uploader.dart';
 
@@ -65,6 +66,10 @@ class DumpTitolo {
 
   /// Perche' e' stato saltato o cosa e' andato storto.
   String nota;
+
+  /// Quante volte il dump l'ha riprovato DA SOLO dopo una pausa. Dopo due
+  /// non insiste (il video sul sito non c'e'): resta da riprovare a mano.
+  int giri = 0;
 
   DumpTitolo({
     required this.chiave,
@@ -113,6 +118,7 @@ class DumpTitolo {
         'ko': ko.toList(),
         if (nuovo) 'new': true,
         if (nota.isNotEmpty) 'nota': nota,
+        if (giri > 0) 'giri': giri,
       };
 
   static DumpTitolo fromJson(Map<String, dynamic> j) => DumpTitolo(
@@ -138,8 +144,55 @@ class DumpTitolo {
         },
         nuovo: j['new'] as bool? ?? false,
         nota: j['nota'] as String? ?? '',
+      )..giri = (j['giri'] as num?)?.toInt() ?? 0;
+}
+
+/// Una serie che un canale automatico tiene d'occhio: cosa serve per
+/// ritrovarla sul sito e quali puntate sono gia' sul canale.
+class SerieSeguita {
+  final String titolo;
+  final String tipo;
+  final int anno;
+
+  /// Le puntate gia' caricate, come `stagione x numero` («2x5»).
+  final Set<String> fatte;
+
+  /// Quante volte una puntata non e' riuscita: dopo tre non la si riprova
+  /// piu' a ogni controllo (resta fra i «non riusciti», da riprovare a mano).
+  final Map<String, int> ko;
+
+  SerieSeguita({
+    required this.titolo,
+    this.tipo = 'series',
+    this.anno = 0,
+    Set<String>? fatte,
+    Map<String, int>? ko,
+  })  : fatte = fatte ?? {},
+        ko = ko ?? {};
+
+  Map<String, dynamic> toJson() => {
+        't': titolo,
+        'tp': tipo,
+        if (anno > 0) 'y': anno,
+        'ok': fatte.toList(),
+        if (ko.isNotEmpty) 'ko': ko,
+      };
+
+  static SerieSeguita fromJson(Map<String, dynamic> j) => SerieSeguita(
+        titolo: j['t'] as String? ?? '',
+        tipo: j['tp'] as String? ?? 'series',
+        anno: (j['y'] as num?)?.toInt() ?? 0,
+        fatte: {...((j['ok'] as List?) ?? const []).cast<String>()},
+        ko: ((j['ko'] as Map?) ?? const {})
+            .map((k, v) => MapEntry('$k', (v as num).toInt())),
       );
 }
+
+/// Come un canale automatico riconosce un titolo del catalogo gia' visto:
+/// nome e anno (il voto, che il sito scrive accanto, cambia di giorno in
+/// giorno e non puo' far parte della chiave). Pura.
+String chiaveVista(SourceResult r) =>
+    '${r.title}|${RegExp(r'(?:19|20)\d{2}').firstMatch(r.subtitle)?.group(0) ?? ''}';
 
 /// Un dump: quale sito, su quale canale, e a che punto e'.
 class DumpPlan {
@@ -174,7 +227,40 @@ class DumpPlan {
   /// Perche' si e' fermato da solo, se si e' fermato.
   String nota;
 
+  /// Fermatosi da solo per colpa del sito: quando ci riprova, e quante volte
+  /// di fila ci ha gia' riprovato. In pausa a mano non c'e' ora: aspetta chi
+  /// l'ha fermato.
+  DateTime? riprovaAlle;
+  int tentativi = 0;
+
   final DateTime creato;
+
+  /// **Canale automatico**: non finisce mai. Ogni [ogniOre] ore riguarda i
+  /// titoli aggiunti di recente e carica solo quelli nuovi; delle serie che
+  /// ha caricato controlla anche le puntate uscite dopo.
+  final bool continuo;
+  final int ogniOre;
+
+  /// Quanti dei titoli GIA' usciti caricare al primo controllo (0 = nessuno:
+  /// si parte dalle novita' da adesso in poi).
+  final int partenza;
+
+  /// Solo i titoli usciti da quest'anno in poi (0 = tutti). Fra gli
+  /// «aggiunti di recente» di un sito ci sono anche film di sessant'anni fa
+  /// appena messi in catalogo: chi vuole «i film nuovi» non vuole quelli.
+  /// Un titolo di cui non si sa l'anno passa comunque.
+  final int annoMinimo;
+
+  /// Il primo controllo (quello che prende nota di cosa c'e' gia') e' fatto.
+  bool avviato;
+  DateTime? ultimoControllo;
+  DateTime? prossimoControllo;
+
+  /// I titoli del catalogo gia' visti ([chiaveVista]): non si riguardano.
+  final Set<String> visti;
+
+  /// Le serie caricate, da tenere d'occhio: chiave dell'opera → cosa si sa.
+  final Map<String, SerieSeguita> serie;
 
   DumpPlan({
     required this.id,
@@ -194,8 +280,19 @@ class DumpPlan {
     List<DumpTitolo>? elenco,
     this.nota = '',
     DateTime? creato,
+    this.continuo = false,
+    this.ogniOre = 6,
+    this.partenza = 0,
+    this.annoMinimo = 0,
+    this.avviato = false,
+    this.ultimoControllo,
+    this.prossimoControllo,
+    Set<String>? visti,
+    Map<String, SerieSeguita>? serie,
   })  : elenco = elenco ?? [],
-        creato = creato ?? DateTime.now();
+        creato = creato ?? DateTime.now(),
+        visti = visti ?? <String>{},
+        serie = serie ?? {};
 
   /// Titoli davvero presi (i saltati non contano per il limite).
   int get presi => elenco.where((t) => t.totali > 0).length;
@@ -223,8 +320,21 @@ class DumpPlan {
         'pag': pagina,
         'idx': indice,
         'nota': nota,
+        if (riprovaAlle != null) 'ri': riprovaAlle!.millisecondsSinceEpoch,
+        if (tentativi > 0) 'tent': tentativi,
         'il': creato.millisecondsSinceEpoch,
         'elenco': [for (final t in elenco) t.toJson()],
+        if (continuo) ...{
+          'auto': true,
+          'ore': ogniOre,
+          'da': partenza,
+          if (annoMinimo > 0) 'ymin': annoMinimo,
+          'avv': avviato,
+          if (ultimoControllo != null) 'ult': ultimoControllo!.millisecondsSinceEpoch,
+          if (prossimoControllo != null) 'pro': prossimoControllo!.millisecondsSinceEpoch,
+          'visti': visti.toList(),
+          'serie': {for (final e in serie.entries) e.key: e.value.toJson()},
+        },
       };
 
   static DumpPlan? fromJson(Map<String, dynamic> j) {
@@ -251,7 +361,25 @@ class DumpPlan {
           for (final t in (j['elenco'] as List?) ?? const [])
             DumpTitolo.fromJson((t as Map).cast<String, dynamic>())
         ],
-      );
+        continuo: j['auto'] as bool? ?? false,
+        ogniOre: (j['ore'] as num?)?.toInt() ?? 6,
+        partenza: (j['da'] as num?)?.toInt() ?? 0,
+        annoMinimo: (j['ymin'] as num?)?.toInt() ?? 0,
+        avviato: j['avv'] as bool? ?? false,
+        ultimoControllo: j['ult'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch((j['ult'] as num).toInt()),
+        prossimoControllo: j['pro'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch((j['pro'] as num).toInt()),
+        visti: {...((j['visti'] as List?) ?? const []).cast<String>()},
+        serie: ((j['serie'] as Map?) ?? const {}).map((k, v) => MapEntry(
+            '$k', SerieSeguita.fromJson((v as Map).cast<String, dynamic>()))),
+      )
+        ..riprovaAlle = j['ri'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch((j['ri'] as num).toInt())
+        ..tentativi = (j['tent'] as num?)?.toInt() ?? 0;
     } catch (_) {
       return null;
     }
@@ -300,7 +428,10 @@ class DumpManager extends ChangeNotifier {
 
   /// Le pagine del catalogo gia' lette e non ancora consumate.
   final Map<String, List<SourceResult>> _pagine = {};
-  int _diFila = 0;
+
+  /// Titoli, e file, andati male di fila in ogni dump.
+  final _diFila = <String, int>{};
+  final _fileDiFila = <String, int>{};
   bool _gira = false;
   Completer<void>? _sveglia;
 
@@ -312,6 +443,18 @@ class DumpManager extends ChangeNotifier {
             : p.join(appDir!, 'dump.json'));
     _leggi();
     _coda.ascoltaTermine(_lavoroFinito);
+    _coda.ascoltaRitornoRete(_desta);
+    // Quelli che una versione precedente aveva fermato per colpa del sito o
+    // della rete, e che aspettavano qualcuno che premesse «Riprendi».
+    for (final d in _piani) {
+      if (d.stato == DumpStato.inPausa &&
+          d.riprovaAlle == null &&
+          d.nota.isNotEmpty &&
+          d.nota != notaTelegram) {
+        d.riprovaAlle = orologio().add(const Duration(minutes: 1));
+      }
+    }
+    _programmaRiprova();
     // I lavori di un dump in pausa aspettano in coda, senza partire.
     _coda.sospeso = (j) =>
         j.dumpId.isNotEmpty &&
@@ -334,6 +477,10 @@ class DumpManager extends ChangeNotifier {
     int? anno,
     int limite = 0,
     bool elimina = true,
+    bool continuo = false,
+    int ogniOre = 6,
+    int partenza = 0,
+    int annoMinimo = 0,
   }) {
     final d = DumpPlan(
       id: 'd${DateTime.now().millisecondsSinceEpoch}',
@@ -343,10 +490,15 @@ class DumpManager extends ChangeNotifier {
       chatName: chatName,
       query: query.trim(),
       tipo: tipo,
-      ordine: ordine,
+      // Un canale automatico guarda sempre «aggiunti di recente».
+      ordine: continuo ? 'created_at' : ordine,
       anno: anno,
-      limite: limite,
+      limite: continuo ? 0 : limite,
       elimina: elimina,
+      continuo: continuo,
+      ogniOre: ogniOre < 1 ? 1 : ogniOre,
+      partenza: partenza,
+      annoMinimo: continuo ? annoMinimo : 0,
     );
     _piani.add(d);
     _salva();
@@ -359,7 +511,8 @@ class DumpManager extends ChangeNotifier {
     if (d.stato != DumpStato.attivo) return;
     d
       ..stato = DumpStato.inPausa
-      ..nota = '';
+      ..nota = ''
+      ..riprovaAlle = null;
     _salva();
     _desta();
     notifyListeners();
@@ -380,16 +533,31 @@ class DumpManager extends ChangeNotifier {
     }
   }
 
-  void riprendi(DumpPlan d) {
+  ///
+  /// [daSolo]: e' il dump che ci riprova dopo una pausa decisa da lui. I
+  /// titoli gia' riprovati due volte li lascia stare, altrimenti quattro film
+  /// rotti sul sito lo terrebbero fermo per sempre.
+  void riprendi(DumpPlan d, {bool daSolo = false}) {
     if (d.stato != DumpStato.inPausa && d.stato != DumpStato.fermato) return;
     d
       ..stato = DumpStato.attivo
-      ..nota = '';
-    _diFila = 0;
+      ..nota = ''
+      ..riprovaAlle = null;
+    if (!daSolo) d.tentativi = 0;
+    _diFila.remove(d.id);
+    _fileDiFila.remove(d.id);
     _esauriti.remove(d.id);
+    final daRifare = <String>{};
+    for (final t in d.elenco.where((t) => t.ko.isNotEmpty)) {
+      if (daSolo && t.giri >= 2) continue;
+      t.giri = daSolo ? t.giri + 1 : 0;
+      daRifare.add(t.chiave);
+    }
     // Quello che non era riuscito si riprova: di solito il motivo della pausa
     // (Telegram scollegato, sito giu') nel frattempo e' passato.
-    for (final j in _coda.lavori.where((j) => j.dumpId == d.id && j.conProblemi).toList()) {
+    for (final j in _coda.lavori
+        .where((j) => j.dumpId == d.id && j.conProblemi && daRifare.contains(j.gruppo))
+        .toList()) {
       for (final t in d.elenco) {
         if (t.chiave == j.gruppo) {
           if (!t.ko.remove(j.id) && t.ko.isNotEmpty) t.ko.remove(t.ko.first);
@@ -401,12 +569,150 @@ class DumpManager extends ChangeNotifier {
     _salva();
     notifyListeners();
     _coda.riparti();
-    unawaited(_giro());
+    _inRecupero.add(d.id);
+    unawaited(_recupera(d, daRifare).whenComplete(() {
+      _inRecupero.remove(d.id);
+      unawaited(_giro());
+    }));
+  }
+
+  /// Dump a cui si stanno ritrovando i file persi: intanto non avanzano (uno
+  /// a catalogo finito si darebbe per concluso).
+  final _inRecupero = <String>{};
+
+  /// Rimette in coda i file non riusciti di cui la coda non si ricorda piu':
+  /// dei finiti tiene gli ultimi trecento, e quando ne cadono mille in un
+  /// colpo (o si preme «Pulisci») gli altri spariscono. Il dump pero' sa
+  /// quali erano.
+  Future<void> _recupera(DumpPlan d, Set<String> titoli, {bool subito = false}) async {
+    final repo = _repo;
+    if (repo == null) return;
+    final inCoda = {for (final j in _coda.lavori) j.id};
+    final trovati = <(DumpTitolo, MediaItem, Episode?, String)>[];
+    for (final t in d.elenco.where((t) => titoli.contains(t.chiave)).toList()) {
+      final persi = t.ko.where((k) => !inCoda.contains(k)).toList();
+      if (persi.isEmpty) continue;
+      try {
+        final perTitolo = <int, (MediaItem, Map<int, Episode>)?>{};
+        for (final k in persi) {
+          final pezzi = k.split('|');
+          if (pezzi.length != 2) continue; // un segnaposto: non si sa quale
+          final m = int.tryParse(pezzi[0]) ?? 0;
+          final e = int.tryParse(pezzi[1]) ?? 0;
+          if (!perTitolo.containsKey(m)) {
+            final media = await repo.itemById(m);
+            perTitolo[m] = media == null
+                ? null
+                : (media, {for (final x in await repo.episodesOf(m)) x.id: x});
+          }
+          final trovato = perTitolo[m];
+          if (trovato == null || (e != 0 && trovato.$2[e] == null)) continue;
+          trovati.add((t, trovato.$1, e == 0 ? null : trovato.$2[e], k));
+        }
+      } catch (e) {
+        diag('dump: ${t.titolo} non recuperato ($e)');
+      }
+    }
+    if (trovati.isEmpty || !_piani.contains(d)) return;
+    if (!subito && d.stato != DumpStato.attivo) return;
+    var quanti = 0;
+    // Prima il conto, poi la coda: i lavori partono appena il blocco e' messo.
+    _coda.inBlocco(() {
+      for (final (t, media, ep, k) in trovati) {
+        if (_coda.aggiungi(media,
+            episodio: ep,
+            chatId: d.chatId,
+            elimina: d.elimina,
+            dumpId: d.id,
+            gruppo: t.chiave,
+            subito: subito)) {
+          t.ko.remove(k);
+          t.nota = '';
+          quanti++;
+        }
+      }
+    });
+    if (quanti > 0) diag('dump: rimessi in coda $quanti file che non erano riusciti');
+    _salva();
+    notifyListeners();
+  }
+
+  /// Qualcun altro ha cambiato il conto di un titolo ([Rimasti]).
+  void contiCambiati() {
+    _salva();
+    _desta();
+    notifyListeners();
+  }
+
+  /// «Riscarica» su un titolo con errori: tutti i suoi file non riusciti,
+  /// anche quelli che la coda non mostra piu', e anche se il dump e' fermo.
+  Future<void> riscarica(DumpPlan d, DumpTitolo t) async {
+    t.giri = 0;
+    for (final j in _coda.lavori
+        .where((j) => j.dumpId == d.id && j.gruppo == t.chiave && j.conProblemi)
+        .toList()) {
+      t.ko.remove(j.id);
+      await _coda.riscarica(j);
+    }
+    await _recupera(d, {t.chiave}, subito: true);
+    if (!t.chiuso) t.nota = '';
+    _salva();
+    notifyListeners();
+  }
+
+  /// I dump fermi, uno per uno o tutti insieme.
+  List<DumpPlan> get inPausa =>
+      [for (final d in _piani) if (d.stato == DumpStato.inPausa) d];
+  void riprendiTutti() => inPausa.forEach(riprendi);
+
+  // ------------------------------------------------- riprovarci da soli
+
+  /// Quanto si aspetta prima di riprovare, la prima volta, la seconda...
+  List<Duration> attese = const [
+    Duration(minutes: 10),
+    Duration(minutes: 30),
+    Duration(hours: 1),
+    Duration(hours: 2),
+    Duration(hours: 3),
+  ];
+  Timer? _timerRiprova;
+
+  /// Il sito non va: ci si ferma, ma per poco.
+  void _pausaBreve(DumpPlan d, String nota) {
+    final attesa = attese[d.tentativi < attese.length ? d.tentativi : attese.length - 1];
+    d
+      ..riprovaAlle = orologio().add(attesa)
+      ..tentativi += 1;
+    _chiudi(d, DumpStato.inPausa, nota: nota);
+    _programmaRiprova();
+  }
+
+  void _programmaRiprova() {
+    _timerRiprova?.cancel();
+    _timerRiprova = null;
+    DateTime? prima;
+    for (final d in inPausa) {
+      final r = d.riprovaAlle;
+      if (r != null && (prima == null || r.isBefore(prima))) prima = r;
+    }
+    if (prima == null) return;
+    final fra = prima.difference(orologio());
+    _timerRiprova = Timer(fra.isNegative ? Duration.zero : fra, () {
+      for (final d in inPausa) {
+        final r = d.riprovaAlle;
+        if (r == null || r.isAfter(orologio())) continue;
+        diag('dump: ci riprovo, ${d.sourceName} -> ${d.chatName}');
+        riprendi(d, daSolo: true);
+      }
+      _programmaRiprova();
+    });
   }
 
   /// Ferma: toglie dalla coda quello che aveva messo e non e' partito.
   void ferma(DumpPlan d) {
-    d.stato = DumpStato.fermato;
+    d
+      ..stato = DumpStato.fermato
+      ..riprovaAlle = null;
     _coda.annullaDump(d.id);
     // Quello che era in coda e non partira' piu' non e' ne' fatto ne'
     // fallito: il conto del titolo si chiude su quello che e' partito.
@@ -486,10 +792,29 @@ class DumpManager extends ChangeNotifier {
   /// attese: altrimenti la sveglia puo' arrivare nel mezzo e andare persa.
   Future<void> _aspetta() {
     final s = _sveglia = Completer<void>();
-    return s.future.timeout(const Duration(seconds: 20), onTimeout: () {});
+    return s.future.timeout(attesaFerma, onTimeout: () {});
   }
 
-  /// Il ciclo: finche' c'e' un dump attivo, gli si tiene la coda piena.
+  /// Che ora e'. Sostituibile nei test.
+  DateTime Function() orologio = DateTime.now;
+
+  /// Ogni quanto si riguarda se c'e' da fare, quando non c'e' niente da fare.
+  Duration attesaFerma = const Duration(seconds: 20);
+
+  /// Chi rilegge le puntate di una serie gia' vista (per trovarne di nuove).
+  Future<void> Function(MediaRepository, MediaItem) aggiornaEpisodi =
+      (repo, m) async {
+    if (await repo.hasEpisodesFor(m.id)) {
+      await refreshEpisodes(repo, m);
+    } else {
+      await ensureEpisodesFor(repo, m);
+    }
+  };
+
+  /// Il ciclo: a turno, ogni dump attivo fa un passo (prende un titolo, o
+  /// aspetta che la coda gli faccia posto). **Tutti i dump attivi avanzano
+  /// insieme**: prima ne lavorava uno solo e gli altri aspettavano che
+  /// finisse — con un sito intero, mai.
   Future<void> _giro() async {
     if (_gira) {
       _desta();
@@ -498,32 +823,288 @@ class DumpManager extends ChangeNotifier {
     _gira = true;
     try {
       while (true) {
-        final d = attivo;
-        if (d == null) break;
-        final inSospeso = d.elenco.where((t) => !t.chiuso).length;
-        final basta = d.alLimite || _esauriti.contains(d.id);
-        if (inSospeso >= inAnticipo || (basta && inSospeso > 0)) {
-          // Coda piena, oppure non c'e' altro da prendere e gli ultimi lavori
-          // sono in corso: si aspetta che uno finisca.
+        final attivi = [
+          for (final d in _piani)
+            if (d.stato == DumpStato.attivo) d
+        ];
+        if (attivi.isEmpty) break;
+        // Senza rete non si chiede niente a nessuno: sarebbero solo errori.
+        if (_coda.senzaRete) {
           await _aspetta();
           continue;
         }
-        if (basta) {
-          _chiudi(d, DumpStato.finito);
-          continue;
+        var mosso = false;
+        for (final d in attivi) {
+          if (d.stato != DumpStato.attivo) continue;
+          if (await (d.continuo ? _passoContinuo(d) : _passo(d))) mosso = true;
         }
-        final prossimo = await _prossimo(d);
-        if (d.stato != DumpStato.attivo) continue; // fermato nel frattempo
-        if (prossimo == null) {
-          _esauriti.add(d.id); // fine del catalogo
-          continue;
-        }
-        await _prendi(d, prossimo);
+        // Nessuno ha potuto fare niente: si aspetta un lavoro finito, un
+        // comando, o l'ora del prossimo controllo.
+        if (!mosso) await _aspetta();
       }
     } catch (e) {
       diag('dump: giro interrotto ($e)');
     } finally {
       _gira = false;
+    }
+  }
+
+  /// Un passo di un dump normale. true se ha fatto qualcosa.
+  Future<bool> _passo(DumpPlan d) async {
+    if (_inRecupero.contains(d.id)) return false;
+    final inSospeso = d.elenco.where((t) => !t.chiuso).length;
+    final basta = d.alLimite || _esauriti.contains(d.id);
+    // Coda piena, oppure non c'e' altro da prendere e gli ultimi lavori sono
+    // in corso: tocca aspettare.
+    if (inSospeso >= inAnticipo || (basta && inSospeso > 0)) return false;
+    if (basta) {
+      _chiudi(d, DumpStato.finito);
+      return true;
+    }
+    final prossimo = await _prossimo(d);
+    if (d.stato != DumpStato.attivo) return true; // fermato nel frattempo
+    if (_reteGiu.remove(d.id)) return true; // non e' finito: manca la rete
+    if (prossimo == null) {
+      _esauriti.add(d.id); // fine del catalogo
+      return true;
+    }
+    await _prendi(d, prossimo);
+    return true;
+  }
+
+  // ------------------------------------------------- canali automatici
+
+  /// Quante pagine di «aggiunti di recente» guarda il PRIMO controllo per
+  /// prendere nota di cosa c'e' gia', e quante al massimo i successivi.
+  static const paginePrimoControllo = 3;
+  static const pagineControllo = 5;
+
+  /// Dopo quanti titoli gia' visti di fila un controllo si considera
+  /// arrivato alle cose vecchie.
+  static const vistiDiFila = 15;
+
+  /// Quante serie al massimo si ricontrollano a ogni giro.
+  static const serieAControllo = 200;
+
+  /// A che punto e' il controllo in corso di un canale automatico.
+  final _controlli = <String, _Controllo>{};
+
+  /// Il sito non ha risposto durante un controllo.
+  final _sitoGiu = <String>{};
+
+  /// La pagina del catalogo non e' arrivata perche' manca la connessione.
+  final _reteGiu = <String>{};
+
+  /// Un canale automatico sta controllando adesso?
+  bool inControllo(DumpPlan d) => _controlli.containsKey(d.id);
+
+  /// Fa partire subito il controllo di un canale automatico, senza aspettare
+  /// la sua ora.
+  void controllaOra(DumpPlan d) {
+    if (!d.continuo) return;
+    d.prossimoControllo = null;
+    if (d.stato != DumpStato.attivo) {
+      riprendi(d);
+    } else {
+      _salva();
+      notifyListeners();
+      unawaited(_giro());
+    }
+  }
+
+  /// Un passo di un canale automatico. true se ha fatto qualcosa.
+  Future<bool> _passoContinuo(DumpPlan d) async {
+    final ora = orologio();
+    var c = _controlli[d.id];
+    if (c == null) {
+      // Fra un controllo e l'altro: si dorme.
+      final prossimo = d.prossimoControllo;
+      if (prossimo != null && ora.isBefore(prossimo)) return false;
+      // Comincia un controllo: dal primo dei piu' recenti.
+      c = _controlli[d.id] = _Controllo();
+      _pagine.remove(d.id);
+      _esauriti.remove(d.id);
+      d
+        ..pagina = 1
+        ..indice = 0
+        ..nota = '';
+      diag('canale automatico ${d.sourceName} -> ${d.chatName}: controllo');
+      // Quello che non era riuscito negli ultimi giorni si riprova da solo:
+      // un canale automatico non ha qualcuno che preme «Riprova».
+      final limite = ora.subtract(const Duration(days: 3));
+      for (final j in _coda.lavori
+          .where((j) =>
+              j.dumpId == d.id &&
+              j.conProblemi &&
+              (j.finito == null || j.finito!.isAfter(limite)))
+          .toList()) {
+        for (final t in d.elenco) {
+          if (t.chiave == j.gruppo) t.ko.remove(j.id);
+        }
+        _coda.riprova(j);
+      }
+      notifyListeners();
+    }
+    // Non si prende altro finche' la coda non ha fatto posto.
+    if (d.elenco.where((t) => !t.chiuso).length >= inAnticipo) return false;
+
+    if (!c.catalogoFatto) {
+      final r = await _prossimo(d);
+      if (d.stato != DumpStato.attivo) return true;
+      if (_reteGiu.remove(d.id)) return true; // si riprende da qui
+      if (_sitoGiu.remove(d.id)) {
+        // Il sito non risponde: non e' un motivo per spegnere il canale. Si
+        // riprova fra mezz'ora.
+        _controlli.remove(d.id);
+        d
+          ..prossimoControllo = ora.add(const Duration(minutes: 30))
+          ..nota = 'il sito non rispondeva: riprovo fra mezz ora';
+        _salva();
+        notifyListeners();
+        return true;
+      }
+      if (r == null) {
+        c.catalogoFatto = true;
+        return true;
+      }
+      final chiave = chiaveVista(r);
+      // Troppo vecchio per questo canale: lo si da' per visto e si passa
+      // oltre (senza contarlo fra i "gia' visti di fila": non dice niente su
+      // dove finiscono le novita').
+      final anno = int.tryParse(chiave.substring(chiave.lastIndexOf('|') + 1)) ?? 0;
+      if (d.annoMinimo > 0 && anno > 0 && anno < d.annoMinimo) {
+        d.visti.add(chiave);
+        if (d.pagina > (d.avviato ? pagineControllo : paginePrimoControllo)) {
+          c.catalogoFatto = true;
+          c.serie = d.serie.keys.toList().reversed.take(serieAControllo).toList();
+        }
+        return true;
+      }
+      if (!d.avviato) {
+        // Il primo controllo prende nota di quello che c'e' gia', e ne carica
+        // solo quanti ne sono stati chiesti.
+        final nuovo = d.visti.add(chiave);
+        if (nuovo && c.presi < d.partenza) {
+          c.presi++;
+          if (!await _prendi(d, r)) d.visti.remove(chiave);
+        }
+        if (d.pagina > paginePrimoControllo) c.catalogoFatto = true;
+      } else if (d.visti.contains(chiave)) {
+        if (++c.vistiDiFila >= vistiDiFila) c.catalogoFatto = true;
+      } else {
+        c.vistiDiFila = 0;
+        d.visti.add(chiave);
+        // Non preso (il sito ha fatto i capricci): non lo si da' per visto,
+        // cosi' il prossimo controllo ci riprova.
+        if (!await _prendi(d, r)) d.visti.remove(chiave);
+        if (d.pagina > pagineControllo) c.catalogoFatto = true;
+      }
+      if (c.catalogoFatto) {
+        // Poi le serie gia' caricate: ci sono puntate nuove?
+        c.serie = d.serie.keys.toList().reversed.take(serieAControllo).toList();
+      }
+      return true;
+    }
+
+    c.serie ??= d.serie.keys.toList().reversed.take(serieAControllo).toList();
+    if (c.serie!.isNotEmpty) {
+      await _controllaSerie(d, c.serie!.removeLast());
+      await Future.delayed(pausaFraPagine);
+      return true;
+    }
+
+    // Controllo finito: si dorme fino al prossimo.
+    _controlli.remove(d.id);
+    _pagine.remove(d.id);
+    while (d.visti.length > 6000) {
+      d.visti.remove(d.visti.first);
+    }
+    d
+      ..avviato = true
+      ..ultimoControllo = ora
+      ..prossimoControllo = ora.add(Duration(hours: d.ogniOre));
+    _salva();
+    notifyListeners();
+    return true;
+  }
+
+  /// Rilegge le puntate di una serie gia' caricata e mette in coda quelle
+  /// che sul canale non ci sono ancora.
+  Future<void> _controllaSerie(DumpPlan d, String chiave) async {
+    final repo = _repo;
+    final s = d.serie[chiave];
+    final taglio = chiave.indexOf('|');
+    if (repo == null || s == null || taglio <= 0) return;
+    // Ha ancora puntate in coda da prima: si guarda al prossimo giro.
+    if (d.elenco.any((t) => t.chiave == chiave && !t.chiuso)) return;
+    try {
+      final prima = await repo.ultimoIdTitolo();
+      final libreria = await repo.ensureLibrary(
+          switch (s.tipo) {
+            'anime' => 'Anime',
+            'manga' => 'Manga',
+            _ => 'Serie TV',
+          },
+          s.tipo);
+      final id = await repo.upsertRemote(
+        sourceType: chiave.substring(0, taglio),
+        sourceRef: chiave.substring(taglio + 1),
+        libraryId: libreria,
+        title: s.titolo,
+        type: s.tipo,
+        year: s.anno > 0 ? s.anno : null,
+      );
+      final nuovo = id > prima;
+      var media = await repo.itemById(id);
+      if (media == null) return;
+      await aggiornaEpisodi(repo, media).timeout(const Duration(seconds: 90));
+      final puntate = await repo.episodesOf(id)
+        ..sort((a, b) => a.season != b.season
+            ? a.season.compareTo(b.season)
+            : a.episode.compareTo(b.episode));
+      final nuove = [
+        for (final e in puntate)
+          if (!s.fatte.contains('${e.season}x${e.episode}') &&
+              (s.ko['${e.season}x${e.episode}'] ?? 0) < 3)
+            e
+      ];
+      if (nuove.isEmpty || d.stato != DumpStato.attivo) {
+        if (nuovo) await repo.deleteMedia(id);
+        return;
+      }
+      if (media.tmdbId == null || (media.posterUrl ?? '').isEmpty) {
+        try {
+          await arricchisci(media).timeout(const Duration(seconds: 25));
+        } catch (_) {}
+        media = await repo.itemById(id) ?? media;
+      }
+      final voce = DumpTitolo(
+          chiave: chiave,
+          titolo: media.title,
+          mediaId: id,
+          nuovo: nuovo,
+          nota: 'puntate nuove');
+      for (final e in nuove) {
+        if (_coda.aggiungi(media,
+            episodio: e,
+            chatId: d.chatId,
+            elimina: d.elimina,
+            dumpId: d.id,
+            gruppo: chiave)) {
+          voce.totali++;
+        }
+      }
+      if (voce.totali == 0) {
+        if (nuovo) await repo.deleteMedia(id);
+        return;
+      }
+      diag('canale automatico: ${media.title}, ${voce.totali} puntate nuove');
+      d.elenco.add(voce);
+      _accorcia(d);
+      _salva();
+      notifyListeners();
+    } catch (e) {
+      diag('canale automatico: ${s.titolo} non ricontrollata ($e)');
     }
   }
 
@@ -597,24 +1178,37 @@ class DumpManager extends ChangeNotifier {
               anno: d.anno)
           .timeout(const Duration(seconds: 60));
     } catch (e) {
-      _chiudi(d, DumpStato.inPausa, nota: 'il sito non risponde ($e)');
+      if (await _coda.reteCaduta()) {
+        _reteGiu.add(d.id);
+        return null;
+      }
+      if (d.stato != DumpStato.attivo) return null;
+      if (d.continuo) {
+        diag('canale automatico ${d.sourceName}: il sito non risponde ($e)');
+        _sitoGiu.add(d.id);
+        return null;
+      }
+      _pausaBreve(d, 'il sito non risponde ($e)');
       return null;
     }
   }
 
   /// Prende in mano un titolo: lo aggiunge, lo arricchisce, lo mette in coda.
-  Future<void> _prendi(DumpPlan d, SourceResult r) async {
+  Future<bool> _prendi(DumpPlan d, SourceResult r) async {
     final repo = _repo;
-    if (repo == null) return;
+    if (repo == null) return false;
+    var idPreso = 0;
+    var nuovo = false;
     try {
       final prima = await repo.ultimoIdTitolo();
       final id = await r.add(repo).timeout(const Duration(seconds: 60));
       var media = await repo.itemById(id);
-      if (media == null) return;
+      if (media == null) return false;
       final chiave = '${media.sourceType}|${media.sourceRef}';
-      final nuovo = id > prima;
+      idPreso = id;
+      nuovo = id > prima;
 
-      if (d.elenco.any((t) => t.chiave == chiave)) return; // gia' in questo dump
+      if (d.elenco.any((t) => t.chiave == chiave)) return true; // gia' in questo dump
       if (giaArchiviato(d.chatId, chiave)) {
         d.elenco.add(DumpTitolo(
             chiave: chiave, titolo: media.title, mediaId: id, nota: 'gia sul canale'));
@@ -622,7 +1216,7 @@ class DumpManager extends ChangeNotifier {
         _accorcia(d);
         _salva();
         notifyListeners();
-        return;
+        return true;
       }
 
       // Locandina, trama, anno, id TMDB: e' quello che finisce nella scheda.
@@ -640,7 +1234,10 @@ class DumpManager extends ChangeNotifier {
           ..sort((a, b) => a.season != b.season
               ? a.season.compareTo(b.season)
               : a.episode.compareTo(b.episode));
-        if (d.stato != DumpStato.attivo) return _rimetti(d, id, nuovo);
+        if (d.stato != DumpStato.attivo) {
+          await _rimetti(d, id, nuovo);
+          return false;
+        }
         for (final e in eps) {
           if (_coda.aggiungi(media,
               episodio: e,
@@ -652,8 +1249,18 @@ class DumpManager extends ChangeNotifier {
           }
         }
         if (voce.totali == 0) voce.nota = 'nessuna puntata trovata';
+        // Un canale automatico la tiene d'occhio: le puntate che usciranno
+        // andranno sul canale anche loro.
+        if (d.continuo) {
+          d.serie.remove(chiave); // in fondo: le piu' recenti per ultime
+          d.serie[chiave] = SerieSeguita(
+              titolo: media.title, tipo: media.type, anno: media.year);
+        }
       } else {
-        if (d.stato != DumpStato.attivo) return _rimetti(d, id, nuovo);
+        if (d.stato != DumpStato.attivo) {
+          await _rimetti(d, id, nuovo);
+          return false;
+        }
         if (_coda.aggiungi(media,
             chatId: d.chatId, elimina: d.elimina, dumpId: d.id, gruppo: chiave)) {
           voce.totali = 1;
@@ -664,7 +1271,13 @@ class DumpManager extends ChangeNotifier {
       _accorcia(d);
       _salva();
       notifyListeners();
+      return true;
     } catch (e) {
+      if (await _coda.reteCaduta()) {
+        // Manca la connessione: il titolo torna al suo posto nel catalogo.
+        await _rimetti(d, idPreso, nuovo && idPreso > 0);
+        return false;
+      }
       diag('dump: ${r.title} non preso ($e)');
       d.elenco.add(DumpTitolo(
           chiave: 'err|${r.title}|${d.elenco.length}',
@@ -674,6 +1287,7 @@ class DumpManager extends ChangeNotifier {
       _unErrore(d, 'il sito non risponde');
       _salva();
       notifyListeners();
+      return false;
     }
   }
 
@@ -700,12 +1314,38 @@ class DumpManager extends ChangeNotifier {
   }
 
   void _unErrore(DumpPlan d, String perche) {
-    _diFila++;
-    if (_diFila >= erroriDiFila && d.stato == DumpStato.attivo) {
-      _chiudi(d, DumpStato.inPausa,
-          nota: '$erroriDiFila titoli di fila non riusciti: $perche');
-      _diFila = 0;
+    final n = _diFila[d.id] = (_diFila[d.id] ?? 0) + 1;
+    if (n >= erroriDiFila && d.stato == DumpStato.attivo) {
+      _diFila.remove(d.id);
+      _pausaBreve(d, '$erroriDiFila titoli di fila non riusciti: $perche');
     }
+  }
+
+  /// Dopo quanti FILE andati male di fila si va a vedere se il sito c'e'.
+  static const fileDiFila = 8;
+
+  /// Un file non riuscito. Di una serie se ne conta uno solo come «titolo»
+  /// (venti puntate rotte non sono venti errori), ma allora una serie da
+  /// cinquecento puntate col sito giu' le bruciava tutte e cinquecento. Dopo
+  /// [fileDiFila] di fila si chiede al sito una pagina qualsiasi: se
+  /// risponde sono rotte quelle puntate e si va avanti, altrimenti ci si
+  /// ferma e le altre restano in coda.
+  Future<void> _unFileNo(DumpPlan d, String perche) async {
+    final n = _fileDiFila[d.id] = (_fileDiFila[d.id] ?? 0) + 1;
+    if (n != fileDiFila) return;
+    final s = fonte(d.sourceId);
+    var vivo = false;
+    try {
+      vivo = s != null &&
+          (!s.browsable ||
+              (await s
+                      .browse(sort: d.ordine, type: d.tipo)
+                      .timeout(const Duration(seconds: 40)))
+                  .isNotEmpty);
+    } catch (_) {}
+    _fileDiFila.remove(d.id);
+    if (vivo || d.stato != DumpStato.attivo || await _coda.reteCaduta()) return;
+    _pausaBreve(d, '$fileDiFila file di fila non riusciti: $perche');
   }
 
   /// Un lavoro della coda e' finito: si aggiorna il conto del suo titolo.
@@ -725,10 +1365,22 @@ class DumpManager extends ChangeNotifier {
     switch (j.stato) {
       case DownloadStato.fatto:
         t.riuscito(j.id);
-        _diFila = 0;
+        _diFila.remove(d.id);
+        _fileDiFila.remove(d.id);
+        d.tentativi = 0;
+        if (j.stagione > 0 || j.puntata > 0) {
+          d.serie[j.gruppo]?.fatte.add('${j.stagione}x${j.puntata}');
+        }
       case DownloadStato.fallito || DownloadStato.uploadFallito:
         final primo = t.ko.isEmpty;
         t.fallito(j.id);
+        if (j.stagione > 0 || j.puntata > 0) {
+          final seguita = d.serie[j.gruppo];
+          if (seguita != null) {
+            final k = '${j.stagione}x${j.puntata}';
+            seguita.ko[k] = (seguita.ko[k] ?? 0) + 1;
+          }
+        }
         if (t.nota.isEmpty) t.nota = j.errore;
         // Telegram scollegato o canale sparito: inutile andare avanti.
         if (j.esitoUpload == EsitoUpload.nonCollegato ||
@@ -736,7 +1388,12 @@ class DumpManager extends ChangeNotifier {
           if (d.stato == DumpStato.attivo) {
             _chiudi(d, DumpStato.inPausa, nota: notaTelegram);
           }
-        } else if (primo) {
+        } else {
+          unawaited(_unFileNo(d, j.errore.isEmpty ? 'errore' : j.errore));
+        }
+        if (primo &&
+            j.esitoUpload != EsitoUpload.nonCollegato &&
+            j.esitoUpload != EsitoUpload.nessunCanale) {
           // Si conta una volta per titolo: una serie con 20 puntate che non
           // vanno non vale venti errori.
           _unErrore(d, j.errore.isEmpty ? 'errore' : j.errore);
@@ -767,4 +1424,13 @@ class DumpManager extends ChangeNotifier {
     }
     _salva();
   }
+}
+
+/// A che punto e' il controllo in corso di un canale automatico (non si
+/// salva: se l'app si chiude a meta', il controllo ricomincia).
+class _Controllo {
+  bool catalogoFatto = false;
+  int vistiDiFila = 0;
+  int presi = 0;
+  List<String>? serie;
 }

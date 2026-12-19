@@ -157,6 +157,43 @@ void main() {
     await tester.tap(find.text('Annulla'));
     await aspetta(tester);
 
+    // «Canale automatico»: un pulsante col suo nome, e la sua finestra.
+    await tester.tap(find.byKey(const Key('apri-canale-auto')));
+    await aspetta(tester);
+    expect(find.text('Attiva il canale'), findsOneWidget);
+    expect(find.text('OGNI QUANTO CONTROLLARE'), findsOneWidget);
+    expect(find.text('DA DOVE PARTIRE'), findsOneWidget);
+    expect(find.text('Solo le novità da adesso in poi'), findsOneWidget);
+    expect(find.text('QUANTI TITOLI'), findsNothing, reason: 'un canale automatico non ha una fine');
+    await tester.tap(find.text('Annulla'));
+    await aspetta(tester);
+
+    // Un canale automatico compare con il suo interruttore, sulla riga.
+    final canale = DumpManager.instance.crea(
+        sorgente: sito, chatId: -100300, chatName: 'Serie TV nobuvision', continuo: true, ogniOre: 6);
+    await aspetta(tester);
+    expect(find.text('Canali automatici'), findsOneWidget);
+    expect(find.text('SitoProva  →  Serie TV nobuvision'), findsOneWidget);
+    final interruttore = find.byKey(Key('auto-interruttore-${canale.id}'));
+    expect(tester.widget<Switch>(interruttore).value, isTrue);
+    await tester.tap(interruttore);
+    await aspetta(tester);
+    expect(canale.stato, DumpStato.inPausa);
+    expect(tester.widget<Switch>(interruttore).value, isFalse);
+    expect(find.text('Spento'), findsOneWidget);
+    await tester.tap(interruttore);
+    await aspetta(tester);
+    expect(canale.stato, DumpStato.attivo);
+    DumpManager.instance.togli(canale);
+    await aspetta(tester);
+    expect(find.text('Canali automatici'), findsNothing);
+
+    // Quanti siti insieme: sta in vista, dove si guardano gli scaricamenti.
+    expect(find.byKey(const Key('dl-insieme')), findsOneWidget);
+    // E si dice chiaro che su Telegram ne sale uno alla volta, e perche'.
+    expect(find.byKey(const Key('dl-carichi-uno')), findsOneWidget);
+    expect(find.textContaining('lo decide Telegram'), findsOneWidget);
+
     // Lo stesso ingresso c'e' nel Catalogo.
     await tester.pumpWidget(MaterialApp(
       theme: NobuTheme.dark(tv: false),

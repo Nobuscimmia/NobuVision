@@ -58,8 +58,35 @@ class FakeTd implements TdPorta {
   /// Gli eventi di fine arrivano PRIMA che `sendMessage` abbia risposto.
   bool eventiInAnticipo = false;
 
+  /// Telegram accetta il file ma non manda niente: e' in fila dietro a un
+  /// altro (ne manda uno alla volta).
+  bool inFila = false;
+
   var _id = 1000;
   final inviati = <Map<String, dynamic>>[];
+
+  /// Gli ultimi messaggi del canale (per `getChatHistory`).
+  final storia = <Map<String, dynamic>>[];
+
+  /// Un evento mandato da Telegram per conto suo.
+  void evento(Map<String, dynamic> u) => _eventi.add(u);
+
+  /// Un messaggio con un file: in partenza, rifiutato o arrivato.
+  static Map<String, dynamic> messaggio(int id, String nome, int byte,
+          {String? stato, int? data, int idFile = 77}) =>
+      {
+        '@type': 'message',
+        'id': id,
+        'date': data ?? DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        if (stato != null) 'sending_state': {'@type': stato},
+        'content': {
+          '@type': 'messageVideo',
+          'video': {
+            'file_name': nome,
+            'video': {'id': idFile, 'size': byte, 'expected_size': byte},
+          },
+        },
+      };
 
   @override
   Stream<Map<String, dynamic>> get updates => _eventi.stream;
@@ -83,6 +110,8 @@ class FakeTd implements TdPorta {
         return {'@type': 'user', 'is_premium': false};
       case 'deleteMessages':
         return {'@type': 'ok'};
+      case 'getChatHistory':
+        return {'@type': 'messages', 'messages': List.of(storia)};
       case 'sendMessage':
         final contenuto = r['input_message_content'] as Map;
         final tipo = contenuto['@type'];
@@ -130,7 +159,9 @@ class FakeTd implements TdPorta {
           }
         }
 
-        if (eventiInAnticipo) {
+        if (inFila) {
+          // niente: aspetta il suo turno dentro Telegram
+        } else if (eventiInAnticipo) {
           fine();
         } else {
           Timer(const Duration(milliseconds: 30), fine);
@@ -647,7 +678,8 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
       up = TelegramUploader.instance
         ..portaPerTest = td
         ..usaFileSchede('${dir.path}${Platform.pathSeparator}schede.json')
-        ..silenzioMassimo = const Duration(minutes: 10);
+        ..silenzioMassimo = const Duration(minutes: 10)
+        ..dimenticaCanali();
     });
     tearDown(() async {
       up
@@ -669,6 +701,100 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
       expect(avanzamento.first, (2048, 4096), reason: 'il percorso scritto da TDLib con le barre al contrario');
       expect(avanzamento.last, (4096, 4096));
       expect(up.ultimoErrore, isEmpty);
+    });
+
+    // «Non carica piu'» (15 dicembre 2026): l'app era stata chiusa per
+    // aggiornarla mentre «Titanic» saliva. Al riavvio TDLib lo riprendeva per
+    // conto suo, l'app non lo sapeva e lo rimandava.
+    group('quello che era rimasto a meta prima di chiudere', () {
+      const nome = 'Film scaricato-12-0.mp4';
+
+      test('stava gia salendo: lo si SEGUE, non lo si manda una seconda volta', () async {
+        td.storia.add(FakeTd.messaggio(900, nome, 4096, stato: 'messageSendingStatePending'));
+        final avanzamento = <(int, int)>[];
+        final attesa = up.carica(
+            chatId: -100123, percorso: video.path, onProgress: (a, b) => avanzamento.add((a, b)));
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        expect(td.tipi, isNot(contains('sendMessage')));
+        td.evento({
+          '@type': 'updateFile',
+          'file': {'id': 77, 'remote': {'uploaded_size': 1024}},
+        });
+        td.evento({
+          '@type': 'updateMessageSendSucceeded',
+          'old_message_id': 900,
+          'message': {'id': 4242},
+        });
+        expect(await attesa, EsitoUpload.fatto);
+        expect(td.tipi, isNot(contains('sendMessage')), reason: 'sarebbe un doppione sul canale');
+        expect(up.ultimoMessaggio, 4242);
+        expect(avanzamento.first, (1024, 4096), reason: 'la barra segue il caricamento ripreso');
+        expect(avanzamento.last, (4096, 4096));
+      });
+
+      test('era gia arrivato un attimo prima della chiusura: non si ricarica (una volta sola)',
+          () async {
+        td.storia.add(FakeTd.messaggio(4300, nome, 4096));
+        expect(await up.carica(chatId: -100123, percorso: video.path), EsitoUpload.fatto);
+        expect(td.tipi, isNot(contains('sendMessage')));
+        expect(up.ultimoMessaggio, 4300);
+
+        // La seconda volta e' una richiesta nuova: si carica davvero.
+        expect(await up.carica(chatId: -100123, percorso: video.path), EsitoUpload.fatto);
+        expect(td.tipi.where((t) => t == 'sendMessage'), hasLength(1));
+      });
+
+      test('arriva da solo mentre l app carica altro: quando tocca a lui non lo rimanda', () async {
+        td.storia.add(FakeTd.messaggio(900, nome, 4096, stato: 'messageSendingStatePending'));
+        final altro = File('${dir.path}${Platform.pathSeparator}Altro.mp4')
+          ..writeAsBytesSync(List.filled(1000, 3));
+        expect(await up.carica(chatId: -100123, percorso: altro.path), EsitoUpload.fatto);
+        expect(td.tipi.where((t) => t == 'sendMessage'), hasLength(1));
+        td.evento({
+          '@type': 'updateMessageSendSucceeded',
+          'old_message_id': 900,
+          'message': {'id': 4242},
+        });
+        expect(await up.carica(chatId: -100123, percorso: video.path), EsitoUpload.fatto);
+        expect(td.tipi.where((t) => t == 'sendMessage'), hasLength(1), reason: 'solo quello di «Altro»');
+        expect(up.ultimoMessaggio, 4242);
+        expect(td.tipi.where((t) => t == 'getChatHistory').length, lessThanOrEqualTo(2),
+            reason: 'il canale si guarda una volta per avvio, non a ogni file');
+      });
+
+      test('un file con lo stesso nome ma di ieri l altro, o di un altro peso: si carica', () async {
+        final treGiorniFa =
+            DateTime.now().subtract(const Duration(days: 3)).millisecondsSinceEpoch ~/ 1000;
+        td.storia
+          ..add(FakeTd.messaggio(4300, nome, 4096, data: treGiorniFa))
+          ..add(FakeTd.messaggio(4301, nome, 9999));
+        expect(await up.carica(chatId: -100123, percorso: video.path), EsitoUpload.fatto);
+        expect(td.tipi.where((t) => t == 'sendMessage'), hasLength(1));
+      });
+
+      test('un invio rifiutato rimasto li: lo si toglie e il file si carica', () async {
+        td.storia.add(FakeTd.messaggio(900, nome, 4096, stato: 'messageSendingStateFailed'));
+        expect(await up.carica(chatId: -100123, percorso: video.path), EsitoUpload.fatto);
+        final tolti = td.richieste.firstWhere((r) => r['@type'] == 'deleteMessages');
+        expect(tolti['message_ids'], [900]);
+        expect(td.tipi.where((t) => t == 'sendMessage'), hasLength(1));
+      });
+
+      test('quello che stava salendo viene rifiutato: errore, e alla prossima si manda davvero',
+          () async {
+        td.storia.add(FakeTd.messaggio(900, nome, 4096, stato: 'messageSendingStatePending'));
+        final attesa = up.carica(chatId: -100123, percorso: video.path);
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        td.evento({
+          '@type': 'updateMessageSendFailed',
+          'old_message_id': 900,
+          'error': {'code': 400, 'message': 'FILE_PARTS_INVALID'},
+        });
+        expect(await attesa, EsitoUpload.errore);
+        expect(up.ultimoErrore, 'FILE_PARTS_INVALID');
+        expect(await up.carica(chatId: -100123, percorso: video.path), EsitoUpload.fatto);
+        expect(td.tipi.where((t) => t == 'sendMessage'), hasLength(1));
+      });
     });
 
     test('un canale che non esiste: lo si dice, senza provare a caricare', () async {
@@ -711,6 +837,22 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
       up.silenzioMassimo = const Duration(milliseconds: 400);
       expect(await up.carica(chatId: -100123, percorso: video.path), EsitoUpload.errore);
       expect(up.ultimoErrore, contains('fermo'));
+    });
+
+    test('un file in fila dietro a un altro non e un caricamento fermo', () async {
+      // Il difetto della 0.4.1: Telegram manda un file alla volta, e quello
+      // che aspettava dietro a un film veniva dato per «fermo» dopo 10 minuti
+      // e cancellato.
+      td.inFila = true;
+      up
+        ..silenzioMassimo = const Duration(milliseconds: 150)
+        ..attesaInizio = const Duration(milliseconds: 1500);
+      final orologio = Stopwatch()..start();
+      final esito = await up.carica(chatId: -100123, percorso: video.path);
+      expect(orologio.elapsedMilliseconds, greaterThan(1200),
+          reason: 'finche non si e mosso il primo byte vale l attesa lunga, non il tetto sul silenzio');
+      expect(esito, EsitoUpload.errore, reason: 'ma non si aspetta per sempre');
+      up.attesaInizio = const Duration(hours: 2);
     });
 
     test('senza Telegram, senza canale, senza file', () async {
@@ -763,6 +905,7 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
     late Directory dir;
     late DownloadQueue coda;
     late List<Map<String, dynamic>> caricati;
+    late List<String> percorsiCaricati;
     late int scaricati;
     EsitoUpload esitoFinto = EsitoUpload.fatto;
 
@@ -794,6 +937,7 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
         }) async {
           if (esitoFinto == EsitoUpload.fatto) {
             caricati.add({'chat': chatId, 'nome': nome, 'scheda': scheda?.key, 'testo': scheda?.caption});
+            percorsiCaricati.add(percorso);
           }
           return esitoFinto;
         }
@@ -806,6 +950,7 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
       repo = MediaRepository(db);
       dir = await Directory.systemTemp.createTemp('nobucoda');
       caricati = [];
+      percorsiCaricati = [];
       scaricati = 0;
       esitoFinto = EsitoUpload.fatto;
       coda = nuovaCoda()..init(repo, file: '${dir.path}/coda.json');
@@ -851,6 +996,65 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
       expect(caricati.single['nome'], 'Due (2021)');
       expect(j.percorso, isNull, reason: 'caricato: il disco si libera');
       expect((await repo.itemById(m.id))!.localPath, isEmpty);
+    });
+
+    test('app chiusa mentre caricava: il file e rimasto col nome di Telegram, lo RITROVA e non riscarica',
+        () async {
+      // Il caso vero del 15 dicembre 2026: «Titanic-19069-0.mp4» era diventato
+      // «Titanic (1997).mp4» per il tempo del caricamento, l'app e' stata
+      // chiusa per aggiornarla, e al riavvio la coda («file sparito») ha
+      // riscaricato il film intero.
+      coda.collegaImpostazioni(
+          destinazione: () => 'telegram', canaleUpload: () => -100777, eliminaDopoUpload: () => true);
+      esitoFinto = EsitoUpload.errore;
+      final m = await film('Titanic');
+      coda.aggiungi(m);
+      await finche(() => coda.lavori.single.stato == DownloadStato.uploadFallito);
+      final j = coda.lavori.single;
+      final comEra = j.percorso!;
+      final rinominato =
+          '${dir.path}${Platform.pathSeparator}${telegramFileName(nomePer(m, null), '.mp4')}';
+      File(comEra).renameSync(rinominato);
+      expect(fileColNomeDiTelegram(comEra, nomePer(m, null)), rinominato);
+
+      esitoFinto = EsitoUpload.fatto;
+      coda.riprova(j);
+      await finche(() => j.stato == DownloadStato.fatto);
+      expect(scaricati, 1, reason: 'non si riscarica un film che e gia sul disco');
+      expect(percorsiCaricati.single, rinominato);
+      expect(File(rinominato).existsSync(), isFalse, reason: 'caricato: il disco si libera');
+    });
+
+    test('se intanto era stato riscaricato (la 0.4.2 lo faceva): tiene quello che sta salendo, butta la copia',
+        () async {
+      coda.collegaImpostazioni(
+          destinazione: () => 'telegram', canaleUpload: () => -100777, eliminaDopoUpload: () => true);
+      esitoFinto = EsitoUpload.errore;
+      final m = await film('Titanic');
+      coda.aggiungi(m);
+      await finche(() => coda.lavori.single.stato == DownloadStato.uploadFallito);
+      final j = coda.lavori.single;
+      final copia = j.percorso!;
+      final rinominato =
+          '${dir.path}${Platform.pathSeparator}${telegramFileName(nomePer(m, null), '.mp4')}';
+      File(copia).copySync(rinominato);
+
+      esitoFinto = EsitoUpload.fatto;
+      coda.riprova(j);
+      await finche(() => j.stato == DownloadStato.fatto);
+      expect(scaricati, 1);
+      expect(percorsiCaricati.single, rinominato);
+      expect(File(copia).existsSync(), isFalse, reason: 'due copie dello stesso film non servono');
+
+      // Un file con quel nome ma DIVERSO (altro peso) non si tocca.
+      final m2 = await film('Avatar');
+      final altro = File(
+          '${dir.path}${Platform.pathSeparator}${telegramFileName(nomePer(m2, null), '.mp4')}')
+        ..writeAsBytesSync(List.filled(99, 9));
+      coda.aggiungi(m2);
+      await finche(() => coda.lavori.last.stato == DownloadStato.fatto);
+      expect(altro.existsSync(), isTrue);
+      expect(percorsiCaricati.last, isNot(altro.path));
     });
 
     test('riprovare un file il cui titolo e stato tolto dalla libreria: lo rimette, riscarica e ricarica',

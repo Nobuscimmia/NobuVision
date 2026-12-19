@@ -1,7 +1,13 @@
-/// La finestra «Dump su Telegram»: quale sito, cosa, su quale canale.
+/// La finestra «Dump su Telegram» e la sua gemella «Canale automatico»:
+/// quale sito, cosa, su quale canale.
 ///
 /// Si apre da Scaricati (vuota) e dal Catalogo (con il sito e i filtri che si
 /// stanno guardando gia' scelti: quello che si vede e' quello che si manda).
+///
+/// **Dump**: manda quello che c'e', una volta, e finisce.
+/// **Canale automatico**: non finisce mai. Ogni tot ore riguarda i titoli
+/// aggiunti di recente sul sito e carica solo quelli nuovi; delle serie che
+/// ha caricato manda anche le puntate che escono dopo.
 library;
 
 import 'package:flutter/material.dart';
@@ -23,7 +29,18 @@ List<MediaSource> fontiPerDump() => [
           s
     ];
 
-/// Apre la finestra. Ritorna il dump avviato, o null.
+/// Le fonti che possono alimentare un canale automatico: serve un catalogo
+/// che si sappia ordinare per «aggiunti di recente». Quelle da guardare
+/// (StreamingCommunity, AnimeSaturn) e i manga di MangaWorld, che ha il suo
+/// ordinamento «piu' recenti». I libri no: non hanno puntate da seguire ne'
+/// un elenco delle novita'.
+List<MediaSource> fontiPerCanaleAutomatico() => [
+      for (final s in fontiPerDump())
+        if (s.browsable && (s.category == SourceCategory.guardare || s.id == 'mw')) s
+    ];
+
+/// Apre la finestra. Ritorna il dump (o il canale automatico) avviato, o
+/// null.
 Future<DumpPlan?> apriDumpDialog(
   BuildContext context, {
   required AppState state,
@@ -32,6 +49,7 @@ Future<DumpPlan?> apriDumpDialog(
   String? tipo,
   String ordine = 'views',
   int? anno,
+  bool automatico = false,
 }) =>
     showDialog<DumpPlan>(
       context: context,
@@ -42,6 +60,7 @@ Future<DumpPlan?> apriDumpDialog(
         tipo: tipo,
         ordine: ordine,
         anno: anno,
+        automatico: automatico,
       ),
     );
 
@@ -52,6 +71,7 @@ class _DumpDialog extends StatefulWidget {
   final String? tipo;
   final String ordine;
   final int? anno;
+  final bool automatico;
 
   const _DumpDialog({
     required this.state,
@@ -60,6 +80,7 @@ class _DumpDialog extends StatefulWidget {
     this.tipo,
     this.ordine = 'views',
     this.anno,
+    this.automatico = false,
   });
 
   @override
@@ -67,7 +88,8 @@ class _DumpDialog extends StatefulWidget {
 }
 
 class _DumpDialogState extends State<_DumpDialog> {
-  late final List<MediaSource> _fonti = fontiPerDump();
+  late final List<MediaSource> _fonti =
+      widget.automatico ? fontiPerCanaleAutomatico() : fontiPerDump();
   MediaSource? _fonte;
   late final _cerca = TextEditingController(text: widget.query);
   String? _tipo;
@@ -77,13 +99,25 @@ class _DumpDialogState extends State<_DumpDialog> {
   String _chatNome = '';
   bool? _ffmpeg;
 
+  /// Solo per il canale automatico: ogni quante ore, e quanti dei titoli
+  /// gia' usciti caricare subito.
+  int _ore = 6;
+  int _partenza = 0;
+
+  /// Solo le uscite recenti (dall'anno scorso in poi), non i film vecchi
+  /// appena messi in catalogo.
+  bool _soloRecenti = true;
+
+  bool get _auto => widget.automatico;
+
   @override
   void initState() {
     super.initState();
     _fonte = widget.sorgente != null && _fonti.contains(widget.sorgente)
         ? widget.sorgente
         : (_fonti.isEmpty ? null : _fonti.first);
-    _tipo = widget.tipo;
+    // Un canale automatico e' di un genere solo: o film o serie.
+    _tipo = widget.tipo ?? (_auto ? 'movie' : null);
     _chat = widget.state.tgUploadChatId;
     _chatNome = widget.state.tgUploadChatName;
     Ffmpeg.instance.trova().then((f) {
@@ -101,7 +135,7 @@ class _DumpDialogState extends State<_DumpDialog> {
   String? get _manca {
     final f = _fonte;
     if (f == null) return t('dump.need.source');
-    if (!f.browsable && _cerca.text.trim().isEmpty) return t('dump.need.query');
+    if (!_auto && !f.browsable && _cerca.text.trim().isEmpty) return t('dump.need.query');
     if (!TelegramService.instance.connesso) return t('settings.dl.channel.nologin');
     if (_chat == 0) return t('dump.need.channel');
     return null;
@@ -123,12 +157,17 @@ class _DumpDialogState extends State<_DumpDialog> {
       sorgente: f,
       chatId: _chat,
       chatName: _chatNome,
-      query: _cerca.text,
-      tipo: _tipo,
+      query: _auto ? '' : _cerca.text,
+      // Il genere lo sa dividere solo StreamingCommunity.
+      tipo: f.id == 'sc' ? _tipo : null,
       ordine: widget.ordine,
-      anno: widget.anno,
+      anno: _auto ? null : widget.anno,
       limite: _limite,
       elimina: _elimina,
+      continuo: _auto,
+      ogniOre: _ore,
+      partenza: _partenza,
+      annoMinimo: _auto && _soloRecenti ? DateTime.now().year - 1 : 0,
     );
     Navigator.of(context).pop(d);
   }
@@ -138,16 +177,17 @@ class _DumpDialogState extends State<_DumpDialog> {
     final f = _fonte;
     final manca = _manca;
     final filtri = [
-      if (widget.anno != null) '${widget.anno}',
+      if (!_auto && widget.anno != null) '${widget.anno}',
     ].join(' · ');
     return AlertDialog(
       backgroundColor: NobuTheme.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Row(
         children: [
-          const Icon(Icons.cloud_upload_rounded, color: NobuTheme.gold),
+          Icon(_auto ? Icons.autorenew_rounded : Icons.cloud_upload_rounded,
+              color: NobuTheme.gold),
           const SizedBox(width: 10),
-          Flexible(child: Text(t('dump.title'))),
+          Flexible(child: Text(t(_auto ? 'auto.title' : 'dump.title'))),
         ],
       ),
       content: SizedBox(
@@ -157,7 +197,7 @@ class _DumpDialogState extends State<_DumpDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(t('dump.intro'),
+              Text(t(_auto ? 'auto.intro' : 'dump.intro'),
                   style: const TextStyle(color: Colors.white70, height: 1.4, fontSize: 13.5)),
               const SizedBox(height: 16),
               _etichetta(t('dump.source')),
@@ -180,24 +220,26 @@ class _DumpDialogState extends State<_DumpDialog> {
                 onChanged: (s) => setState(() => _fonte = s),
               ),
               const SizedBox(height: 12),
-              _etichetta(t('dump.what')),
-              TextField(
-                key: const Key('dump-cerca'),
-                controller: _cerca,
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  hintText: f != null && !f.browsable
-                      ? t('dump.what.hint.search')
-                      : t('dump.what.hint'),
+              if (!_auto) ...[
+                _etichetta(t('dump.what')),
+                TextField(
+                  key: const Key('dump-cerca'),
+                  controller: _cerca,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    hintText: f != null && !f.browsable
+                        ? t('dump.what.hint.search')
+                        : t('dump.what.hint'),
+                  ),
+                  onChanged: (_) => setState(() {}),
                 ),
-                onChanged: (_) => setState(() {}),
-              ),
+              ],
               if (f != null && f.id == 'sc') ...[
-                const SizedBox(height: 10),
+                if (_auto) _etichetta(t('dump.what')) else const SizedBox(height: 10),
                 Wrap(spacing: 8, children: [
-                  for (final (v, k) in const [
-                    (null, 'dump.type.all'),
+                  for (final (v, k) in [
+                    if (!_auto) (null, 'dump.type.all'),
                     ('movie', 'dump.type.movie'),
                     ('tv', 'dump.type.tv'),
                   ])
@@ -237,25 +279,65 @@ class _DumpDialogState extends State<_DumpDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-              _etichetta(t('dump.howmany')),
-              DropdownButton<int>(
-                key: const Key('dump-quanti'),
-                value: _limite,
-                isExpanded: true,
-                borderRadius: BorderRadius.circular(14),
-                items: [
-                  for (final n in const [5, 20, 50, 200])
-                    DropdownMenuItem(value: n, child: Text(t('dump.howmany.n', {'n': n}))),
-                  DropdownMenuItem(value: 0, child: Text(t('dump.howmany.all'))),
-                ],
-                onChanged: (v) => setState(() => _limite = v ?? 20),
-              ),
-              if (_limite == 0)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(t('dump.all.warn'),
-                      style: const TextStyle(color: Colors.orangeAccent, fontSize: 12.5, height: 1.35)),
+              if (_auto) ...[
+                _etichetta(t('auto.every')),
+                DropdownButton<int>(
+                  key: const Key('auto-ore'),
+                  value: _ore,
+                  isExpanded: true,
+                  borderRadius: BorderRadius.circular(14),
+                  items: [
+                    for (final n in const [1, 3, 6, 12, 24])
+                      DropdownMenuItem(value: n, child: Text(t('auto.every.n', {'n': n}))),
+                  ],
+                  onChanged: (v) => setState(() => _ore = v ?? 6),
                 ),
+                const SizedBox(height: 12),
+                _etichetta(t('auto.from')),
+                DropdownButton<int>(
+                  key: const Key('auto-partenza'),
+                  value: _partenza,
+                  isExpanded: true,
+                  borderRadius: BorderRadius.circular(14),
+                  items: [
+                    DropdownMenuItem(value: 0, child: Text(t('auto.from.now'))),
+                    for (final n in const [5, 20, 50])
+                      DropdownMenuItem(value: n, child: Text(t('auto.from.n', {'n': n}))),
+                  ],
+                  onChanged: (v) => setState(() => _partenza = v ?? 0),
+                ),
+                SwitchListTile(
+                  key: const Key('auto-recenti'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(t('auto.recent', {'y': DateTime.now().year - 1})),
+                  subtitle: Text(t('auto.recent.desc'),
+                      style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5)),
+                  value: _soloRecenti,
+                  activeThumbColor: NobuTheme.gold,
+                  onChanged: (v) => setState(() => _soloRecenti = v),
+                ),
+              ] else ...[
+                _etichetta(t('dump.howmany')),
+                DropdownButton<int>(
+                  key: const Key('dump-quanti'),
+                  value: _limite,
+                  isExpanded: true,
+                  borderRadius: BorderRadius.circular(14),
+                  items: [
+                    for (final n in const [5, 20, 50, 200])
+                      DropdownMenuItem(value: n, child: Text(t('dump.howmany.n', {'n': n}))),
+                    DropdownMenuItem(value: 0, child: Text(t('dump.howmany.all'))),
+                  ],
+                  onChanged: (v) => setState(() => _limite = v ?? 20),
+                ),
+                if (_limite == 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(t('dump.all.warn'),
+                        style: const TextStyle(
+                            color: Colors.orangeAccent, fontSize: 12.5, height: 1.35)),
+                  ),
+              ],
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(t('dump.free')),
@@ -269,7 +351,8 @@ class _DumpDialogState extends State<_DumpDialog> {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(t('dl.ffmpeg.missing'),
-                      style: const TextStyle(color: Colors.orangeAccent, fontSize: 12.5, height: 1.35)),
+                      style: const TextStyle(
+                          color: Colors.orangeAccent, fontSize: 12.5, height: 1.35)),
                 ),
               if (manca != null)
                 Padding(
@@ -289,8 +372,9 @@ class _DumpDialogState extends State<_DumpDialog> {
         FilledButton.icon(
           key: const Key('dump-avvia'),
           onPressed: manca == null ? _avvia : null,
-          icon: const Icon(Icons.play_arrow_rounded, size: 18),
-          label: Text(t('dump.start')),
+          icon: Icon(_auto ? Icons.power_settings_new_rounded : Icons.play_arrow_rounded,
+              size: 18),
+          label: Text(t(_auto ? 'auto.start' : 'dump.start')),
         ),
       ],
     );

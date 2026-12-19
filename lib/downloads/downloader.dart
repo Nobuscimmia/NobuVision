@@ -198,6 +198,16 @@ class Downloader {
   Downloader._();
   static final instance = Downloader._();
 
+  /// Uno scaricatore con le stesse impostazioni ma lo STATO suo (l'ultimo
+  /// errore, il file uscito muto): serve quando se ne fanno piu' d'uno
+  /// insieme, senza che uno legga l'errore dell'altro.
+  Downloader copia() => Downloader._()
+    ..client = client
+    ..cartellaScelta = cartellaScelta
+    ..soloPerProva = soloPerProva
+    ..attesaRipresa = attesaRipresa
+    ..attesePezzo = attesePezzo;
+
   http.Client client = makeScraperClient();
 
   /// Quanti segmenti si scaricano insieme. Pochi di proposito: i siti che
@@ -241,6 +251,24 @@ class Downloader {
   /// Quanto vale un pezzo lasciato a meta': oltre, non lo riprendera' piu'
   /// nessuno, e sono gigabyte.
   static const vitaDeiPezzi = Duration(days: 3);
+
+  /// Butta i pezzi lasciati a meta' da UN lavoro ([chiave] e' quella con cui
+  /// e' stato scaricato): chi chiede di riscaricare vuole ricominciare, non
+  /// riprendere da un pezzo che magari e' proprio quello rovinato.
+  Future<void> buttaPezzi(String chiave) async {
+    final suo = RegExp('-${RegExp.escape(chiave)}'
+        r'\.[a-z0-9]+\.([a-z0-9.]+\.)?parte(\.stato)?$');
+    try {
+      for (final f in (await cartella()).listSync().whereType<File>()) {
+        if (!suo.hasMatch(f.path)) continue;
+        try {
+          f.deleteSync();
+        } catch (_) {}
+      }
+    } catch (e) {
+      diag('download: pezzi di $chiave non tolti ($e)');
+    }
+  }
 
   /// Toglie dalla cartella degli scaricamenti i file temporanei che non
   /// serviranno piu'. Solo i NOSTRI (`….N.ts.parte`, `….video.parte` e i

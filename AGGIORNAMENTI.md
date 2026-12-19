@@ -5,6 +5,213 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.7 — 19 dicembre 2026
+
+### La stessa libreria su PC e telefono
+La sincronizzazione nei Messaggi salvati di Telegram portava solo profili, visti e posizioni.
+Adesso porta anche **la libreria**: i titoli presi dai siti (StreamingCommunity, AnimeSaturn,
+MangaWorld, YouTube…).
+- Un titolo aggiunto su un dispositivo compare sugli altri, nella raccolta del suo tipo.
+- Un titolo messo nel **cestino** sparisce anche sugli altri (finisce nel loro cestino);
+  rimetterlo lo riporta ovunque.
+- Restano fuori i **file del disco** (altrove quel percorso non esiste) e i **canali Telegram**
+  (ogni dispositivo rilegge i suoi), e i titoli che un dump crea solo per lavorare.
+- **Dove:** «Profili» → «Sincronizza con Telegram». Va acceso **su ogni dispositivo**, con lo
+  stesso account Telegram collegato. Gira da solo ogni 5 minuti.
+- Senza Telegram resta la sincronizzazione sulla rete di casa: «Impostazioni» →
+  «Sincronizzazione».
+
+### vixsrc tolto dalla libreria
+vixsrc non è più una fonte, ma i titoli aggiunti allora restavano in libreria con la sua
+etichetta. All'avvio passano da soli a **StreamingCommunity**, col loro «visto» e il punto
+dov'eri arrivato. Quelli che lì non esistono vanno nel **Cestino**, da dove si rimettono.
+
+### YouTube Music: l'errore dice la verità
+Molti brani non partono perché YouTube risponde «accedi per confermare che non sei un bot».
+Non è un difetto del file né dell'app, e non è una cosa che l'app aggira. Prima compariva «il
+server non risponde» dopo 25 secondi; ora il messaggio dice cosa succede.
+
+## 0.4.6 — 19 dicembre 2026
+
+### I manga caricati sui canali si riconoscono e si leggono
+Cosa succedeva: rileggendo un canale, l'app metteva insieme in serie solo i video. Ogni
+capitolo di un manga (un file `.cbz`) entrava in libreria come un titolo a sé: centinaia di
+voci con lo stesso nome, senza capitoli, e nessuna si apriva, perché il lettore sapeva leggere
+solo dal sito.
+
+Adesso:
+- i capitoli stanno **sotto il loro manga**, in ordine di numero. Il titolo e la copertina
+  vengono dalla scheda del canale a cui i capitoli rispondono;
+- **«Leggi» apre il capitolo**: l'app prende il `.cbz` dal canale (pochi MB) e lo mostra nel
+  lettore. Un capitolo già aperto si rilegge anche senza rete;
+- i capitoli di un canale si possono anche **scaricare** per tenerli sul dispositivo;
+- i canali già letti **si risistemano da soli** al primo avvio: le voci sciolte spariscono e
+  al loro posto compare il manga coi suoi capitoli.
+- **Dove:** «Telegram» → «Libreria Telegram» → il manga → «Leggi» (o un capitolo).
+
+## 0.4.5 — 17 dicembre 2026
+
+### Tutto quello che scende viene caricato
+Nella cartella degli scaricamenti restavano dei file. Erano di due tipi: puntate il cui
+caricamento si era fermato e che la coda si era poi dimenticata, e copie di file già arrivati
+sul canale, lasciate lì da un'app chiusa a metà caricamento.
+
+Adesso:
+- appena Telegram è collegato, e poi ogni mezz'ora, l'app **confronta i file rimasti con
+  quello che c'è davvero sul canale** e carica quelli che mancano, senza riscaricarli;
+- un file già sceso **passa davanti** a quelli ancora da scaricare;
+- un caricamento non riuscito viene ritentato da solo (fino a 5 volte), e la coda non si
+  dimentica più di un file ancora da caricare, nemmeno con «Pulisci finiti»;
+- le **copie** di file già sul canale (stesso nome, stesso peso) sono elencate, col tasto
+  «Elimina le copie». Nient'altro nella cartella viene toccato: i file che non ha fatto
+  l'app non li guarda.
+- **Dove:** «Scaricati» → «File rimasti sul PC», col tasto «Controlla ora».
+
+## 0.4.4 — 17 dicembre 2026
+
+### «Si è bloccato tutto lo scarico»
+Cosa era successo il 16 dicembre: alle 22:28 StreamingCommunity aveva cambiato indirizzo con
+l'app aperta, e alle 22:49 è caduta la connessione per qualche minuto. L'app ha dato per
+fallite 1061 puntate in coda (One Piece e Naruto) e ha messo in pausa i dump, che nessuno
+faceva ripartire.
+
+Adesso:
+- **se manca la connessione la coda aspetta** e riprende da sola; nessun file conta come
+  fallito;
+- **un dump fermo perché il sito non va ci riprova da solo** (dopo 10 minuti, poi 30, poi
+  un'ora, al massimo ogni 3 ore): l'ora è scritta nella sua scheda. Messo in pausa a mano,
+  invece, resta in pausa;
+- **«Riprendi» recupera anche i file falliti che l'elenco non mostra più** (la coda si
+  ricorda solo degli ultimi 300);
+- una serie lunga col sito giù si ferma dopo 8 file, non li brucia tutti;
+- se StreamingCommunity cambia indirizzo con l'app aperta, lo si ritrova senza riavviare;
+- **Dove:** «Scaricati». Se è tutto fermo, in cima c'è un avviso col tasto «Riprendi tutto».
+
+### «Riscarica» sui file non riusciti
+- Ogni file fra i **«Non riusciti»** ha il tasto **«Riscarica»**: butta il file già sceso e i
+  pezzi a metà, e ricomincia da capo. Sopra l'elenco c'è **«Riscarica tutti»**.
+- «Riprova» resta, per chi vuole tenere quello che era già sceso.
+- Aprendo la scheda di un dump, i titoli con errori hanno il loro «Riscarica»: rimette in
+  coda tutte le loro puntate non riuscite.
+- I due tasti funzionano **anche se il dump è in pausa**: prima il file tornava in coda e
+  restava lì.
+
+## 0.4.3 — 15 dicembre 2026
+
+### «Non carica più» dopo aver chiuso o aggiornato l'app
+Cosa succedeva: per il tempo del caricamento il file prende il nome che avrà su Telegram
+(«Titanic (1997).mp4»). Chiudendo l'app proprio allora — per esempio per installare un
+aggiornamento — restava con quel nome, e alla riapertura:
+- la coda non lo trovava più e **riscaricava il film da capo**;
+- intanto Telegram **riprendeva per conto suo** il caricamento interrotto, senza che l'app
+  lo sapesse: linea piena, nessun file che sembrava salire;
+- alla fine il file arrivava sul canale **due volte**.
+
+Adesso:
+- il file rimasto col nome di Telegram viene **ritrovato**, niente riscarico;
+- il caricamento che Telegram sta già facendo viene **seguito** con la sua barra, non
+  rimandato;
+- un file arrivato sul canale un attimo prima della chiusura **non si ricarica**;
+- un file già sceso che deve solo salire non aspetta più che il suo sito sia libero.
+- **Dove:** succede da solo alla riapertura; lo si vede in «Scaricati».
+
+## 0.4.2 — 15 dicembre 2026
+
+### Caricamenti su Telegram: uno alla volta, ma a turno
+- **Perché sale un file alla volta.** Lo decide la libreria di Telegram: per ogni account
+  manda un file per volta, in ordine. La 0.4.1 gliene consegnava tre insieme, ma lei li
+  metteva in fila da sola. E comunque più insieme non sarebbero andati più veloci: misurata
+  il 15 dicembre, la linea in uscita era già piena con un solo caricamento.
+- **Corretto un difetto della 0.4.1**: un file in attesa dietro a un film grosso poteva
+  essere dato per «fermo» dopo 10 minuti e cancellato. Ora il tetto sul silenzio vale solo
+  da quando il file ha cominciato a salire.
+- **I file salgono a turno**, uno per ogni dump o canale automatico: finito un file di un
+  canale tocca a un altro. Le centinaia di puntate di una serie non tengono più in coda per
+  ore il film appena sceso per un altro canale. Dentro la stessa serie l'ordine resta.
+- **I file in attesa di un sito non fermano gli altri siti**: si smette di scaricare da un
+  sito quando ha già due file in attesa di salire, non quando ce li ha un altro.
+- Tolta l'impostazione «File da caricare insieme su Telegram» della 0.4.1: prometteva una
+  cosa che Telegram non fa. Al suo posto, in «Scaricati», c'è scritto come stanno le cose.
+
+### MangaWorld nei canali automatici
+- **MangaWorld si può scegliere come sito di un canale automatico.** Quando esce un manga
+  nuovo lo carica tutto (un file `.cbz` per capitolo, sotto la scheda del manga); a ogni
+  controllo manda poi i **capitoli usciti dopo**.
+- Per farlo l'app ora sa chiedere a MangaWorld l'archivio in ordine «più recenti»: prima lo
+  sfogliava solo in ordine alfabetico. Anche nel **Catalogo**, scegliendo «Aggiunti di
+  recente» su MangaWorld, ora l'ordine è quello.
+- I dump di MangaWorld già avviati continuano nell'ordine con cui erano partiti.
+- **Dove:** «Scaricati» → «Canale automatico» → sito «MangaWorld».
+
+---
+
+## 0.4.1 — 15 dicembre 2026
+
+### Più file insieme su Telegram
+- **I caricamenti non vanno più uno alla volta.** Salgono fino a quattro file insieme (tre di
+  serie): prima, con più siti che scaricavano, i file già scesi si mettevano in fila per
+  salire e nel frattempo si fermavano anche gli scarichi.
+- **Le puntate di una stessa serie salgono una dopo l'altra**, nel loro ordine: sul canale
+  restano in fila sotto la scheda della loro stagione. Una serie che aspetta non blocca i
+  film dietro di lei.
+- Ogni caricamento porta il suo errore: se uno viene rifiutato, il motivo che leggi è il suo
+  e non quello del file che saliva accanto.
+- Un file sceso che aspetta il suo turno lo dice: «Scaricato: aspetta il suo turno per
+  salire su Telegram».
+- **Dove:** menu «Scaricati» → «File da caricare insieme su Telegram».
+
+---
+
+## 0.4.0 — 15 dicembre 2026
+
+### Canali automatici (nuovo)
+- **Un canale Telegram che si tiene aggiornato da solo.** Scegli un sito e un tuo canale:
+  ogni tot ore l'app riguarda i titoli «aggiunti di recente» e carica solo quelli nuovi, con
+  scheda e metadati.
+- **Serie e anime**: quando ne esce una nuova la carica tutta, poi a ogni controllo manda le
+  **puntate uscite dopo**, sotto la scheda della loro stagione.
+- **Scegli tu il canale** e **lo accendi o spegni con un interruttore**, senza perdere
+  quello che ha già fatto. Puoi farne quanti vuoi: uno per i film, uno per le serie TV, uno
+  per gli anime.
+- Si sceglie ogni quanto controllare (1, 3, 6, 12, 24 ore) e da dove partire: solo dalle
+  novità da adesso in poi, oppure caricando anche gli ultimi 5, 20 o 50 già usciti.
+- **«Solo le uscite recenti»** (acceso di serie): fra gli «aggiunti di recente» i siti mettono
+  anche film vecchi appena entrati in catalogo; così restano fuori.
+- Se il sito non risponde il canale resta acceso e riprova dopo mezz'ora; quello che non è
+  riuscito negli ultimi tre giorni viene riprovato a ogni controllo; «Controlla adesso» non
+  aspetta l'ora.
+- Fonti: StreamingCommunity (film oppure serie TV) e AnimeSaturn (anime).
+- **Dove:** menu «Scaricati» → pulsante **«Canale automatico»** in alto. I canali creati
+  compaiono lì sotto, nella sezione «Canali automatici», ognuno col suo interruttore.
+
+### Più siti insieme
+- **Dump e canali di siti diversi lavorano in parallelo.** Prima scendeva un solo file alla
+  volta e un secondo dump aspettava che il primo finisse.
+- Dallo **stesso sito** sempre un file alla volta (due insieme si contendono la stessa
+  linea); da siti diversi fino a 4 insieme. Si sceglie in «Scaricati»: «Siti da cui
+  scaricare insieme».
+- **Mentre un film sale su Telegram, il successivo sta già scendendo.** I caricamenti vanno
+  in fila uno alla volta, e se ci sono già due file in attesa di salire non se ne scaricano
+  altri (il disco non è infinito).
+- Fermare uno scarico non ferma gli altri.
+
+### Disco virtuale: scegli cosa mostrare
+- Nel disco entrano **solo i canali che hai aggiunto nella sezione Telegram**: gli altri
+  canali del tuo account non ci sono mai (era già così; ora è scritto anche nelle
+  impostazioni).
+- In più puoi **spegnere singoli canali** e i **file locali e scaricati**, con un interruttore
+  per ciascuno. Quello che spegni sparisce subito dal disco e non è raggiungibile nemmeno
+  chiedendo il file per nome.
+- **Dove:** Impostazioni → «Disco virtuale» → «Cosa compare nel disco».
+
+### La scheda coi metadati, sempre
+- **Ogni file caricato ha la sua scheda.** Prima mancava se il titolo non aveva né locandina
+  né id TMDB, e i manga non l'avevano mai.
+- Se il titolo non era ancora stato riconosciuto, i dati (voto, generi, durata, regia, cast,
+  locandina) vengono cercati **prima** di caricare, invece di pubblicare una scheda vuota.
+
+---
+
 ## 0.3.10 — 14 dicembre 2026
 
 ### Scarico più veloce

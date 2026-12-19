@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import '../../core/app_state.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
+import '../../data/db/database.dart';
 import '../../data/repository.dart';
 import '../../sources/telegram/stream_server.dart';
 import '../../vfs/webdav_server.dart';
@@ -145,6 +146,57 @@ class _VfsSettingsSectionState extends State<VfsSettingsSection> {
                       ),
                   ]),
                 ),
+              // Cosa far vedere nel disco: un interruttore per ogni canale
+              // della sezione Telegram (gli altri canali dell'account non ci
+              // entrano mai) e uno per i file locali.
+              if (disco.attivo) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Text(t('vfs.what'),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+                  child: Text(t('vfs.what.desc'),
+                      style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5, height: 1.35)),
+                ),
+                StreamBuilder<List<TgChannel>>(
+                  stream: widget.repo.watchTgChannels(),
+                  builder: (context, snap) => Column(children: [
+                    for (final c in snap.data ?? const <TgChannel>[])
+                      SwitchListTile(
+                        key: Key('vfs-canale-${c.chatId}'),
+                        dense: true,
+                        secondary: const Icon(Icons.send_rounded, size: 20),
+                        title: Text(c.title),
+                        subtitle: Text(t('vfs.channel.count', {'n': c.itemCount}),
+                            style: const TextStyle(color: NobuTheme.textDim, fontSize: 12)),
+                        value: !widget.state.vfsCanaliNascosti.contains(c.chatId),
+                        activeThumbColor: NobuTheme.gold,
+                        onChanged: (si) async {
+                          await widget.state.setVfsCanale(c.chatId, visibile: si);
+                          await disco.rifaiElenco();
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                  ]),
+                ),
+                SwitchListTile(
+                  key: const Key('vfs-file-locali'),
+                  dense: true,
+                  secondary: const Icon(Icons.folder_rounded, size: 20),
+                  title: Text(t('vfs.local')),
+                  subtitle: Text(t('vfs.local.desc'),
+                      style: const TextStyle(color: NobuTheme.textDim, fontSize: 12)),
+                  value: widget.state.vfsFileLocali,
+                  activeThumbColor: NobuTheme.gold,
+                  onChanged: (si) async {
+                    await widget.state.setVfsFileLocali(si);
+                    await disco.rifaiElenco();
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ],
               if (disco.attivo && disco.daLeggere > 0)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),

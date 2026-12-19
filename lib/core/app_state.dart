@@ -10,7 +10,7 @@ import 'paths.dart';
 /// Impostazioni persistenti (lingua, modalità TV, domini, qualità) salvate
 /// come JSON in [appDir] — che vale su desktop E su Android/iOS.
 class AppState extends ChangeNotifier {
-  static const appVersion = '0.3.10';
+  static const appVersion = '0.4.7';
 
   File? _file;
   Map<String, dynamic> _data = {};
@@ -61,6 +61,31 @@ class AppState extends ChangeNotifier {
   /// Rimontare la lettera da soli all'avvio: vale finche' l'utente non la
   /// smonta lui. Un disco che c'e' un giorno si' e uno no non e' un disco.
   bool get vfsAutoMount => (_data['vfs_automount'] as bool?) ?? false;
+
+  /// I canali Telegram che NON si vogliono vedere nel disco virtuale (per id
+  /// di chat). Di serie nessuno: compaiono tutti quelli della sezione
+  /// Telegram, e solo quelli.
+  Set<int> get vfsCanaliNascosti => {
+        for (final x in (_data['vfs_hidden_chats'] as List?) ?? const [])
+          (x as num).toInt()
+      };
+
+  /// Mostrare nel disco anche i file delle cartelle locali e quelli scaricati.
+  bool get vfsFileLocali => (_data['vfs_local_files'] as bool?) ?? true;
+
+  Future<void> setVfsCanale(int chatId, {required bool visibile}) async {
+    final nascosti = vfsCanaliNascosti;
+    visibile ? nascosti.remove(chatId) : nascosti.add(chatId);
+    _data['vfs_hidden_chats'] = nascosti.toList();
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> setVfsFileLocali(bool si) async {
+    _data['vfs_local_files'] = si;
+    await _save();
+    notifyListeners();
+  }
 
   Future<void> setVfs(
       {bool? enabled, int? port, String? token, String? letter, bool? autoMount}) async {
@@ -171,6 +196,17 @@ class AppState extends ChangeNotifier {
 
   Future<void> setDownloadDir(String percorso) async {
     _data['download_dir'] = percorso;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Da quanti siti si scarica insieme (dallo stesso sito sempre uno alla
+  /// volta).
+  int get downloadParallel =>
+      ((_data['download_parallel'] as num?)?.toInt() ?? 3).clamp(1, 4);
+
+  Future<void> setDownloadParallel(int n) async {
+    _data['download_parallel'] = n.clamp(1, 4);
     await _save();
     notifyListeners();
   }

@@ -10,6 +10,7 @@ import 'core/app_state.dart';
 import 'core/diag.dart';
 import 'core/i18n.dart';
 import 'core/paths.dart';
+import 'core/rete.dart';
 import 'core/theme.dart';
 import 'data/db/database.dart';
 import 'data/repository.dart';
@@ -19,6 +20,8 @@ import 'sources/resolver.dart';
 import 'sources/registry.dart';
 import 'cast/cast_device.dart';
 import 'dump/dump.dart';
+import 'dump/rimasti.dart';
+import 'library/vix_addio.dart';
 import 'downloads/download_queue.dart';
 import 'downloads/downloader.dart';
 import 'cast/dlna.dart';
@@ -100,6 +103,7 @@ Future<void> main() async {
   // uno vivo, lo si salva: altrimenti lo ricercherebbe a ogni avvio.
   StreamingCommunityScraper.instance.alCambioDominio =
       (d) => unawaited(state.setScDomain(d));
+  DownloadQueue.instance.reteViva = reteViva;
   DownloadQueue.instance.init(repo);
   // Le scelte si LEGGONO quando servono, non si copiano: cambiandole nelle
   // impostazioni valgono subito, anche per i lavori gia' in coda.
@@ -107,6 +111,7 @@ Future<void> main() async {
     destinazione: () => state.downloadDest,
     canaleUpload: () => state.tgUploadChatId,
     eliminaDopoUpload: () => state.eliminaDopoUpload,
+    scarichiInsieme: () => state.downloadParallel,
   );
   Downloader.instance.cartellaScelta = () => state.downloadDir;
   // I pezzi lasciati a meta' da un avvio precedente non servono piu'.
@@ -136,7 +141,11 @@ Future<void> main() async {
   var eraCollegato = false;
   TelegramService.instance.addListener(() {
     final ora = TelegramService.instance.connesso;
-    if (ora && !eraCollegato) DumpManager.instance.telegramPronto();
+    if (ora && !eraCollegato) {
+      DumpManager.instance.telegramPronto();
+      // I file scesi e mai saliti: si ritrovano e si caricano da soli.
+      Rimasti.instance.avvia();
+    }
     eraCollegato = ora;
   });
   accendiTelegram();
@@ -235,13 +244,27 @@ Future<void> main() async {
     scriviAttivo: state.setActiveProfile,
     nomePredefinito: t('profile.default'),
   );
+  TgSync.instance.diPassaggio = () => {
+        for (final d in DumpManager.instance.piani)
+          for (final t in d.elenco)
+            if (t.nuovo && t.mediaId > 0) t.mediaId,
+        for (final j in DownloadQueue.instance.lavori)
+          if (j.ricreato) j.mediaId,
+      };
   TgSync.instance.init(repo.db, acceso: () => state.syncTg);
+  // I titoli rimasti con l'etichetta di vixsrc (che non e' piu' una fonte)
+  // passano a StreamingCommunity. Dopo un po': all'avvio la rete serve ad altro.
+  Timer(const Duration(seconds: 25), () => unawaited(VixAddio.sistema(repo)));
   // Disco virtuale (da TeeJay): solo se l'utente l'ha acceso.
   if (state.vfsEnabled) {
     if (state.vfsToken.isEmpty) {
       await state.setVfs(token: WebDavServer.generaGettone());
     }
     // Il server deve essere su PRIMA di montare: rclone si collega a lui.
+    // Nel disco compare solo quello che si e' scelto di farci comparire.
+    WebDavServer.instance
+      ..canaleVisibile = ((chat) => !state.vfsCanaliNascosti.contains(chat))
+      ..fileLocaliVisibili = (() => state.vfsFileLocali);
     unawaited(WebDavServer.instance
         .avvia(repo, porta: state.vfsPort, gettone: state.vfsToken)
         .then((_) async {

@@ -589,8 +589,17 @@ class MangaWorldSource extends MediaSource {
     String query = '',
     int? anno,
   }) async {
+    // Il catalogo parla la lingua di StreamingCommunity ('views',
+    // 'created_at'): qui si traduce in quella di MangaWorld. Prima l'ordine
+    // veniva ignorato e l'archivio usciva sempre in ordine alfabetico: «i
+    // piu' recenti» non esisteva, e un canale automatico non avrebbe mai
+    // visto un manga nuovo.
+    // ('views' resta l'ordine di sempre, quello alfabetico del sito: un dump
+    // gia' avviato tiene il segno su QUELL'ordine, e cambiarglielo a meta'
+    // gli farebbe saltare dei titoli.)
+    final ordine = sort == 'created_at' ? 'newest' : '';
     final res = query.trim().isEmpty
-        ? await MangaWorldScraper.instance.browse(page: page)
+        ? await MangaWorldScraper.instance.browse(page: page, sort: ordine)
         : await MangaWorldScraper.instance.search(query);
     return _risultatiMw(res);
   }

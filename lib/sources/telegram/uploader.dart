@@ -197,6 +197,12 @@ String telegramFileName(String base, String estensione, {String coda = ''}) {
   return '$b${coda.isEmpty ? '' : ' $coda'}$ext';
 }
 
+/// Dove un caricamento lascia scritto perche' non e' riuscito, quando ne
+/// girano piu' d'uno insieme (vedi [TelegramUploader.inZonaPropria]).
+class EsitoCaricamento {
+  String errore = '';
+}
+
 /// Come e' andata, in una forma che la coda puo' raccontare all'utente.
 enum EsitoUpload {
   fatto,
@@ -235,7 +241,27 @@ class TelegramUploader {
   TdPorta? portaPerTest;
 
   /// Perche' l'ultimo caricamento non e' riuscito, con le parole di Telegram.
-  String ultimoErrore = '';
+  ///
+  /// Con piu' caricamenti insieme "l'ultimo" non vuol dire piu' niente: chi
+  /// ne lancia uno lo fa dentro una zona sua ([inZonaPropria]), e l'errore
+  /// che legge qui e' il SUO, non quello di chi caricava accanto.
+  String get ultimoErrore =>
+      (Zone.current[#esitoCaricamento] as EsitoCaricamento?)?.errore ?? _ultimoErrore;
+  set ultimoErrore(String v) {
+    _ultimoErrore = v;
+    (Zone.current[#esitoCaricamento] as EsitoCaricamento?)?.errore = v;
+  }
+
+  String _ultimoErrore = '';
+
+  /// Esegue [lavoro] tenendo per se' l'errore del caricamento: lo si legge
+  /// in [esito] alla fine.
+  static Future<T> inZonaPropria<T>(EsitoCaricamento esito, Future<T> Function() lavoro) =>
+      runZoned(lavoro, zoneValues: {#esitoCaricamento: esito});
+
+  /// Le schede che si stanno pubblicando in questo momento: due puntate
+  /// della stessa serie caricate insieme non devono farne due.
+  final _schedeInCorso = <String, Future<int?>>{};
 
   /// L'id (definitivo) dell'ultimo messaggio caricato.
   int? ultimoMessaggio;
@@ -243,6 +269,13 @@ class TelegramUploader {
   /// Quanto si aspetta senza che arrivi NIENTE prima di arrendersi. Un tetto
   /// sul silenzio, non sul totale: un film da 4 GB puo' metterci ore.
   Duration silenzioMassimo = const Duration(minutes: 10);
+
+  /// Quanto si aspetta che il caricamento COMINCI. Telegram manda un file
+  /// alla volta: uno consegnato mentre ne sta salendo un altro resta zitto
+  /// finche' non tocca a lui, e quello non e' un caricamento fermo (dietro a
+  /// un film puo' aspettare un quarto d'ora). Il tetto sul silenzio vale da
+  /// quando si e' mosso il primo byte.
+  Duration attesaInizio = const Duration(hours: 2);
 
   TdPorta? get _porta {
     if (portaPerTest != null) return portaPerTest;
@@ -366,24 +399,32 @@ class TelegramUploader {
 
   /// Il messaggio-scheda di un'opera in un canale: quello gia' pubblicato, o
   /// uno nuovo. null se non si riesce (si carica il file senza scheda).
-  Future<int?> _scheda(TdPorta c, int chatId, UploadCard s) async {
+  Future<int?> _scheda(TdPorta c, int chatId, UploadCard s) {
     final chiave = '$chatId|${s.key}';
     final gia = _leggiSchede()[chiave];
-    if (gia != null) return gia;
+    if (gia != null) return Future.value(gia);
+    // Qualcun altro la sta gia' pubblicando: si aspetta la sua.
+    // (Il corpo fra graffe conta: `=> remove(...)` renderebbe proprio questa
+    // attesa, e `whenComplete` si metterebbe ad aspettare se stesso.)
+    return _schedeInCorso[chiave] ??= _pubblicaScheda(c, chatId, s, chiave).whenComplete(() {
+      _schedeInCorso.remove(chiave);
+    });
+  }
+
+
+  Future<int?> _pubblicaScheda(TdPorta c, int chatId, UploadCard s, String chiave) async {
     final foto = await _locandina(s.poster);
     final testo = {'@type': 'formattedText', 'text': s.caption};
-    final Map<String, dynamic>? contenuto = foto != null
+    final Map<String, dynamic> contenuto = foto != null
         ? {
             '@type': 'inputMessagePhoto',
             'photo': {'@type': 'inputFileLocal', 'path': foto},
             'caption': testo,
           }
-        // Senza foto la scheda e' un testo: la si riconosce dal link a TMDB,
-        // quindi senza id TMDB non avrebbe senso pubblicarla.
-        : s.tmdbId == null
-            ? null
-            : {'@type': 'inputMessageText', 'text': testo};
-    if (contenuto == null) return null;
+        // Senza locandina la scheda e' un messaggio di testo. Si pubblica
+        // COMUNQUE (anche senza link a TMDB): di ogni file caricato ci deve
+        // essere la scheda coi suoi dati.
+        : {'@type': 'inputMessageText', 'text': testo};
     final id = await _inviaEAttendi(c, chatId, contenuto);
     if (id != null) {
       _leggiSchede()[chiave] = id;
@@ -609,6 +650,207 @@ class TelegramUploader {
     }
   }
 
+  // ---------------------------------------------------------------------
+  // I caricamenti rimasti a meta' da un avvio precedente.
+  //
+  // Se l'app viene chiusa (o aggiornata) mentre un file sta salendo, TDLib si
+  // ricorda quel messaggio e al riavvio lo riprende PER CONTO SUO, in cima
+  // alla sua fila. L'app non ne sapeva niente: vedeva la linea piena e
+  // nessun file che saliva («non carica piu'», 15 dicembre 2026), e quando
+  // toccava a quel file lo mandava una seconda volta. Adesso, al primo
+  // caricamento su un canale, si guarda cosa c'e' in partenza e cosa e'
+  // appena arrivato: il file che sta gia' salendo lo si SEGUE (con la sua
+  // barra) invece di rimandarlo, quello gia' arrivato non si ricarica.
+  // ---------------------------------------------------------------------
+
+  final _rimasti = <int, List<_Rimasto>>{};
+  TdPorta? _portaRimasti;
+  StreamSubscription<Map<String, dynamic>>? _ascoltoRimasti;
+  var _lettureRimasti = 0;
+  final _arriviDurante = <int, int?>{};
+
+  /// Nei test: come se l'app fosse appena partita.
+  void dimenticaCanali() {
+    _ascoltoRimasti?.cancel();
+    _ascoltoRimasti = null;
+    _portaRimasti = null;
+    _rimasti.clear();
+    _arriviDurante.clear();
+  }
+
+  /// Gli ultimi messaggi di un canale. TDLib alla prima domanda ne da' anche
+  /// uno solo (quello che ha in tasca): si chiede due volte.
+  Future<List<Map<String, dynamic>>> _ultimiMessaggi(TdPorta c, int chatId) async {
+    final visti = <int, Map<String, dynamic>>{};
+    for (var giro = 0; giro < 2; giro++) {
+      final r = await c.chiedi({
+        '@type': 'getChatHistory',
+        'chat_id': chatId,
+        'from_message_id': 0,
+        'offset': 0,
+        'limit': 50,
+        'only_local': false,
+      });
+      if (isTdError(r)) break;
+      for (final m in (r['messages'] as List?) ?? const []) {
+        if (m is Map) visti[(m['id'] as num?)?.toInt() ?? 0] = m.cast<String, dynamic>();
+      }
+      if (visti.length >= 10) break;
+    }
+    return visti.values.toList();
+  }
+
+  /// Nome e byte del file di un messaggio (video o documento), o null.
+  static (String, int)? _fileDi(Map<String, dynamic> m) {
+    final corpo = m['content'] as Map?;
+    final dentro = (corpo?['video'] ?? corpo?['document']) as Map?;
+    final nome = dentro?['file_name'] as String?;
+    if (dentro == null || nome == null || nome.isEmpty) return null;
+    final file = (dentro['video'] ?? dentro['document']) as Map?;
+    final grande = (file?['size'] as num?)?.toInt() ?? 0;
+    final atteso = (file?['expected_size'] as num?)?.toInt() ?? 0;
+    return (nome, grande > 0 ? grande : atteso);
+  }
+
+  /// Tutti i file ARRIVATI su un canale: nome -> pesi. null se non si puo'
+  /// sapere (Telegram spento, canale sconosciuto, lettura interrotta): chi lo
+  /// chiede decide se caricare o cancellare, e un elenco a meta' gli farebbe
+  /// fare la cosa sbagliata.
+  Future<Map<String, Set<int>>?> fileSulCanale(int chatId) async {
+    final c = _porta;
+    if (c == null || chatId == 0) return null;
+    if (await _conosciChat(c, chatId) != null) return null;
+    final visti = <String, Set<int>>{};
+    for (final filtro in const ['searchMessagesFilterVideo', 'searchMessagesFilterDocument']) {
+      var da = 0;
+      for (var pagina = 0;; pagina++) {
+        if (pagina >= 1000) return null;
+        final r = await c.chiedi({
+          '@type': 'searchChatMessages',
+          'chat_id': chatId,
+          'query': '',
+          'from_message_id': da,
+          'offset': 0,
+          'limit': 100,
+          'filter': {'@type': filtro},
+        }, timeout: const Duration(minutes: 1));
+        if (isTdError(r)) {
+          diag('upload: elenco del canale non letto (${tdErrorMessage(r)})');
+          return null;
+        }
+        for (final m in (r['messages'] as List?) ?? const []) {
+          if (m is! Map || m['sending_state'] != null) continue;
+          final file = _fileDi(m.cast<String, dynamic>());
+          if (file != null) (visti[file.$1] ??= {}).add(file.$2);
+        }
+        final poi = (r['next_from_message_id'] as num?)?.toInt() ?? 0;
+        if (poi == 0 || poi == da) break;
+        da = poi;
+      }
+    }
+    return visti;
+  }
+
+  void _segnaArrivo(int vecchio, int? nuovo) {
+    if (_lettureRimasti > 0) _arriviDurante[vecchio] = nuovo;
+    for (final lista in _rimasti.values) {
+      for (final r in List.of(lista)) {
+        if (r.id != vecchio || r.messaggio == null) continue;
+        if (nuovo == null) {
+          lista.remove(r); // rifiutato: lo rimandera' la coda
+        } else {
+          r.arrivato = nuovo;
+          r.messaggio = null;
+        }
+      }
+    }
+  }
+
+  /// Guarda, una volta per canale e per avvio, cosa e' rimasto in partenza.
+  Future<void> _leggiRimasti(TdPorta c, int chatId) async {
+    if (!identical(_portaRimasti, c)) {
+      dimenticaCanali();
+      _portaRimasti = c;
+      // Si ascolta PRIMA di leggere: un file che arriva mentre si legge
+      // l'elenco non deve sfuggire.
+      _ascoltoRimasti = c.updates.listen((u) {
+        final tipo = u['@type'];
+        if (tipo != 'updateMessageSendSucceeded' && tipo != 'updateMessageSendFailed') return;
+        final vecchio = (u['old_message_id'] as num?)?.toInt();
+        if (vecchio == null) return;
+        _segnaArrivo(
+            vecchio,
+            tipo == 'updateMessageSendSucceeded'
+                ? ((u['message'] as Map?)?['id'] as num?)?.toInt()
+                : null);
+      });
+    }
+    if (_rimasti.containsKey(chatId)) return;
+    final lista = _rimasti[chatId] = <_Rimasto>[];
+    _lettureRimasti++;
+    try {
+      final falliti = <int>[];
+      final adesso = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      for (final m in await _ultimiMessaggi(c, chatId)) {
+        final id = (m['id'] as num?)?.toInt();
+        if (id == null) continue;
+        final stato = (m['sending_state'] as Map?)?['@type'];
+        if (stato == 'messageSendingStateFailed') {
+          falliti.add(id);
+          continue;
+        }
+        final file = _fileDi(m);
+        if (file == null) continue;
+        if (stato == null) {
+          // Arrivato. Conta solo se e' di poco fa: e' il file salito un
+          // attimo prima che l'app venisse chiusa, senza che facesse in
+          // tempo a segnarlo.
+          final quando = (m['date'] as num?)?.toInt() ?? 0;
+          if (adesso - quando > 24 * 3600) continue;
+          lista.add(_Rimasto(id, file.$1, file.$2)..arrivato = id);
+        } else {
+          lista.add(_Rimasto(id, file.$1, file.$2)..messaggio = m);
+        }
+      }
+      // Quello che e' successo mentre si leggeva.
+      for (final e in _arriviDurante.entries.toList()) {
+        _segnaArrivo(e.key, e.value);
+      }
+      if (falliti.isNotEmpty) {
+        await c.chiedi({
+          '@type': 'deleteMessages',
+          'chat_id': chatId,
+          'message_ids': falliti,
+          'revoke': true,
+        });
+      }
+      final inPartenza = lista.where((r) => r.messaggio != null).length;
+      if (inPartenza > 0 || falliti.isNotEmpty) {
+        diag('upload: da prima erano rimasti $inPartenza file in partenza '
+            '(li seguo, non li rimando) e ${falliti.length} rifiutati (tolti)');
+      }
+    } catch (e) {
+      diag('upload: caricamenti rimasti a meta non controllati ($e)');
+    } finally {
+      _lettureRimasti--;
+      if (_lettureRimasti == 0) _arriviDurante.clear();
+    }
+  }
+
+  /// Il file con quel nome e quel peso e' fra quelli rimasti da prima? Lo
+  /// toglie dall'elenco: vale una volta sola.
+  _Rimasto? _prendiRimasto(int chatId, String nome, int byte) {
+    final lista = _rimasti[chatId];
+    if (lista == null) return null;
+    for (final r in lista) {
+      if (r.nome == nome && r.byte == byte) {
+        lista.remove(r);
+        return r;
+      }
+    }
+    return null;
+  }
+
   /// Fa conoscere il canale a TDLib. Ritorna null se va bene, altrimenti il
   /// motivo.
   ///
@@ -666,6 +908,7 @@ class TelegramUploader {
       ultimoErrore = perche;
       return EsitoUpload.errore;
     }
+    await _leggiRimasti(c, chatId);
 
     // Il rincontenimento viene PRIMA del controllo sulla dimensione: cambia il
     // file che si carica, quindi anche i byte da controllare.
@@ -725,11 +968,25 @@ class TelegramUploader {
     final estensione = p.extension(f.path).toLowerCase();
     final comeVideo = !comeDocumento && videoVisibili.contains(estensione);
 
+    // Rimasto da un avvio precedente? Se e' gia' arrivato non si ricarica
+    // (sarebbe un doppione sul canale); se sta ancora salendo lo si segue.
+    final rimasto = _prendiRimasto(chatId, p.basename(f.path), byte);
+    if (rimasto?.arrivato != null) {
+      diag('upload: ${p.basename(f.path)} era gia arrivato sul canale, non lo ricarico');
+      ultimoMessaggio = rimasto!.arrivato;
+      onProgress?.call(byte, byte);
+      return (EsitoUpload.fatto, null);
+    }
+    final ripreso = rimasto?.messaggio;
+    if (ripreso != null) {
+      diag('upload: ${p.basename(f.path)} stava gia salendo da prima, lo seguo');
+    }
+
     // Durata e dimensioni: senza, Telegram mostra il video come un quadrato
     // da 0:00. E una miniatura, che TDLib da solo non fa.
     VideoInfo? info;
     String? miniatura;
-    if (comeVideo) {
+    if (comeVideo && ripreso == null) {
       info = await Ffmpeg.instance.info(f.path);
       if (info != null && info.width > 0) {
         final dir = Directory(p.join(appDir ?? Directory.systemTemp.path, 'tmp'))
@@ -748,6 +1005,7 @@ class TelegramUploader {
     int? provvisorio;
     int? idFile;
     var ultimoSegno = DateTime.now();
+    var cominciato = false;
     final presto = <Map<String, dynamic>>[];
     final percorsoMio = _stessoPercorso(f.path);
 
@@ -764,6 +1022,7 @@ class TelegramUploader {
         ultimoSegno = DateTime.now();
         final remoto = file['remote'] as Map?;
         final caricati = (remoto?['uploaded_size'] as num?)?.toInt() ?? 0;
+        if (caricati > 0) cominciato = true;
         onProgress?.call(caricati > byte ? byte : caricati, byte);
         return;
       }
@@ -825,8 +1084,9 @@ class TelegramUploader {
               },
             'input_message_content': contenutoCon(extra: extra),
           }, timeout: const Duration(minutes: 2));
-      var r = await manda(extra: true);
-      if (isTdError(r) &&
+      var r = ripreso ?? await manda(extra: true);
+      if (ripreso == null &&
+          isTdError(r) &&
           tdFloodWait(r) == null &&
           comeVideo &&
           (miniatura != null || (info != null && info.width > 0))) {
@@ -869,7 +1129,8 @@ class TelegramUploader {
           return (EsitoUpload.annullato, null);
         }
         final ora = DateTime.now();
-        if (ora.isAfter(scadenza) || ora.difference(ultimoSegno) > silenzioMassimo) {
+        if (ora.isAfter(scadenza) ||
+            ora.difference(ultimoSegno) > (cominciato ? silenzioMassimo : attesaInizio)) {
           ultimoErrore = 'Nessun avanzamento da '
               '${silenzioMassimo.inMinutes} minuti: caricamento fermo';
           diag('upload: fermo su ${p.basename(f.path)}');
@@ -921,4 +1182,15 @@ class TelegramUploader {
     }
     return File(fatto);
   }
+}
+
+/// Un file trovato sul canale all'avvio: in partenza ([messaggio]) o gia'
+/// arrivato ([arrivato] e' l'id del messaggio).
+class _Rimasto {
+  _Rimasto(this.id, this.nome, this.byte);
+  final int id;
+  final String nome;
+  final int byte;
+  Map<String, dynamic>? messaggio;
+  int? arrivato;
 }

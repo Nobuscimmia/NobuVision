@@ -226,6 +226,20 @@ class WebDavServer extends ChangeNotifier {
   bool _costruendo = false;
   bool _sporco = false;
 
+  /// Cosa si vuole vedere nel disco. Di serie tutto quello che c'e' in
+  /// libreria; chi ha canali con cose sue li puo' tenere fuori, e cosi' i file
+  /// delle cartelle locali.
+  bool Function(int chatId) canaleVisibile = (_) => true;
+  bool Function() fileLocaliVisibili = () => true;
+
+  /// Da chiamare quando cambia cosa si vuole vedere: l'elenco si rifa' subito
+  /// (quello che non deve piu' esserci sparisce, non "fra un minuto").
+  Future<void> rifaiElenco() async {
+    _sporco = true;
+    await _ricostruisci();
+    notifyListeners();
+  }
+
   /// File di Telegram di cui non si conosce ancora la grandezza: non compaiono
   /// nel disco finche' non la si impara (in sottofondo).
   final _mancanti = <(int, int)>{};
@@ -305,6 +319,15 @@ class WebDavServer extends ChangeNotifier {
   }
 
   VfsEntry? _voce(MediaItem m, Episode? ep, int? part) {
+    // Un canale tenuto fuori dal disco resta fuori anche se un suo file e'
+    // stato scaricato: si guarda prima questo.
+    if (m.sourceType == 'tg') {
+      final tg = parseTgRef(ep?.sourceRef ?? m.sourceRef) ?? parseTgRef(m.sourceRef);
+      if (tg != null && !canaleVisibile(tg.chat)) return null;
+    } else if (!fileLocaliVisibili()) {
+      // File delle cartelle locali e file scaricati dai siti.
+      return null;
+    }
     final locale = ep?.localPath ?? m.localPath;
     if (locale.isNotEmpty && File(locale).existsSync()) {
       return VfsEntry(

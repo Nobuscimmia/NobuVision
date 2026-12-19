@@ -24,6 +24,12 @@ class YoutubeMusicScraper {
   /// decifratura delle firme: non si sostituisce col nostro makeScraperClient.
   yt.YoutubeExplode _yt = yt.YoutubeExplode();
 
+  /// L'ultima riproduzione l'ha rifiutata YouTube (403 sui flussi, «Sign in
+  /// to confirm you're not a bot», nessuna risposta): il brano c'e', e' la
+  /// consegna che viene negata. Serve al player per dirlo, invece di un
+  /// generico «il server non risponde».
+  bool rifiutato = false;
+
   // ---------- Ricerca ----------
 
   Future<List<YtTrack>> search(String query) async {
@@ -83,6 +89,7 @@ class YoutubeMusicScraper {
       // sotto la copertina, conta solo l'audio.
       // sortByBitrate() mette per primo il più pesante: per un video è quello
       // che serve, per la musica si prende l'ultimo (il più leggero).
+      rifiutato = false;
       final muxed = manifest.muxed.sortByBitrate();
       if (muxed.isNotEmpty) {
         return (video ? muxed.first : muxed.last).url.toString();
@@ -100,6 +107,7 @@ class YoutubeMusicScraper {
       return audios.withHighestBitrate().url.toString();
     } catch (e) {
       diag('YTM risoluzione fallita per $videoId: $e');
+      rifiutato = true;
       _reset();
       return null;
     }

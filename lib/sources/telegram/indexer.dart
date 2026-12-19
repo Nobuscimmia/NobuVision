@@ -56,7 +56,8 @@ List<ScannedItem> scannedFromChannel({
 }) {
   if (trovati.isEmpty) return const [];
   final chat = trovati.first.chatId;
-  final altri = trovati.where((m) => m.type != 'movie');
+  final altri = trovati.where((m) => m.type != 'movie' && m.type != 'manga');
+  final perId = {for (final s in schede) s.msgId: s};
   final opere = _opere(trovati, schede, kind);
   // Nome e didascalia di ogni messaggio, per leggerne qualita' e lingue.
   final testi = {for (final m in trovati) m.messageId: '${m.fileName} ${m.caption}'};
@@ -82,6 +83,13 @@ List<ScannedItem> scannedFromChannel({
         quality: qualityOf(testoDi(o)),
         langs: langsOf(testoDi(o)),
       ),
+    // I capitoli di un manga: una fila di .cbz che e' UN'opera sola. Il
+    // titolo viene dalla scheda a cui rispondono (l'ha scritta chi ha caricato
+    // il manga), altrimenti dal nome; il numero dal nome del file («Cap 017»)
+    // o dalla didascalia («S1E17»).
+    for (final m in trovati)
+      if (m.type == 'manga')
+        _capitolo(m, perId[m.replyTo], copertine),
     for (final m in altri)
       ScannedItem(
         ref: tgRef(m.chatId, m.messageId),
@@ -92,6 +100,26 @@ List<ScannedItem> scannedFromChannel({
         year: m.year,
       ),
   ];
+}
+
+ScannedItem _capitolo(TgMedia m, TgCard? scheda, Map<int, String> copertine) {
+  final daNome = parseChapter(m.fileName) ??
+      parseChapter(m.caption.split('\n').first);
+  final numero = daNome?.chapter ?? m.episode;
+  final titolo = scheda != null && scheda.title.trim().isNotEmpty
+      ? scheda.title.trim()
+      : daNome?.title ?? m.title;
+  return ScannedItem(
+    ref: tgRef(m.chatId, m.messageId),
+    title: titolo,
+    type: 'manga',
+    season: numero == null ? null : 1,
+    episode: numero,
+    year: scheda?.year ?? m.year,
+    cover: scheda == null ? null : copertine[scheda.msgId],
+    overview: scheda?.overview ?? '',
+    certain: scheda != null,
+  );
 }
 
 List<TgWork> _opere(List<TgMedia> trovati, List<TgCard> schede, ChannelKind kind) =>
@@ -155,6 +183,12 @@ Future<IndexResult> indicizzaCanale({
         if (o.card != null &&
             (ultimoVisto == null || o.pieces.any((id) => id > ultimoVisto)))
           o.card!.msgId,
+      // Le schede dei manga: i capitoli le indicano rispondendo.
+      for (final m in trovati)
+        if (m.type == 'manga' &&
+            m.replyTo != 0 &&
+            (ultimoVisto == null || m.messageId > ultimoVisto))
+          m.replyTo,
     };
     for (final s in schede) {
       if (s.photoFileId == 0 || !usate.contains(s.msgId)) continue;

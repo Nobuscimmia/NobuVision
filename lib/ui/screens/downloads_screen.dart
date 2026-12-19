@@ -24,6 +24,7 @@ import '../../downloads/downloader.dart';
 import '../../downloads/ffmpeg.dart';
 import '../../downloads/formato.dart';
 import '../../dump/dump.dart';
+import '../../dump/rimasti.dart';
 import '../../sources/telegram/card_refresh.dart';
 import '../../sources/telegram/uploader.dart';
 import '../widgets/channel_picker.dart';
@@ -61,7 +62,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Widget build(BuildContext context) {
     final coda = DownloadQueue.instance;
     return AnimatedBuilder(
-      animation: Listenable.merge([coda, DumpManager.instance, CardRefresh.instance, state]),
+      animation: Listenable.merge(
+          [coda, DumpManager.instance, Rimasti.instance, CardRefresh.instance, state]),
       builder: (context, _) {
         final lavori = coda.lavori;
         final inCorso = [for (final j in lavori) if (j.attivo) j];
@@ -93,6 +95,13 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       icon: const Icon(Icons.cloud_upload_rounded, size: 18),
                       label: Text(t('dump.title')),
                     ),
+                    FilledButton.tonalIcon(
+                      key: const Key('apri-canale-auto'),
+                      onPressed: () =>
+                          apriDumpDialog(context, state: state, automatico: true),
+                      icon: const Icon(Icons.autorenew_rounded, size: 18),
+                      label: Text(t('auto.title')),
+                    ),
                     if (coda.inAttesa > 0 || coda.inPausa)
                       TextButton.icon(
                         key: const Key('coda-pausa'),
@@ -114,7 +123,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 ),
               ),
             ),
+            if (_avviso(inCorso.isEmpty) case final avviso?) _blocco(avviso),
             _blocco(_destinazione(context)),
+            if (state.downloadSuTelegram || piani.isNotEmpty) _blocco(_rimasti(context)),
             // Un canale per riga, per ogni canale su cui l'app ha gia'
             // pubblicato schede: in vista, non dentro un menu.
             for (final chat in TelegramUploader.instance.canaliConSchede())
@@ -145,7 +156,13 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   ),
                 ),
               )),
-            for (final d in piani) _blocco(_DumpCard(d)),
+            // I canali automatici: sempre accesi (o spenti), ognuno col suo
+            // interruttore.
+            if (piani.any((d) => d.continuo)) _titolo(t('auto.section')),
+            for (final d in piani)
+              if (d.continuo) _blocco(_AutoCard(d)),
+            for (final d in piani)
+              if (!d.continuo) _blocco(_DumpCard(d)),
             if (inCorso.isNotEmpty) ...[
               _titolo(t('dl.sec.running')),
               for (final j in inCorso) _blocco(_rigaInCorso(j)),
@@ -158,12 +175,21 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             ],
             if (problemi.isNotEmpty) ...[
               _titolo(t('dl.sec.problems', {'n': problemi.length}),
-                  azione: TextButton.icon(
-                    key: const Key('riprova-tutti'),
-                    onPressed: coda.riprovaTutti,
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: Text(t('dl.retry.all')),
-                  )),
+                  azione: Wrap(children: [
+                    TextButton.icon(
+                      key: const Key('riscarica-tutti'),
+                      onPressed: coda.riscaricaTutti,
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: Text(t('dl.redo.all')),
+                    ),
+                    TextButton.icon(
+                      key: const Key('riprova-tutti'),
+                      onPressed: coda.riprovaTutti,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: Text(t('dl.retry.all')),
+                    ),
+                  ])),
+              _nota(t('dl.redo.hint')),
               _lista(problemi, _rigaSemplice),
             ],
             if (finiti.isNotEmpty) ...[
@@ -205,6 +231,52 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       if (d.chatId == chat && d.chatName.isNotEmpty) return d.chatName;
     }
     return t('dump.channel');
+  }
+
+  /// Perche' non sta scendendo niente, detto in cima. Prima lo si capiva solo
+  /// aprendo i dump uno per uno.
+  Widget? _avviso(bool niente) {
+    final coda = DownloadQueue.instance;
+    final gestore = DumpManager.instance;
+    final (IconData icona, String testo, Widget? azione) avviso;
+    if (coda.senzaRete) {
+      avviso = (Icons.wifi_off_rounded, t('dl.offline'), null);
+    } else {
+      final fermi = gestore.inPausa.length;
+      if (!niente || coda.inPausa || fermi == 0) return null;
+      avviso = (
+        Icons.pause_circle_rounded,
+        t('dl.stuck', {'d': fermi, 'n': coda.trattenuti}),
+        FilledButton.icon(
+          key: const Key('riprendi-tutto'),
+          onPressed: gestore.riprendiTutti,
+          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+          label: Text(t('dl.stuck.go')),
+        ),
+      );
+    }
+    return Container(
+      key: const Key('dl-avviso'),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      decoration: BoxDecoration(
+        color: Colors.orangeAccent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.orangeAccent.withValues(alpha: 0.5)),
+      ),
+      child: Wrap(
+        spacing: 16,
+        runSpacing: 10,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(avviso.$1, color: Colors.orangeAccent),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Text(avviso.$2, style: const TextStyle(height: 1.4)),
+          ),
+          ?avviso.$3,
+        ],
+      ),
+    );
   }
 
   // ------------------------------------------------------------ mattoni
@@ -249,6 +321,108 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   /// Dove finiscono i file. Sta QUI, e non solo nelle impostazioni, perche'
   /// e' qui che ci si chiede "ma perche' non l'ha caricato?".
+  /// «File rimasti sul PC»: scesi e mai saliti. Si controllano da soli, e qui
+  /// si vede com'e' andata e si puo' chiedere di guardare adesso.
+  Widget _rimasti(BuildContext context) {
+    final r = Rimasti.instance;
+    final ora = r.ultimo;
+    final testo = r.controllando
+        ? t('left.running')
+        : ora == null
+            ? t('left.never')
+            : r.senzaTelegram
+                ? t('left.notg')
+                : r.rimessi > 0
+                    ? t('left.sent', {'n': r.rimessi})
+                    : t('left.ok', {
+                        'h': '${ora.hour.toString().padLeft(2, '0')}:'
+                            '${ora.minute.toString().padLeft(2, '0')}'
+                      });
+    return Material(
+      key: const Key('file-rimasti'),
+      color: NobuTheme.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.drive_folder_upload_rounded, color: NobuTheme.gold, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(t('left.title'),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+                TextButton.icon(
+                  key: const Key('rimasti-controlla'),
+                  onPressed: r.controllando ? null : () => r.controlla(aMano: true),
+                  icon: const Icon(Icons.sync_rounded, size: 18),
+                  label: Text(t('left.go')),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 32),
+              child: Text(testo,
+                  style: const TextStyle(
+                      color: NobuTheme.textDim, fontSize: 12.5, height: 1.4)),
+            ),
+            if (r.copie.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 32, top: 8),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                        t('left.copies',
+                            {'n': r.copie.length, 'gb': formatoByte(r.byteCopie)}),
+                        style: const TextStyle(fontSize: 13, height: 1.4)),
+                    FilledButton.tonalIcon(
+                      key: const Key('rimasti-elimina'),
+                      onPressed: () => _eliminaCopie(context),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      label: Text(t('left.delete')),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _eliminaCopie(BuildContext context) async {
+    final r = Rimasti.instance;
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: NobuTheme.surface,
+        title: Text(t('left.delete')),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: Text('${t('left.delete.sure')}\n\n'
+                '${r.copie.map((c) => c.file.path.split(Platform.pathSeparator).last).join('\n')}'),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false), child: Text(t('add.cancel'))),
+          FilledButton(
+              key: const Key('rimasti-conferma'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(t('left.delete'))),
+        ],
+      ),
+    );
+    if (si ?? false) await r.eliminaCopie();
+  }
+
   Widget _destinazione(BuildContext context) {
     final suTelegram = state.downloadSuTelegram;
     return Material(
@@ -285,6 +459,41 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   },
                 ),
               ],
+            ),
+            // Da quanti siti insieme. Dallo stesso sito sempre uno alla volta.
+            Row(
+              children: [
+                const SizedBox(width: 32),
+                Expanded(
+                  child: Text(t('dl.parallel'),
+                      style: const TextStyle(fontSize: 13, color: Colors.white70)),
+                ),
+                DropdownButton<int>(
+                  key: const Key('dl-insieme'),
+                  value: state.downloadParallel,
+                  underline: const SizedBox.shrink(),
+                  borderRadius: BorderRadius.circular(14),
+                  items: [
+                    for (final n in const [1, 2, 3, 4])
+                      DropdownMenuItem(
+                          value: n, child: Text(t(n == 1 ? 'dl.parallel.one' : 'dl.parallel.n', {'n': n}))),
+                  ],
+                  onChanged: (v) {
+                    if (v == null) return;
+                    state.setDownloadParallel(v);
+                    DownloadQueue.instance.riparti();
+                  },
+                ),
+              ],
+            ),
+            // Su Telegram un file alla volta, e si dice perche': chi vede tre
+            // file scesi e uno solo che sale deve sapere che non e' un guasto.
+            Padding(
+              padding: const EdgeInsets.only(left: 32, top: 2, bottom: 6),
+              child: Text(t('dl.up.one'),
+                  key: const Key('dl-carichi-uno'),
+                  style: const TextStyle(
+                      fontSize: 12.5, height: 1.35, color: NobuTheme.textDim)),
             ),
             if (suTelegram)
               Row(
@@ -394,6 +603,23 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   /// In coda, finito, o andato male.
   Widget _rigaSemplice(DownloadJob j) {
     final problema = j.conProblemi;
+    // Su un telefono i tasti vanno sotto: accanto, del titolo non resta niente.
+    final stretto = MediaQuery.sizeOf(context).width < 600;
+    final tasti = [
+      if (problema || j.stato == DownloadStato.annullato) ...[
+        FilledButton.tonalIcon(
+          key: Key('riscarica-${j.id}'),
+          onPressed: () => DownloadQueue.instance.riscarica(j),
+          icon: const Icon(Icons.download_rounded, size: 18),
+          label: Text(t('dl.redo')),
+        ),
+        IconButton(
+          tooltip: t('dl.retry'),
+          onPressed: () => DownloadQueue.instance.riprova(j, subito: true),
+          icon: const Icon(Icons.refresh_rounded, size: 20),
+        ),
+      ],
+    ];
     return Material(
       color: NobuTheme.surface,
       borderRadius: BorderRadius.circular(12),
@@ -422,15 +648,16 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   if (j.senzaAudio)
                     Text(t('dl.noaudio'),
                         style: const TextStyle(color: Colors.orangeAccent, fontSize: 12.5)),
+                  if (stretto && tasti.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center, children: tasti),
+                    ),
                 ],
               ),
             ),
-            if (problema || j.stato == DownloadStato.annullato)
-              IconButton(
-                tooltip: t('dl.retry'),
-                onPressed: () => DownloadQueue.instance.riprova(j),
-                icon: const Icon(Icons.refresh_rounded, size: 20),
-              ),
+            if (!stretto) ...tasti,
             if (j.stato == DownloadStato.inCoda)
               IconButton(
                 tooltip: t('dl.cancel'),
@@ -547,6 +774,8 @@ String descrizioneAvanzamento(DownloadJob j) {
       return t('dl.phase.list');
     case 'unione':
       return t('dl.phase.join');
+    case 'codaupload':
+      return t('dl.up.queued');
     case 'upload':
       pezzi.add(pr.totali <= 0
           ? t('dl.state.uploading')
@@ -576,6 +805,14 @@ String descrizioneAvanzamento(DownloadJob j) {
 }
 
 /// La scheda di un dump: a che punto e', i comandi, e l'elenco dei titoli.
+/// Perche' un dump e' fermo e, se ci riprova da solo, a che ora.
+String _notaDi(DumpPlan d) {
+  final r = d.riprovaAlle;
+  if (d.stato != DumpStato.inPausa || r == null) return d.nota;
+  final ora = '${r.hour.toString().padLeft(2, '0')}:${r.minute.toString().padLeft(2, '0')}';
+  return '${d.nota}\n${t('dump.retry.at', {'ora': ora})}';
+}
+
 class _DumpCard extends StatelessWidget {
   final DumpPlan d;
   const _DumpCard(this.d);
@@ -636,7 +873,7 @@ class _DumpCard extends StatelessWidget {
               if (d.nota.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text(d.nota,
+                  child: Text(_notaDi(d),
                       style: const TextStyle(color: Colors.orangeAccent, fontSize: 12.5)),
                 ),
             ],
@@ -678,7 +915,7 @@ class _DumpCard extends StatelessWidget {
             else
               // Dal piu' recente; un tetto, perche' un sito intero sono
               // migliaia di righe.
-              for (final x in d.elenco.reversed.take(80)) _riga(x),
+              for (final x in d.elenco.reversed.take(80)) riga(d, x),
             if (d.elenco.length > 80)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -691,7 +928,7 @@ class _DumpCard extends StatelessWidget {
     );
   }
 
-  Widget _riga(DumpTitolo x) {
+  static Widget riga(DumpPlan d, DumpTitolo x) {
     final (icona, colore) = switch (x.stato) {
       DumpTitoloStato.inCoda => (Icons.downloading_rounded, NobuTheme.gold),
       DumpTitoloStato.fatto => (Icons.check_circle_rounded, Colors.greenAccent),
@@ -721,6 +958,13 @@ class _DumpCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,
                   style: const TextStyle(color: NobuTheme.textDim, fontSize: 12)),
+            ),
+          if (x.ko.isNotEmpty)
+            TextButton.icon(
+              key: Key('riscarica-titolo-${x.chiave}'),
+              onPressed: () => DumpManager.instance.riscarica(d, x),
+              icon: const Icon(Icons.download_rounded, size: 16),
+              label: Text(t('dl.redo')),
             ),
         ],
       ),
@@ -783,6 +1027,138 @@ class SchedeDelCanale extends StatelessWidget {
             style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5),
           ),
       ],
+    );
+  }
+}
+
+/// La scheda di un canale automatico: l'interruttore, quando ha controllato
+/// e quando ricontrolla, cosa ha caricato.
+class _AutoCard extends StatelessWidget {
+  final DumpPlan d;
+  const _AutoCard(this.d);
+
+  static String _ora(DateTime x) {
+    final oggi = DateTime.now();
+    final hm = '${x.hour.toString().padLeft(2, '0')}:${x.minute.toString().padLeft(2, '0')}';
+    return x.year == oggi.year && x.month == oggi.month && x.day == oggi.day
+        ? hm
+        : '${x.day}/${x.month} $hm';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gestore = DumpManager.instance;
+    final acceso = d.stato == DumpStato.attivo;
+    final inCoda = d.elenco.where((x) => !x.chiuso).length;
+    final String stato;
+    if (!acceso) {
+      stato = t('auto.off');
+    } else if (gestore.inControllo(d)) {
+      stato = t('auto.checking');
+    } else if (d.prossimoControllo != null) {
+      stato = t('auto.next', {
+        'n': d.ogniOre,
+        'u': d.ultimoControllo == null ? '—' : _ora(d.ultimoControllo!),
+        'p': _ora(d.prossimoControllo!),
+      });
+    } else {
+      stato = t('auto.starting');
+    }
+    final genere = switch (d.tipo) {
+      'movie' => t('dump.type.movie'),
+      'tv' => t('dump.type.tv'),
+      _ => '',
+    };
+    return Material(
+      color: NobuTheme.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: Key('auto-${d.id}'),
+          tilePadding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 12, 12),
+          leading: Icon(Icons.autorenew_rounded,
+              color: acceso ? NobuTheme.gold : NobuTheme.textDim),
+          title: Text(
+              '${d.sourceName}${genere.isEmpty ? '' : ' · $genere'}  →  ${d.chatName}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 4),
+              Text(stato, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+              const SizedBox(height: 2),
+              Text(
+                t('auto.count', {
+                  'ok': d.fatti,
+                  'run': inCoda,
+                  'serie': d.serie.length,
+                  'ko': d.conErrori,
+                }),
+                style: const TextStyle(color: NobuTheme.textDim, fontSize: 12),
+              ),
+              if (d.nota.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(_notaDi(d),
+                      style: const TextStyle(color: Colors.orangeAccent, fontSize: 12.5)),
+                ),
+            ],
+          ),
+          // L'interruttore sta sulla riga, non dentro: accendere e spegnere
+          // e' la cosa che si fa piu' spesso.
+          trailing: Switch(
+            key: Key('auto-interruttore-${d.id}'),
+            value: acceso,
+            activeThumbColor: NobuTheme.gold,
+            onChanged: (si) => si ? gestore.riprendi(d) : gestore.pausa(d),
+          ),
+          children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: () => gestore.controllaOra(d),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(t('auto.checknow')),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    final si = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        backgroundColor: NobuTheme.surface,
+                        title: Text(t('auto.delete')),
+                        content: Text(t('auto.delete.sure')),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: Text(t('add.cancel'))),
+                          FilledButton(
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              child: Text(t('auto.delete'))),
+                        ],
+                      ),
+                    );
+                    if (si ?? false) gestore.togli(d);
+                  },
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: Text(t('auto.delete')),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (d.elenco.isEmpty)
+              Text(t('auto.list.empty'),
+                  style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5))
+            else
+              for (final x in d.elenco.reversed.take(60)) _DumpCard.riga(d, x),
+          ],
+        ),
+      ),
     );
   }
 }

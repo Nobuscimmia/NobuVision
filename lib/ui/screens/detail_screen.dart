@@ -848,7 +848,7 @@ class _EpisodesSectionState extends State<_EpisodesSection> {
   Widget _episodeTile(BuildContext context, Episode e) {
     final title = e.title.isNotEmpty
         ? e.title
-        : t('episode.title', {'n': e.episode});
+        : t(widget.media.isManga ? 'chapter.n' : 'episode.title', {'n': e.episode});
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(

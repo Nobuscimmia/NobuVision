@@ -578,6 +578,62 @@ class MediaRepository {
   ///
   /// Serve quando si rilegge un canale con regole nuove: i vecchi titoli fatti
   /// file per file lascerebbero doppioni accanto a quelli ricuciti.
+  /// Un titolo arrivato da un altro dispositivo: entra in libreria com'era
+  /// la', nella raccolta del suo tipo. Se c'e' gia' non si tocca. Ritorna
+  /// l'id, o null se c'era.
+  Future<int?> aggiungiDaSync({
+    required String sourceType,
+    required String sourceRef,
+    required String title,
+    required String type,
+    int year = 0,
+    String? posterUrl,
+    int seasons = 0,
+    DateTime? addedAt,
+  }) async {
+    final gia = await (db.select(db.mediaItems)
+          ..where((m) => m.sourceType.equals(sourceType) & m.sourceRef.equals(sourceRef))
+          ..limit(1))
+        .getSingleOrNull();
+    if (gia != null) return null;
+    final libId = await ensureLibrary(_nomiLibrerie[type] ?? 'Film', type);
+    return db.into(db.mediaItems).insert(MediaItemsCompanion.insert(
+          libraryId: libId,
+          title: title,
+          type: type,
+          year: Value(year),
+          posterUrl: Value(posterUrl),
+          seasons: Value(seasons),
+          sourceType: Value(sourceType),
+          sourceRef: Value(sourceRef),
+          addedAt: addedAt == null ? const Value.absent() : Value(addedAt),
+        ));
+  }
+
+  /// Toglie il titolo che ha proprio [ref] come riferimento (un file entrato
+  /// da solo, che ora e' la puntata o il capitolo di [tranne]).
+  Future<void> togliVoceSingola(String sourceType, String ref, {required int tranne}) async {
+    final vecchi = await (db.select(db.mediaItems)
+          ..where((m) =>
+              m.sourceType.equals(sourceType) &
+              m.sourceRef.equals(ref) &
+              m.id.equals(tranne).not()))
+        .get();
+    for (final v in vecchi) {
+      await deleteMedia(v.id);
+    }
+  }
+
+  /// Quante voci di una libreria sono capitoli di manga rimasti da soli (uno
+  /// per file), come li metteva la lettura dei canali fino alla 0.4.5.
+  Future<int> capitoliSciolti(int libraryId) async {
+    final r = await db.customSelect(
+        "SELECT COUNT(*) AS n FROM media_items WHERE library_id = ? AND type = 'manga' "
+        "AND source_type = 'tg' AND source_ref LIKE '%\"msg\"%'",
+        variables: [Variable.withInt(libraryId)]).getSingle();
+    return r.read<int>('n');
+  }
+
   Future<int> pruneLibrary(int libraryId, Set<String> tenere) async {
     final tutti = await (db.select(db.mediaItems)
           ..where((m) => m.libraryId.equals(libraryId)))
@@ -937,9 +993,14 @@ class MediaRepository {
   ///
   /// Non cancella nulla sulla sorgente: sparisce solo da qui, e se resta la
   /// libreria vuota si toglie anche quella per non lasciare categorie spoglie.
+  /// Un titolo e' stato cancellato (non messo nel cestino: cancellato). Lo
+  /// vuole sapere la sync fra dispositivi, per non farlo tornare indietro.
+  static void Function(String sourceType, String sourceRef)? onEliminato;
+
   Future<void> deleteMedia(int id) => db.transaction(() async {
         final m = await (db.select(db.mediaItems)..where((x) => x.id.equals(id)))
             .getSingleOrNull();
+        if (m != null) onEliminato?.call(m.sourceType, m.sourceRef);
         await (db.delete(db.episodes)..where((e) => e.mediaId.equals(id))).go();
         await (db.delete(db.mediaItems)..where((x) => x.id.equals(id))).go();
         if (m == null) return;

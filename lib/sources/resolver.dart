@@ -1,12 +1,18 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../core/diag.dart';
+import '../core/paths.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import 'nobustream.dart';
 import 'registry.dart';
 import 'scrapers/mangaworld.dart';
 import 'scrapers/vixsrc.dart';
+import '../downloads/manga_downloader.dart';
+import 'telegram/indexer.dart';
+import 'telegram/telegram_service.dart';
 import 'tracks.dart';
 
 /// Qualità di streaming scelta dall'utente ('max' | '720' | '480'), impostata
@@ -96,6 +102,53 @@ Future<void> ensureEpisodesFor(MediaRepository repo, MediaItem media) async {
     return;
   }
   await SourceRegistry.handlerFor(media.sourceType)?.loadEpisodes(repo, media);
+}
+
+/// Le pagine di un capitolo che sta su un canale Telegram: si scarica il
+/// .cbz (pochi MB) e lo si apre. Ritorna i file delle pagine, in ordine;
+/// vuoto se non e' un capitolo di Telegram o non si riesce. [errore] dice
+/// perche' (Telegram spento, file sparito dal canale).
+Future<List<String>> tgChapterPages(String chapterRef,
+    {void Function(double)? onProgress, void Function(String)? errore}) async {
+  final rif = parseTgRef(chapterRef);
+  if (rif == null) return const [];
+  final dir = Directory(p.join(appDir ?? Directory.systemTemp.path, 'tmp', 'manga',
+      '${rif.chat}_${rif.pieces.first}'));
+  // Gia' aperto una volta: si rilegge da li', anche senza rete.
+  if (dir.existsSync()) {
+    final gia = await MangaDownloader.instance.pagineDaCbz('', in_: dir.path, soloGia: true);
+    if (gia.isNotEmpty) return gia;
+  }
+  final tg = TelegramService.instance;
+  if (!tg.connesso) {
+    errore?.call('telegram');
+    return const [];
+  }
+  final file = await tg.mediaDiMessaggio(rif.chat, rif.pieces.first);
+  if (file == null || file.fileId == 0) {
+    errore?.call('sparito');
+    return const [];
+  }
+  final cbz = await tg.scarica(file.fileId, onProgress: onProgress);
+  if (cbz == null) {
+    errore?.call('scarico');
+    return const [];
+  }
+  _sfoltisciManga(dir.parent, tranne: dir.path);
+  return MangaDownloader.instance.pagineDaCbz(cbz, in_: dir.path);
+}
+
+/// Delle pagine estratte si tengono i capitoli aperti per ultimi: sono
+/// immagini, e un manga intero sono gigabyte.
+void _sfoltisciManga(Directory d, {required String tranne, int tieni = 30}) {
+  try {
+    if (!d.existsSync()) return;
+    final cartelle = d.listSync().whereType<Directory>().toList()
+      ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+    for (final c in cartelle.skip(tieni)) {
+      if (c.path != tranne) c.deleteSync(recursive: true);
+    }
+  } catch (_) {}
 }
 
 /// URL immagine delle pagine di un capitolo MangaWorld (per il lettore).

@@ -89,8 +89,18 @@ class MangaWorldScraper {
   // ---------- Ricerca ----------
 
   /// Sfoglia l'archivio: stessa pagina della ricerca, senza parola chiave.
-  Future<List<MwManga>> browse({int page = 1}) async {
-    final r = await _get('$base/archive?page=$page');
+  /// Gli ordinamenti che l'archivio accetta (`archive?sort=`), letti dal
+  /// sito il 15 dicembre 2026. Senza, l'archivio e' in ordine alfabetico.
+  static const ordini = <String>{
+    'relevance', 'most_read', 'less_read', 'top_rated', 'newest', 'oldest', 'a-z', 'z-a',
+  };
+
+  /// L'indirizzo di una pagina dell'archivio. Pura.
+  static String archivioUrl(String base, {int page = 1, String sort = ''}) =>
+      '$base/archive?${ordini.contains(sort) ? 'sort=$sort&' : ''}page=$page';
+
+  Future<List<MwManga>> browse({int page = 1, String sort = ''}) async {
+    final r = await _get(archivioUrl(base, page: page, sort: sort));
     if (r.statusCode != 200) return [];
     return parseSearch(r.body);
   }

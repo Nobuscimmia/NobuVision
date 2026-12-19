@@ -69,9 +69,19 @@ class ScannedItem {
 
   bool get isEpisode => episode != null;
 
-  /// Due puntate con la stessa chiave sono della stessa serie.
-  String get seriesGroup =>
-      tmdbId != null ? 'tmdb$tmdbId' : seriesKey(title);
+  /// Il capitolo di un manga: come una puntata, ma di un fumetto.
+  bool get isChapter => type == 'manga' && episode != null;
+
+  /// Due puntate con la stessa chiave sono della stessa serie. I manga hanno
+  /// le loro: un manga e l'anime che ne e' tratto si chiamano uguale.
+  String get seriesGroup {
+    if (tmdbId != null) return 'tmdb$tmdbId';
+    var k = seriesKey(title);
+    // Un titolo senza lettere latine (giapponese, coreano) darebbe una
+    // chiave vuota, cioe' la stessa per tutti.
+    if (k.isEmpty) k = 'x${title.trim().toLowerCase().hashCode.abs()}';
+    return type == 'manga' ? 'manga$k' : k;
+  }
 }
 
 /// Come e' andata l'indicizzazione, per dirlo all'utente.
@@ -129,7 +139,7 @@ Future<IndexResult> indicizzaTrovati({
   for (final m in trovati) {
     // Solo i video diventano serie: un mp3 con "- 03 -" nel nome e' una
     // traccia, non l'episodio 3 di qualcosa.
-    if (m.isEpisode && m.type == 'movie' && m.title.isNotEmpty) {
+    if ((m.isEpisode && m.type == 'movie' || m.isChapter) && m.title.isNotEmpty) {
       serie.putIfAbsent(m.seriesGroup, () => []).add(m);
     } else {
       singoli.add(m);
@@ -150,6 +160,8 @@ Future<IndexResult> indicizzaTrovati({
   }
   serie.removeWhere((k, v) {
     if (v.length > 1 || v.first.certain || v.first.tmdbId != null) return false;
+    // Un manga di cui e' uscito un capitolo solo e' gia' un manga.
+    if (v.first.isChapter) return false;
     if (gia.contains(k)) return false; // la serie c'e' gia': e' una sua puntata
     singoli.add(v.first);
     return true;
@@ -193,14 +205,15 @@ Future<IndexResult> indicizzaTrovati({
           .getSingleOrNull();
       if (c != null && c.seasons > stagioniTotali) stagioniTotali = c.seasons;
     }
+    final manga = gruppo.first.isChapter;
     final id = await repo.upsertRemote(
       sourceType: sourceType,
       sourceRef: serieRef,
       libraryId: libraryId,
       title: titolo,
-      type: 'series',
+      type: manga ? 'manga' : 'series',
       year: anno,
-      seasons: stagioniTotali,
+      seasons: manga ? 0 : stagioniTotali,
     );
     nuovi.add(id);
     refs.add(serieRef);
@@ -212,13 +225,22 @@ Future<IndexResult> indicizzaTrovati({
         return s != 0 ? s : (a.episode ?? 0).compareTo(b.episode ?? 0);
       });
     await _etichette(repo, id, gruppo, aggiungi: incrementale);
+    // Lo stesso capitolo caricato due volte (un caricamento ripetuto) e' un
+    // capitolo solo: si tiene il primo, l'altro sarebbe una riga doppia.
+    final visti = <int>{};
     for (final ep in ordinati) {
+      if (manga) {
+        if (!visti.add(ep.episode ?? 0)) continue;
+        // Fino alla 0.4.5 ogni capitolo entrava in libreria come un titolo a
+        // se': adesso che e' un capitolo del suo manga, quella voce va via.
+        await repo.togliVoceSingola(sourceType, ep.ref, tranne: id);
+      }
       await repo.upsertRemoteEpisode(
         mediaId: id,
         sourceRef: ep.ref,
         season: ep.season ?? 1,
         episode: ep.episode ?? 0,
-        title: ep.title == titolo ? '' : ep.title,
+        title: manga || ep.title == titolo ? '' : ep.title,
       );
       refs.add(ep.ref);
       episodiTotali++;

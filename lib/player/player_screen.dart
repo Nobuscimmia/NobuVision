@@ -15,6 +15,7 @@ import '../core/i18n.dart';
 import '../sources/resolver.dart';
 import '../core/theme.dart';
 import '../sources/scrapers/vixsrc.dart';
+import '../sources/scrapers/youtubemusic.dart';
 import '../sources/telegram/stream_server.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
@@ -718,7 +719,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
           const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(t(cloudflare ? 'catalog.cloudflare' : 'player.error'),
+            child: Text(
+                t(cloudflare
+                    ? 'catalog.cloudflare'
+                    : m.sourceType == 'ytm' && YoutubeMusicScraper.instance.rifiutato
+                        ? 'player.error.yt'
+                        : 'player.error'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white70, height: 1.5)),
           ),

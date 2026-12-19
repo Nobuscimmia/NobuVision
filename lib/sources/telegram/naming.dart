@@ -148,6 +148,26 @@ NameInfo parseName(String grezzo) {
   );
 }
 
+/// «Titolo Cap 017», «Titolo - Capitolo 12», «Titolo ch.5», «Titolo Vol 2 Cap
+/// 14»: il capitolo di un manga. E' il nome che l'app da' ai capitoli che
+/// carica su un canale. null se nel nome non c'e' scritto un capitolo.
+({String title, int chapter})? parseChapter(String grezzo) {
+  var base = grezzo.trim();
+  final punto = base.lastIndexOf('.');
+  if (punto > 0 && RegExp(r'^\.[a-zA-Z0-9]{2,4}$').hasMatch(base.substring(punto))) {
+    base = base.substring(0, punto);
+  }
+  final m = RegExp(
+          r'^(.*?)[\s._-]*(?:vol(?:ume)?\.?[\s._-]*\d+[\s._-]*)?'
+          r'(?<![a-zA-Z])(?:cap(?:itolo)?|ch(?:apter|ap)?)\.?[\s._-]*(\d{1,4})(?!\d)',
+          caseSensitive: false)
+      .firstMatch(base);
+  if (m == null) return null;
+  final titolo = m.group(1)!.replaceAll(RegExp(r'[\s._-]+$'), '').trim();
+  if (titolo.isEmpty) return null;
+  return (title: titolo, chapter: int.parse(m.group(2)!));
+}
+
 /// Chiave con cui si riconoscono due file della stessa serie: minuscolo,
 /// senza spazi ne' punteggiatura. Cosi' "Breaking.Bad" e "breaking bad"
 /// finiscono nella stessa scheda invece di fare due serie diverse.

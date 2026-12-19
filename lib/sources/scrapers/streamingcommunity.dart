@@ -82,13 +82,22 @@ class StreamingCommunityScraper {
           .timeout(const Duration(seconds: 12));
       diag('SC GET ${DateTime.now().difference(t0).inMilliseconds}ms '
           '${r.statusCode} $short');
+      // Un 5xx dal dominio a cui si e' agganciati: forse ha traslocato.
+      if (url.startsWith(base)) _sospetto = r.statusCode >= 500;
       return r;
     } catch (e) {
       diag('SC GET ${DateTime.now().difference(t0).inMilliseconds}ms '
           'FALLITA ($e) $short');
+      // Nome che non esiste piu', connessione rifiutata. Un semplice timeout
+      // no: quello e' il sito lento di sempre.
+      if (url.startsWith(base) && e is! TimeoutException) _sospetto = true;
       rethrow;
     }
   }
+
+  /// L'ultima richiesta al dominio agganciato e' andata male in un modo che
+  /// fa pensare che il sito abbia cambiato indirizzo.
+  bool _sospetto = false;
 
   Map<String, String> _inertiaHeaders(String version, {String? referer}) => {
         'x-inertia': 'true',
@@ -235,9 +244,14 @@ class StreamingCommunityScraper {
     final url =
         '$base/it/archive?lang=it&sort=$sort$filtro$filtroAnno&page=$page';
     var r = await _get(url, _inertiaHeaders(version));
-    if (r.statusCode == 409) {
+    if (r.statusCode == 409 || r.statusCode >= 500) {
       (version, cdn) = await _bootstrap(force: true);
-      r = await _get(url, _inertiaHeaders(version));
+      r = await _get(_sulDominioVivo(url), _inertiaHeaders(version));
+    }
+    // Il sito e' rotto, non vuoto: chi sfoglia tutto il catalogo prenderebbe
+    // un elenco vuoto per «finito».
+    if (r.statusCode >= 500) {
+      throw Exception('StreamingCommunity ha risposto ${r.statusCode}');
     }
     if (r.statusCode != 200) return [];
     try {
@@ -252,10 +266,10 @@ class StreamingCommunityScraper {
     final url =
         '$base/it/archive?lang=it&search=${Uri.encodeQueryComponent(query)}';
     var r = await _get(url, _inertiaHeaders(version));
-    if (r.statusCode == 409) {
+    if (r.statusCode == 409 || r.statusCode >= 500) {
       // versione Inertia scaduta: ri-bootstrap e riprova
       (version, cdn) = await _bootstrap(force: true);
-      r = await _get(url, _inertiaHeaders(version));
+      r = await _get(_sulDominioVivo(url), _inertiaHeaders(version));
     }
     if (r.statusCode != 200) return [];
     try {
@@ -405,11 +419,23 @@ class StreamingCommunityScraper {
     return null;
   }
 
+  /// Lo stesso indirizzo sul dominio agganciato adesso.
+  String _sulDominioVivo(String url) {
+    final vivo = Uri.parse(base);
+    return Uri.parse(url).replace(scheme: vivo.scheme, host: vivo.host).toString();
+  }
+
   /// Lo stesso iframe sul dominio agganciato, o null se e' gia' quello (o se
   /// il sito non si trova proprio).
   Future<String?> _iframeSulDominioVivo(String iframeUrl) async {
     try {
-      await _bootstrap();
+      // Il dominio si cercava una volta sola per avvio: se il sito traslocava
+      // con l'app aperta (il 16 dicembre 2026: `.meme` → errore 530, il sito
+      // era su `.eat`) ogni film dava «il sito non ha dato il video» finche'
+      // non si riavviava. Adesso, quando il dominio da' segni di essere
+      // morto, lo si ricerca.
+      await _bootstrap(force: _sospetto);
+      _sospetto = false;
     } catch (_) {
       return null;
     }

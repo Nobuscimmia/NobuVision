@@ -36,6 +36,15 @@ class NewsItem {
 /// Le voci, dalle più recenti. Titolo e testo stanno nelle traduzioni:
 /// `news.<id>.t` e `news.<id>.d` (il testo dice sempre anche DOVE si trova).
 const newsItems = <NewsItem>[
+  NewsItem('libsync', Icons.devices_rounded, NewsTarget.profiles),
+  NewsItem('vixbye', Icons.cleaning_services_rounded, NewsTarget.trash),
+  NewsItem('tgmanga', Icons.menu_book_rounded, NewsTarget.telegram),
+  NewsItem('leftover', Icons.drive_folder_upload_rounded, NewsTarget.downloads),
+  NewsItem('selfheal', Icons.wifi_protected_setup_rounded, NewsTarget.downloads),
+  NewsItem('upresume', Icons.replay_circle_filled_rounded, NewsTarget.downloads),
+  NewsItem('upmulti', Icons.upload_rounded, NewsTarget.downloads),
+  NewsItem('autochan', Icons.autorenew_rounded, NewsTarget.downloads),
+  NewsItem('vfspick', Icons.visibility_rounded, NewsTarget.settings),
   NewsItem('dlfast', Icons.speed_rounded, NewsTarget.downloads),
   NewsItem('cardmeta', Icons.badge_rounded, NewsTarget.downloads),
   NewsItem('dlresume', Icons.restart_alt_rounded, NewsTarget.downloads),

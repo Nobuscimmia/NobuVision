@@ -11,6 +11,7 @@ import '../../data/repository.dart';
 import '../../downloads/manga_downloader.dart';
 import '../../sources/resolver.dart';
 import '../../sources/scrapers/mangaworld.dart';
+import '../../sources/telegram/indexer.dart';
 
 /// Lettore manga: scorrimento verticale continuo (stile webtoon) delle pagine
 /// del capitolo. Le pagine si caricano una alla volta dal CDN con l'Referer
@@ -39,6 +40,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// cambia come si disegnano, perche' `CachedNetworkImage` non apre un file.
   bool _daDisco = false;
   bool _error = false;
+
+  /// Perche' non si e' aperto, quando si sa; e a che punto e' lo scarico di
+  /// un capitolo che sta su Telegram (0..1, null = non si sa).
+  String _perche = '';
+  double? _scarico;
+  bool _daTelegram = false;
   /// true = pagina intera adattata allo schermo; false = adatta alla larghezza
   /// (scorrimento continuo stile webtoon).
   bool _fitHeight = true;
@@ -58,12 +65,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Future<void> _load() async {
+    final suTelegram = parseTgRef(_chapter.sourceRef) != null;
     setState(() {
       _pages = null;
       _error = false;
+      _perche = '';
+      _scarico = null;
+      _daTelegram = suTelegram;
     });
     List<String> pages = const [];
     var daDisco = false;
+    var perche = '';
     try {
       // Se il capitolo e' stato scaricato si legge dal CBZ: niente rete, e
       // funziona anche in aereo. Se il file e' stato spostato si torna alla
@@ -76,13 +88,28 @@ class _ReaderScreenState extends State<ReaderScreen> {
           diag('lettore: CBZ non leggibile ($cbz), torno alla rete');
         }
       }
-      if (pages.isEmpty) {
+      if (pages.isEmpty && suTelegram) {
+        // Un capitolo caricato su un canale: il .cbz si prende da li'.
+        pages = await tgChapterPages(
+          _chapter.sourceRef,
+          errore: (e) => perche = e,
+          onProgress: (v) {
+            if (mounted) setState(() => _scarico = v);
+          },
+        );
+        daDisco = pages.isNotEmpty;
+      } else if (pages.isEmpty) {
         pages = await mangaChapterPages(_chapter.sourceRef);
       }
-    } catch (_) {}
+    } catch (e) {
+      diag('lettore: capitolo non aperto ($e)');
+    }
     if (!mounted) return;
     if (pages.isEmpty) {
-      setState(() => _error = true);
+      setState(() {
+        _error = true;
+        _perche = perche;
+      });
       return;
     }
     // segna il capitolo come letto e aggiorna la posizione sul manga
@@ -137,7 +164,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
       body: _error
           ? _errorView()
           : _pages == null
-              ? const Center(child: CircularProgressIndicator(color: NobuTheme.gold))
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(
+                          color: NobuTheme.gold, value: _daTelegram ? _scarico : null),
+                      if (_daTelegram) ...[
+                        const SizedBox(height: 16),
+                        Text(t('reader.tg.loading'),
+                            style: const TextStyle(color: Colors.white70)),
+                      ],
+                    ],
+                  ),
+                )
               : LayoutBuilder(
                   builder: (context, box) {
                     // adatta all'altezza: una pagina = una schermata (intera
@@ -219,8 +259,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
             const Icon(Icons.error_outline_rounded,
                 size: 64, color: NobuTheme.gold),
             const SizedBox(height: 16),
-            Text(t('reader.error'),
-                style: const TextStyle(color: Colors.white70)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                  t(switch (_perche) {
+                    'telegram' => 'reader.tg.off',
+                    'sparito' => 'reader.tg.gone',
+                    _ => 'reader.error',
+                  }),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70)),
+            ),
             const SizedBox(height: 20),
             OutlinedButton(
               onPressed: _load,

@@ -3,7 +3,7 @@
 ; Prima serve la build:  flutter build windows --release
 
 #define MyAppName "NobuVision"
-#define MyAppVersion "0.3.10"
+#define MyAppVersion "0.4.7"
 #define MyAppPublisher "Nobuscimmia"
 #define MyAppExeName "nobuvision.exe"
 ; Radice del progetto (percorsi assoluti: l'installer si compila da qualsiasi cwd).

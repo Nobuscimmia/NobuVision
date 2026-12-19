@@ -1,5 +1,11 @@
-/// Profili, visti e posizioni portati fra i dispositivi SENZA server: un file
-/// nei propri Messaggi salvati di Telegram («NobuVisionSync»).
+/// La libreria, i profili, i visti e le posizioni portati fra i dispositivi
+/// SENZA server: un file nei propri Messaggi salvati di Telegram
+/// («NobuVisionSync»).
+///
+/// Dalla 0.4.7 nel file c'e' anche LA LIBRERIA: i titoli presi dai siti (non
+/// i file del disco, che altrove non esistono, ne' quelli dei canali, che
+/// ogni dispositivo rilegge da se'). Un titolo aggiunto sul PC compare sul
+/// telefono; uno tolto (cestino) sparisce anche la'.
 ///
 /// Idea di TeeJay Player (l'app di KiraOkabe). Ogni dispositivo legge il file,
 /// lo fonde col proprio stato (per ogni voce vince la modifica piu' recente) e
@@ -21,6 +27,8 @@ import 'package:path/path.dart' as p;
 import '../core/diag.dart';
 import '../core/paths.dart';
 import '../data/db/database.dart';
+import '../data/repository.dart';
+import '../library/trash.dart';
 import '../sources/telegram/tdlib.dart';
 import '../sources/telegram/telegram_service.dart';
 import 'profiles.dart';
@@ -49,8 +57,26 @@ class SyncProfile {
 /// ultima riproduzione (ms, 0 = mai), ultima modifica (ms)].
 typedef SyncState = List<int>;
 
+/// Un titolo della libreria nel file: [sourceType, sourceRef, titolo, tipo,
+/// anno, copertina, stagioni, quando e' stato aggiunto (ms)].
+typedef SyncTitle = List<dynamic>;
+
+/// I titoli che NON viaggiano: i file del disco (un percorso di questo
+/// computer), i canali Telegram (ogni dispositivo rilegge i suoi), le prove.
+const _nonViaggiano = {'file', 'tg', 'demo', 'vix', 'nobustream'};
+
+/// Questo tipo di titolo si porta sugli altri dispositivi?
+bool viaggia(String sourceType) => !_nonViaggiano.contains(sourceType);
+
 class SyncDoc {
   final Map<String, SyncProfile> profiles;
+
+  /// La libreria: chiave del titolo (`tipo|riferimento`) → titolo.
+  final Map<String, SyncTitle> titles;
+
+  /// I titoli tolti: chiave → quando. Senza, un titolo cancellato qui
+  /// tornerebbe indietro dal telefono alla prima sync.
+  final Map<String, int> gone;
 
   /// uuid del profilo → chiave del titolo → stato.
   final Map<String, Map<String, SyncState>> states;
@@ -63,9 +89,13 @@ class SyncDoc {
     Map<String, SyncProfile>? profiles,
     Map<String, Map<String, SyncState>>? states,
     Map<String, int>? deleted,
+    Map<String, SyncTitle>? titles,
+    Map<String, int>? gone,
   })  : profiles = profiles ?? {},
         states = states ?? {},
-        deleted = deleted ?? {};
+        deleted = deleted ?? {},
+        titles = titles ?? {},
+        gone = gone ?? {};
 
   /// Chiavi ordinate: due documenti uguali danno lo stesso testo, e si puo'
   /// capire "c'e' qualcosa di nuovo da caricare?" confrontando i testi.
@@ -73,8 +103,12 @@ class SyncDoc {
     final up = profiles.keys.toList()..sort();
     final us = states.keys.toList()..sort();
     final ud = deleted.keys.toList()..sort();
+    final ut = titles.keys.toList()..sort();
+    final ug = gone.keys.toList()..sort();
     return jsonEncode({
-      'v': 1,
+      'v': 2,
+      'lib': {for (final k in ut) k: titles[k]},
+      'gone': {for (final k in ug) k: gone[k]},
       'profiles': [for (final k in up) profiles[k]!.toJson()],
       'states': {
         for (final k in us)
@@ -104,9 +138,20 @@ class SyncDoc {
         for (final e in ((j['deleted'] as Map?) ?? const {}).entries)
           e.key as String: (e.value as num).toInt(),
       },
+      titles: {
+        for (final e in ((j['lib'] as Map?) ?? const {}).entries)
+          if (e.value is List && (e.value as List).length >= 8)
+            e.key as String: List<dynamic>.from(e.value as List),
+      },
+      gone: {
+        for (final e in ((j['gone'] as Map?) ?? const {}).entries)
+          e.key as String: (e.value as num).toInt(),
+      },
     );
   }
 }
+
+int _quando(SyncTitle t) => (t[7] as num).toInt();
 
 /// A parita' di data serve comunque un vincitore, e lo stesso su ogni
 /// dispositivo: altrimenti due telefoni con due versioni "contemporanee" se le
@@ -149,6 +194,31 @@ SyncDoc mergeDocs(SyncDoc a, SyncDoc b) {
       });
     });
   }
+  // La libreria: e' l'unione. Dello stesso titolo vince la copia aggiunta
+  // per ultima (a parita', quella che viene dopo in ordine alfabetico: deve
+  // essere la stessa su ogni dispositivo).
+  for (final d in [a, b]) {
+    d.gone.forEach((k, quando) {
+      if (quando > (out.gone[k] ?? 0)) out.gone[k] = quando;
+    });
+    d.titles.forEach((k, t) {
+      final gia = out.titles[k];
+      if (gia == null ||
+          _quando(t) > _quando(gia) ||
+          (_quando(t) == _quando(gia) && jsonEncode(t).compareTo(jsonEncode(gia)) > 0)) {
+        out.titles[k] = t;
+      }
+    });
+  }
+  // Tolto DOPO essere stato aggiunto: resta tolto. Rimesso dopo: torna, e
+  // di averlo tolto ci si dimentica.
+  out.gone.removeWhere((k, quando) {
+    final t = out.titles[k];
+    if (t == null) return false;
+    if (_quando(t) > quando) return true;
+    out.titles.remove(k);
+    return false;
+  });
   out.deleted.forEach((uuid, quando) {
     final pr = out.profiles[uuid];
     if (pr != null && pr.u <= quando) {
@@ -183,12 +253,80 @@ class TgSync extends ChangeNotifier {
   String esito = '';
 
   File get _fileEliminati =>
-      File(p.join(appDir ?? Directory.systemTemp.path, 'sync_deleted.json'));
+      File(p.join(cartella ?? appDir ?? Directory.systemTemp.path, 'sync_deleted.json'));
+
+  /// Dove stanno i file di servizio (nei test: una cartella a parte).
+  String? cartella;
+
+  /// Il cestino di questo dispositivo (nei test: uno a parte).
+  TrashStore cestino = TrashStore.instance;
+
+  /// Titoli tolti altrove (chiave → quando) e titoli rimessi qui dopo essere
+  /// stati tolti (chiave → quando): servono a non far tornare i primi e a
+  /// non far risparire i secondi.
+  File get _fileLibreria =>
+      File(p.join(cartella ?? appDir ?? Directory.systemTemp.path, 'sync_library.json'));
+
+  ({Map<String, int> tolti, Map<String, int> rimessi}) _leggiLibreria() {
+    try {
+      final j = jsonDecode(_fileLibreria.readAsStringSync()) as Map;
+      Map<String, int> m(String k) => ((j[k] as Map?) ?? const {})
+          .map((a, b) => MapEntry(a as String, (b as num).toInt()));
+      return (tolti: m('tolti'), rimessi: m('rimessi'));
+    } catch (_) {
+      return (tolti: {}, rimessi: {});
+    }
+  }
+
+  void _scriviLibreria(Map<String, int> tolti, Map<String, int> rimessi) {
+    try {
+      _fileLibreria.writeAsStringSync(jsonEncode({'tolti': tolti, 'rimessi': rimessi}));
+    } catch (_) {}
+  }
+
+  /// I titoli che l'app tiene in libreria solo per lavorarci (quelli che un
+  /// dump crea per scaricare e poi cancella): non sono la libreria di
+  /// nessuno, e sul telefono non devono comparire.
+  Set<int> Function() diPassaggio = () => const {};
+
+  /// Quanto deve essere "vecchio" un titolo prima di partire: un dump crea
+  /// il suo titolo un attimo prima di dichiararlo di passaggio.
+  Duration attesaNuovi = const Duration(minutes: 2);
+
+  /// Le chiavi dei titoli gia' mandati agli altri dispositivi.
+  Set<String> _portati = {};
+
+  /// Quanti titoli sono arrivati dagli altri dispositivi, e quanti sono
+  /// stati tolti perche' tolti la', nell'ultimo giro.
+  int arrivati = 0;
+  int andati = 0;
 
   void init(AppDatabase db, {required bool Function() acceso}) {
     _db = db;
     _acceso = acceso;
     ProfilesService.instance.onCambio = segnala;
+    // Cancellato senza passare dal cestino: se gli altri dispositivi lo
+    // conoscono devono saperlo, o lo rimanderebbero indietro.
+    MediaRepository.onEliminato = (tipo, ref) {
+      final k = keyForMedia(tipo, ref);
+      if (!_portati.contains(k)) return;
+      final l = _leggiLibreria();
+      l.tolti[k] = DateTime.now().millisecondsSinceEpoch;
+      l.rimessi.remove(k);
+      _scriviLibreria(l.tolti, l.rimessi);
+    };
+    cestino.onCambio = (tipo, ref, rimesso) {
+      if (!viaggia(tipo)) return;
+      if (rimesso) {
+        // Rimesso a mano: da adesso vale piu' di quando era stato tolto.
+        final l = _leggiLibreria();
+        final k = keyForMedia(tipo, ref);
+        l.tolti.remove(k);
+        l.rimessi[k] = DateTime.now().millisecondsSinceEpoch;
+        _scriviLibreria(l.tolti, l.rimessi);
+      }
+      segnala();
+    };
     TelegramService.instance.addListener(_telegramCambiato);
     _periodico = Timer.periodic(const Duration(minutes: 5), (_) => ciclo());
     _telegramCambiato();
@@ -234,6 +372,46 @@ class TgSync extends ChangeNotifier {
   Future<SyncDoc> docLocale() async {
     await ProfilesService.instance.salvaAttivo();
     final doc = SyncDoc(deleted: _leggiEliminati());
+    // La libreria di qui.
+    final l = _leggiLibreria();
+    var cambiato = false;
+    final adesso = DateTime.now().millisecondsSinceEpoch;
+    final passaggio = diPassaggio();
+    final recenti = DateTime.now().subtract(attesaNuovi);
+    for (final m in await _db.select(_db.mediaItems).get()) {
+      if (!viaggia(m.sourceType) || m.sourceRef.isEmpty) continue;
+      if (passaggio.contains(m.id)) continue;
+      final k = keyForMedia(m.sourceType, m.sourceRef);
+      if (m.addedAt.isAfter(recenti) && !_portati.contains(k) && !l.tolti.containsKey(k)) {
+        continue;
+      }
+      // Era stato tolto da un altro dispositivo e qui c'e' di nuovo: l'ha
+      // riaggiunto chi usa questo. Vale da adesso.
+      if (l.tolti.remove(k) != null) {
+        l.rimessi[k] = adesso;
+        cambiato = true;
+      }
+      final aggiunto = m.addedAt.millisecondsSinceEpoch;
+      final rimesso = l.rimessi[k] ?? 0;
+      doc.titles[k] = [
+        m.sourceType,
+        m.sourceRef,
+        m.title,
+        m.type,
+        m.year,
+        m.posterUrl ?? '',
+        m.seasons,
+        rimesso > aggiunto ? rimesso : aggiunto,
+      ];
+    }
+    if (cambiato) _scriviLibreria(l.tolti, l.rimessi);
+    _portati = doc.titles.keys.toSet();
+    doc.gone.addAll(l.tolti);
+    cestino.tolti.forEach((k, quando) {
+      if (!viaggia(k.split('|').first) || doc.titles.containsKey(k)) return;
+      final ms = quando.millisecondsSinceEpoch;
+      if (ms > (doc.gone[k] ?? 0)) doc.gone[k] = ms;
+    });
     final profili = await _db.select(_db.profiles).get();
     final perId = <int, String>{};
     for (final pr in profili) {
@@ -298,8 +476,71 @@ class TgSync extends ChangeNotifier {
                 updatedAt: Value(quando)));
       }
     }
+    // La libreria. Prima chi e' stato tolto altrove: va nel cestino di qui,
+    // da cui si rimette con un clic (e rimetterlo lo riporta ovunque).
+    final repo = MediaRepository(_db);
+    final l = _leggiLibreria();
+    arrivati = 0;
+    andati = 0;
+    for (final e in fuso.gone.entries) {
+      if (fuso.titles.containsKey(e.key) || !locale.titles.containsKey(e.key)) continue;
+      final t = locale.titles[e.key]!;
+      final m = await (_db.select(_db.mediaItems)
+            ..where((x) =>
+                x.sourceType.equals(t[0] as String) & x.sourceRef.equals(t[1] as String))
+            ..limit(1))
+          .getSingleOrNull();
+      if (m == null) continue;
+      try {
+        await cestino.metti(repo, m);
+        andati++;
+      } catch (err) {
+        diag('sync: «${m.title}» tolto altrove ma qui non si e potuto togliere ($err)');
+      }
+    }
+    // Di quello che e' stato tolto altrove ci si ricorda, anche se qui non
+    // c'era: cosi' il segno non si perde se chi l'ha tolto svuota il cestino.
+    var segni = false;
+    fuso.gone.forEach((k, quando) {
+      if (!locale.titles.containsKey(k) || fuso.titles.containsKey(k)) {
+        if ((l.tolti[k] ?? 0) < quando) {
+          l.tolti[k] = quando;
+          segni = true;
+        }
+      }
+    });
+    l.tolti.removeWhere((k, _) {
+      final via = fuso.titles.containsKey(k) && !fuso.gone.containsKey(k);
+      if (via) segni = true;
+      return via;
+    });
+    if (segni) _scriviLibreria(l.tolti, l.rimessi);
+    // Poi i titoli che qui mancano.
+    final nuovi = <String>{};
+    for (final e in fuso.titles.entries) {
+      if (locale.titles.containsKey(e.key)) continue;
+      final t = e.value;
+      final id = await repo.aggiungiDaSync(
+        sourceType: t[0] as String,
+        sourceRef: t[1] as String,
+        title: (t[2] as String?) ?? '',
+        type: (t[3] as String?) ?? 'movie',
+        year: (t[4] as num?)?.toInt() ?? 0,
+        posterUrl: (t[5] as String?)?.isEmpty ?? true ? null : t[5] as String,
+        seasons: (t[6] as num?)?.toInt() ?? 0,
+        addedAt: DateTime.fromMillisecondsSinceEpoch(_quando(t)),
+      );
+      if (id != null) {
+        arrivati++;
+        nuovi.add(e.key);
+      }
+    }
+    if (arrivati > 0 || andati > 0) {
+      diag('sync: libreria, $arrivati titoli arrivati e $andati tolti');
+    }
     // Stati: solo quelli in cui la copia fusa e' piu' nuova della nostra.
-    final cambiateAttivo = <String>{};
+    // (Dei titoli appena arrivati si porta anche lo stato che c'era gia'.)
+    final cambiateAttivo = <String>{...nuovi};
     await _db.batch((b) {
       fuso.states.forEach((uuid, voci) {
         final pr = perUuid[uuid];

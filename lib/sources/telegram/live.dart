@@ -128,7 +128,15 @@ class LiveChannels {
       await _ricaricaCanali();
       for (final c in _canali.values.toList()) {
         try {
-          if (c.newestIndexed <= 0) {
+          if (c.newestIndexed > 0 &&
+              _rilettiPerIManga.add(c.chatId) &&
+              await _repo!.capitoliSciolti(c.libraryId) > 0) {
+            // Letto quando ogni capitolo di un manga diventava un titolo a
+            // se' (fino alla 0.4.5): si rilegge, e i capitoli tornano sotto
+            // il loro manga.
+            diag('live: ${c.title} ha i manga a capitoli sciolti, lo rileggo');
+            await letturaCompleta(c);
+          } else if (c.newestIndexed <= 0) {
             // Un canale aggiunto con una versione precedente non ha il "fin
             // dove ho letto", e senza quello non si aggiornava MAI da solo:
             // bisognava sapere di dover premere "sincronizza". La lettura
@@ -148,6 +156,10 @@ class LiveChannels {
   }
 
   bool _recuperando = false;
+
+  /// Una volta per avvio: un .cbz senza numero resta una voce da sola, e non
+  /// deve far rileggere il canale ogni venti minuti.
+  final _rilettiPerIManga = <int>{};
 
   /// Legge TUTTO un canale e lo mette in libreria: e' la "sincronizza" della
   /// schermata Telegram, qui senza interfaccia perche' serva anche da sola.

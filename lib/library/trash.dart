@@ -151,6 +151,16 @@ class TrashStore extends ChangeNotifier {
   static final instance = TrashStore();
 
   final String? _percorso;
+
+  /// Un titolo e' entrato nel cestino ([rimesso] false) o ne e' uscito: lo
+  /// vuole sapere la sync, per dirlo agli altri dispositivi.
+  void Function(String sourceType, String sourceRef, bool rimesso)? onCambio;
+
+  /// Tutto quello che e' stato tolto, anche svuotato: riferimento → quando.
+  Map<String, DateTime> get tolti => {
+        for (final v in _tutte) '${v.sourceType}|${v.sourceRef}': v.quando,
+      };
+
   List<VoceCestino>? _voci;
   Set<String>? _indice;
 
@@ -229,6 +239,7 @@ class TrashStore extends ChangeNotifier {
     _tutte.add(voce);
     _salva();
     diag('cestino: «${voce.titolo}» tolto dalla libreria');
+    onCambio?.call(voce.sourceType, voce.sourceRef, false);
     return voce;
   }
 
@@ -298,6 +309,7 @@ class TrashStore extends ChangeNotifier {
     _tutte.removeWhere((v) => v.id == voce.id);
     _salva();
     diag('cestino: «${voce.titolo}» rimesso in libreria');
+    onCambio?.call(voce.sourceType, voce.sourceRef, true);
     return id;
   }
 

@@ -70,8 +70,7 @@ void main() {
     await prepara(tester, const Size(1400, 900));
     // In cima, le novita' piu' recenti (la lista e' lunga: quelle sotto si
     // costruiscono solo scorrendo, quindi qui si guardano le prime).
-    expect(find.text('Scarico più veloce, che riprende e riprova da solo'), findsOneWidget);
-    expect(find.text('Schede complete sul canale Telegram'), findsOneWidget);
+    expect(find.text('La stessa libreria su PC e telefono'), findsOneWidget);
     expect(state.seenVersion, AppState.appVersion);
 
     // Quelle di prima restano, piu' giu'.

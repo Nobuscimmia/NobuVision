@@ -110,11 +110,23 @@ class MangaDownloader {
   ///
   /// Ritorna vuoto se il file non c'e' o non e' leggibile: in quel caso il
   /// lettore torna alla rete, come per un video scaricato e poi spostato.
-  Future<List<String>> pagineDaCbz(String percorsoCbz) async {
+  ///
+  /// [in_]: dove estrarre, se non accanto al file (un CBZ che sta nella
+  /// cartella di Telegram: li' le pagine resterebbero per sempre).
+  /// [soloGia]: solo quello che e' gia' estratto, senza aprire il file.
+  Future<List<String>> pagineDaCbz(String percorsoCbz,
+      {String? in_, bool soloGia = false}) async {
     final cbz = File(percorsoCbz);
-    if (!cbz.existsSync()) return const [];
     // Cartella con lo stesso nome del file, senza estensione.
-    final fuori = Directory(p.setExtension(percorsoCbz, ''));
+    final fuori = Directory(in_ ?? p.setExtension(percorsoCbz, ''));
+    if (soloGia) {
+      try {
+        return fuori.existsSync() ? _immaginiOrdinate(fuori) : const [];
+      } catch (_) {
+        return const [];
+      }
+    }
+    if (!cbz.existsSync()) return const [];
     try {
       // Gia' estratto: si riusa. Si controlla che ci sia ALMENO un file, non
       // solo che la cartella esista: un'estrazione interrotta lascia una

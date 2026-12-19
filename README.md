@@ -12,7 +12,7 @@ built with Flutter for Windows and Android.
 
 [**⬇ Download for Windows & Android**](../../releases/latest) · [How to install](#download--install)
 
-![Version](https://img.shields.io/badge/version-0.3.10-E8B84A)
+![Version](https://img.shields.io/badge/version-0.4.7-E8B84A)
 ![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Android%20TV-444)
@@ -45,11 +45,13 @@ native and multi-platform.
 | ▶️ **Built-in player** | libmpv (media_kit): HLS, audio and subtitle tracks, resume from where you stopped, skip intro and outro (AniSkip / TheIntroDB), shuffle, mini-player. |
 | ✈️ **Telegram, natively** | TDLib over FFI. Channels are indexed without downloading anything and stream with instant seeking through a local HTTP bridge. Supports multiple accounts and live updates when new files arrive. |
 | 🌐 **Catalogue** | Browse and search what the web sources have, add titles to the library with one tap, or archive a whole catalogue to a Telegram channel (*Dump to Telegram*). |
-| ⬇️ **Offline downloads** | A persistent queue with speed and ETA that resumes after closing the app. HLS videos are saved as a single `.mp4` with every audio track (ffmpeg). |
+| ⬇️ **Offline downloads** | A persistent queue with speed and ETA that resumes after closing the app and waits out a lost connection. HLS videos are saved as a single `.mp4` with every audio track (ffmpeg). |
+| 🔁 **Automatic channels** | Pick a site and one of your Telegram channels: every few hours the app looks at what was just added and uploads the new titles, episodes and manga chapters. An on/off switch for each channel. |
+| 📖 **Manga from Telegram** | The `.cbz` chapters in your channels are grouped under their manga, in order, and open in the built-in reader. |
 | 📤 **Telegram uploader** | Publishes each title with a rich card (rating, runtime, genres, director, cast, plot, TMDB link), splits large files into parts and can rewrite cards it already posted. |
 | 📺 **On the TV** | Casts to DLNA TVs, has an Android TV mode with D-pad navigation and a remote control from your phone. |
 | 💽 **Virtual drive** | Exposes the whole library as a Windows drive letter (WebDAV + rclone/WinFsp), with Jellyfin-style folder and file names. |
-| 👥 **Profiles & sync** | Separate profiles for watched, favourites and positions, synced between devices over Wi-Fi or through *Saved Messages* on Telegram. |
+| 👥 **Profiles & sync** | Separate profiles for watched, favourites and positions. They sync between devices, together with the library, over Wi-Fi or through *Saved Messages* on Telegram. |
 | 🤖 **Requests & bot** | A request page and a Telegram bot: someone asks for a title, and the app notifies them when it arrives. |
 | 🌍 **5 languages** | Italian, English, German, Spanish and French, with a checker that keeps every key in sync. |
 
