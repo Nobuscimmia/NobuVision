@@ -12,7 +12,7 @@ scritto in Flutter per Windows e Android.
 
 [**⬇ Scarica per Windows e Android**](../../releases/latest) · [Come si installa](#scaricare-e-installare)
 
-![Versione](https://img.shields.io/badge/versione-0.4.7-E8B84A)
+![Versione](https://img.shields.io/badge/versione-0.4.16-E8B84A)
 ![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
 ![Piattaforme](https://img.shields.io/badge/piattaforme-Windows%20%7C%20Android%20%7C%20Android%20TV-444)
@@ -45,9 +45,11 @@ multipiattaforma.
 | ▶️ **Player integrato** | libmpv (media_kit): HLS, tracce audio e sottotitoli, ripresa dal punto giusto, salto di sigla e titoli di coda (AniSkip / TheIntroDB), casuale, mini-lettore. |
 | ✈️ **Telegram, nativo** | TDLib via FFI. I canali vengono indicizzati senza scaricare niente e i video partono in streaming con salti immediati grazie a un ponte HTTP locale. Supporta più account e si aggiorna da solo quando arrivano file nuovi. |
 | 🌐 **Catalogo** | Sfoglia e cerca quello che hanno le fonti web, aggiungi un titolo alla libreria con un tocco o archivia un intero catalogo su un canale Telegram (*Dump su Telegram*). |
-| ⬇️ **Download offline** | Una coda persistente con velocità e tempo stimato, che riprende anche dopo la chiusura dell'app e, se cade la connessione, aspetta. I video HLS vengono salvati come un unico `.mp4` con tutte le tracce audio (ffmpeg). |
+| ⬇️ **Download offline** | Una coda persistente con velocità e tempo stimato, che riprende anche dopo la chiusura dell'app, aspetta se cade la connessione e riprova più tardi se un sito non risponde. Su Android continua a schermo spento. I video HLS vengono salvati come un unico `.mp4` con tutte le tracce audio (ffmpeg). |
 | 🔁 **Canali automatici** | Scegli un sito e un tuo canale Telegram: ogni poche ore l'app guarda le ultime aggiunte e carica titoli, puntate e capitoli nuovi. Ogni canale ha il suo interruttore. |
 | 📖 **Manga da Telegram** | I capitoli `.cbz` dei tuoi canali stanno sotto il loro manga, in ordine, e si aprono nel lettore integrato. |
+| 🎵 **Musica** | La musica dei tuoi canali è ordinata per artista e album, con le copertine prese dai tag dei file, da Deezer e da iTunes. Preferiti e playlist sono in comune con **NobuMusic**, l'app Android gemella. Album interi dall'**Internet Archive**. |
+| 🔔 **Arrivi** | Una pagina *Arrivi* e un avviso quando un canale automatico ha caricato qualcosa di nuovo. |
 | 📤 **Caricatore Telegram** | Pubblica ogni titolo con una scheda ricca (voto, durata, generi, regia, cast, trama, link TMDB), divide i file grandi in pezzi e può riscrivere le schede già pubblicate. |
 | 📺 **Sulla TV** | Trasmette alle TV DLNA, ha una modalità Android TV con navigazione a frecce e un telecomando dal telefono. |
 | 💽 **Disco virtuale** | Mostra tutta la libreria come una lettera di unità in Windows (WebDAV + rclone/WinFsp), con cartelle e nomi in stile Jellyfin. |

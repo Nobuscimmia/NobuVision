@@ -15,16 +15,22 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/diag.dart';
+import '../../core/paths.dart';
 import '../../data/db/database.dart';
 import '../../data/repository.dart';
 import '../../requests/requests_bot.dart';
 import '../scanned.dart';
+import 'channel_admin.dart';
 import 'channel_context.dart';
 import 'indexer.dart';
+import 'musica.dart';
 import 'tdlib.dart';
 import 'telegram_service.dart';
 
@@ -136,6 +142,21 @@ class LiveChannels {
             // il loro manga.
             diag('live: ${c.title} ha i manga a capitoli sciolti, lo rileggo');
             await letturaCompleta(c);
+          } else if (c.newestIndexed > 0 &&
+              !_rilettiPerLaMusica.contains(c.chatId) &&
+              await _repo!.braniSciolti(c.libraryId) > 1) {
+            // Letto quando ogni file audio era una voce a se' (fino alla
+            // 0.4.7): si rilegge una volta, e i brani vanno sotto il loro
+            // album o il loro artista. Una volta sola per canale, non a ogni
+            // avvio: i brani che restano soli dopo sono soli davvero.
+            diag('live: ${c.title} ha la musica a brani sciolti, lo rileggo');
+            if (await letturaCompleta(c) != null) _segnaRilettoPerLaMusica(c.chatId);
+          } else if (c.newestIndexed > 0 &&
+              !_albumCercati.contains(c.chatId) &&
+              !_cercandoAlbum.contains(c.chatId) &&
+              await _repo!.quantaMusica(c.libraryId) > 0) {
+            diag('live: ${c.title} ha musica, ne cerco gli album');
+            await letturaCompleta(c);
           } else if (c.newestIndexed <= 0) {
             // Un canale aggiunto con una versione precedente non ha il "fin
             // dove ho letto", e senza quello non si aggiornava MAI da solo:
@@ -153,6 +174,15 @@ class LiveChannels {
     } finally {
       _recuperando = false;
     }
+    // «Riorganizza la musica» rimasto a meta': continua da dov'era.
+    unawaited(ChannelAdmin.instance.riprendiDaSoli(_repo!, rileggi));
+  }
+
+  /// Rilegge per intero il canale [chat].
+  Future<void> rileggi(int chat) async {
+    await _ricaricaCanali();
+    final c = _canali[chat];
+    if (c != null) await letturaCompleta(c);
   }
 
   bool _recuperando = false;
@@ -160,6 +190,33 @@ class LiveChannels {
   /// Una volta per avvio: un .cbz senza numero resta una voce da sola, e non
   /// deve far rileggere il canale ogni venti minuti.
   final _rilettiPerIManga = <int>{};
+
+  /// I canali gia' riletti per raggruppare la musica. Si ricorda fra un avvio
+  /// e l'altro (accanto ai dati dell'app; nei test resta in memoria).
+  late final Set<int> _rilettiPerLaMusica = _leggiRilettiPerLaMusica();
+
+  static File? get _fileMusica =>
+      appDir == null ? null : File(p.join(appDir!, 'musica_riletta.json'));
+
+  Set<int> _leggiRilettiPerLaMusica() => _leggiInsieme(_fileMusica);
+
+  static Set<int> _leggiInsieme(File? f) {
+    try {
+      if (f == null || !f.existsSync()) return <int>{};
+      return {
+        for (final x in jsonDecode(f.readAsStringSync()) as List) (x as num).toInt()
+      };
+    } catch (_) {
+      return <int>{};
+    }
+  }
+
+  void _segnaRilettoPerLaMusica(int chatId) {
+    _rilettiPerLaMusica.add(chatId);
+    try {
+      _fileMusica?.writeAsStringSync(jsonEncode(_rilettiPerLaMusica.toList()));
+    } catch (_) {}
+  }
 
   /// Legge TUTTO un canale e lo mette in libreria: e' la "sincronizza" della
   /// schermata Telegram, qui senza interfaccia perche' serva anche da sola.
@@ -171,6 +228,7 @@ class LiveChannels {
     void Function(int trovati)? onLetturaFinita,
     void Function(int fatti, int totale)? onOrganizza,
     bool Function()? interrotto,
+    bool cercaAlbum = true,
   }) async {
     final repo = _repo;
     final tg = TelegramService.instance;
@@ -188,7 +246,7 @@ class LiveChannels {
       // Interrotta = la lettura e' a meta': non si puo' dire che quello che
       // manca sia sparito dal canale, quindi non si toglie niente e non si
       // segna "letto fino a qui".
-      final completa = !(interrotto?.call() ?? false);
+      final completa = !(interrotto?.call() ?? false) && tg.letturaIntera;
       final esito = await indicizzaCanale(
         repo: repo,
         libraryId: c.libraryId,
@@ -197,6 +255,7 @@ class LiveChannels {
         kind: channelKindFromName(c.kind),
         scartato: scartato,
         onProgress: onOrganizza,
+        musica: MusicTagger.instance.infoDi,
       );
       // Una rilettura ricuce pezzi e tempi: i vecchi titoli fatti file per
       // file resterebbero come doppioni (si tolgono solo quelli mai toccati).
@@ -214,10 +273,46 @@ class LiveChannels {
           itemCount: await repo.countInLibrary(c.libraryId),
           newestIndexed: completa && ultimo > 0 ? ultimo : null);
       unawaited(RequestsBot.instance.avvisaArrivi());
+      if (cercaAlbum && completa) unawaited(_albumInSottofondo(c, trovati, schede));
       return esito;
     } finally {
       _inCorso.remove(c.chatId);
     }
+  }
+
+  /// Cerca in sottofondo artista e album delle canzoni di un canale appena
+  /// letto; se ne trova, lo rilegge e le mette sotto i loro album. La prima
+  /// lettura non aspetta: con mille canzoni ci vogliono minuti, e intanto il
+  /// canale e' gia' ascoltabile diviso per artista.
+  Future<void> _albumInSottofondo(TgChannel c, List<TgMedia> trovati, List<TgCard> schede) async {
+    final brani = [for (final m in trovati) if (m.type == 'music') m];
+    if (brani.isEmpty || !_cercandoAlbum.add(c.chatId)) return;
+    try {
+      final nuovi = await MusicTagger.instance.riconosci(brani, schede: schede);
+      if (nuovi > 0) await letturaCompleta(c, cercaAlbum: false);
+      if (!MusicTagger.instance.reteMancata) _segnaAlbumCercati(c.chatId);
+    } catch (e) {
+      diag('live: album di ${c.title} non cercati ($e)');
+    } finally {
+      _cercandoAlbum.remove(c.chatId);
+    }
+  }
+
+  /// I canali di cui si stanno cercando gli album in questo momento.
+  final _cercandoAlbum = <int>{};
+
+  /// I canali di musica di cui si sono gia' cercati gli album: chi li aveva
+  /// letti con la 0.4.12 o prima li rilegge una volta.
+  late final Set<int> _albumCercati = _leggiInsieme(_fileAlbum);
+
+  static File? get _fileAlbum =>
+      appDir == null ? null : File(p.join(appDir!, 'musica_album.json'));
+
+  void _segnaAlbumCercati(int chatId) {
+    if (!_albumCercati.add(chatId)) return;
+    try {
+      _fileAlbum?.writeAsStringSync(jsonEncode(_albumCercati.toList()));
+    } catch (_) {}
   }
 
   /// Legge i messaggi nuovi di un canale e li mette in libreria. Ritorna
@@ -226,13 +321,37 @@ class LiveChannels {
     final repo = _repo;
     final client = _client;
     if (repo == null || client == null || c.newestIndexed <= 0) return 0;
+    // «Riorganizza la musica» sta ripubblicando gli album di questo canale: i
+    // messaggi nuovi sono i suoi, e alla fine rilegge tutto lei.
+    final lavoro = ChannelAdmin.instance.corrente;
+    if (lavoro != null && lavoro.tipo == 'musica' && lavoro.sorgente == c.chatId) return 0;
     if (!_inCorso.add(c.chatId)) return 0;
+    Future<void> Function()? dopo;
     try {
       final finestra = await _leggiFinestra(client, c.chatId, c.newestIndexed);
       if (finestra.massimo <= c.newestIndexed) return 0;
       final nuoviFile =
           finestra.media.where((m) => m.messageId > c.newestIndexed).length;
       if (nuoviFile > 0) {
+        // Le canzoni nuove: prima si guarda di che album sono, cosi' entrano
+        // gia' al posto giusto. Tante insieme no: entrano subito, e gli album
+        // si cercano dopo.
+        final canzoni = [
+          for (final m in finestra.media)
+            if (m.type == 'music' && m.messageId > c.newestIndexed) m,
+        ];
+        if (canzoni.isNotEmpty && canzoni.length <= 30) {
+          try {
+            await MusicTagger.instance
+                .riconosci(canzoni, schede: finestra.schede)
+                .timeout(const Duration(minutes: 3));
+          } catch (e) {
+            diag('live: canzoni nuove di ${c.title} senza album ($e)');
+          }
+        } else if (canzoni.isNotEmpty) {
+          _albumCercati.remove(c.chatId);
+          dopo = () => _albumInSottofondo(c, canzoni, finestra.schede);
+        }
         await indicizzaCanale(
           repo: repo,
           libraryId: c.libraryId,
@@ -241,6 +360,7 @@ class LiveChannels {
           kind: channelKindFromName(c.kind),
           ultimoVisto: c.newestIndexed,
           scartato: scartato,
+          musica: MusicTagger.instance.infoDi,
         );
         diag('live: ${c.title}: $nuoviFile file nuovi');
       }
@@ -251,6 +371,7 @@ class LiveChannels {
       return nuoviFile;
     } finally {
       _inCorso.remove(c.chatId);
+      if (dopo != null) unawaited(dopo());
     }
   }
 

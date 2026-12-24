@@ -36,9 +36,6 @@ import 'package:nobuvision/downloads/downloader.dart';
 import 'package:nobuvision/cast/dlna.dart';
 import 'package:nobuvision/sources/local/local_scanner.dart';
 import 'package:nobuvision/sources/scanned.dart';
-import 'package:nobuvision/sources/scrapers/vixsrc.dart';
-import 'package:nobuvision/sources/scrapers/vix_index.dart';
-import 'package:nobuvision/sources/scrapers/cloudflare.dart';
 import 'package:nobuvision/sources/scrapers/domain_finder.dart';
 import 'package:nobuvision/sources/scrapers/redirects.dart';
 import 'package:nobuvision/sources/telegram/uploader.dart';
@@ -47,7 +44,7 @@ import 'package:archive/archive.dart';
 import 'package:nobuvision/ui/screens/edit_metadata.dart';
 import 'package:nobuvision/ui/widgets/poster_image.dart';
 import 'package:path/path.dart' as p;
-import 'package:nobuvision/sources/scrapers/vixcatalog.dart';
+import 'package:nobuvision/sources/scrapers/tmdb_titoli.dart';
 import 'package:nobuvision/sources/scrapers/animesaturn.dart';
 import 'package:nobuvision/sources/scrapers/annasarchive.dart';
 import 'package:nobuvision/sources/scrapers/mangaworld.dart';
@@ -208,7 +205,7 @@ void main() {
     });
   });
 
-  group('catalogo TMDB -> vixsrc', () {
+  group('titoli e puntate di TMDB', () {
     test('search/multi: tiene film e serie, scarta le persone', () {
       const body = '{"results":['
           '{"media_type":"movie","id":550,"title":"Fight Club",'
@@ -217,7 +214,7 @@ void main() {
           '"first_air_date":"2011-04-17","vote_average":8.4,"poster_path":"/b.jpg"},'
           '{"media_type":"person","id":9,"name":"Regista"}'
           ']}';
-      final res = VixCatalogSource.parseSearch(body);
+      final res = TmdbTitoli.parseSearch(body);
       expect(res, hasLength(2), reason: 'la persona va scartata');
       expect(res.first.title, 'Fight Club');
       expect(res.first.isTv, isFalse);
@@ -230,32 +227,23 @@ void main() {
     test('stagioni: si salta la 0 (speciali)', () {
       const body = '{"seasons":[{"season_number":0},{"season_number":1},'
           '{"season_number":2}]}';
-      expect(VixCatalogSource.parseSeasonNumbers(body), [1, 2]);
+      expect(TmdbTitoli.parseSeasonNumbers(body), [1, 2]);
     });
 
     test('episodi di una stagione', () {
       const body = '{"episodes":[{"episode_number":1,"name":"Pilota"},'
           '{"episode_number":2,"name":"Secondo"}]}';
-      final eps = VixCatalogSource.parseSeasonEpisodes(body, 3);
+      final eps = TmdbTitoli.parseSeasonEpisodes(body, 3);
       expect(eps, hasLength(2));
       expect(eps.first.season, 3);
       expect(eps.first.episode, 1);
       expect(eps.first.title, 'Pilota');
     });
 
-    test('ref: film e episodio', () {
-      const i = VixItem(tmdbId: 550, title: 'X', isTv: false);
-      final ref = VixCatalogSource.refFor(i);
-      expect(VixCatalogSource.decodeRef(ref)?['vix'], 550);
-      const e = VixEpisode(season: 2, episode: 5, title: 'Y');
-      final er = VixCatalogSource.refForEpisode(e);
-      expect(VixCatalogSource.decodeRef(er)?['s'], 2);
-      expect(VixCatalogSource.decodeRef(er)?['e'], 5);
-    });
   });
 
   group('tracce audio e sottotitoli (HLS)', () {
-    // Manifest nella forma servita da vixcloud (SC e vixsrc): audio ITA+ENG
+    // Manifest nella forma servita da vixcloud (SC): audio ITA+ENG
     // e sottotitoli in più lingue.
     const master = '''
 #EXTM3U
@@ -289,68 +277,6 @@ https://cdn/v-1080
       expect(languageLabel('xyz', 'Klingon'), 'Klingon');
     });
 
-    test('vixsrc: si chiede la lingua giusta nell embed', () {
-      // L'API restituisce sempre `lang=en`: senza riscriverlo arrivavano
-      // audio e sottotitoli inglesi anche sui titoli con l'italiano, e il
-      // selettore lingue sembrava non funzionare.
-      // Si controlla la stringa INTERA, non solo che contenga 'lang=it':
-      // con replaceAll il gruppo `$1` finiva nel testo alla lettera e
-      // l'indirizzo usciva corrotto pur contenendo 'lang=it'. Un test che
-      // guardava solo quello lo lasciava passare.
-      expect(
-          VixsrcScraper.impostaLingua(
-              '/embed/776110?token=abc&t=X&expires=1&lang=en&skin=vixsrc', 'it'),
-          '/embed/776110?token=abc&t=X&expires=1&lang=it&skin=vixsrc');
-      expect(VixsrcScraper.impostaLingua('/embed/1?lang=en&skin=vixsrc', 'it'),
-          '/embed/1?lang=it&skin=vixsrc');
-      // Nessun residuo del gruppo di cattura, in nessuna forma.
-      for (final src in [
-        '/embed/1?lang=en',
-        '/embed/1?token=a&lang=en&x=1',
-        '/embed/1',
-      ]) {
-        final r = VixsrcScraper.impostaLingua(src, 'it');
-        expect(r, isNot(contains(r'$1')), reason: src);
-        expect(r, isNot(contains('??')), reason: src);
-      }
-      // Se il parametro non c'e', si aggiunge.
-      expect(VixsrcScraper.impostaLingua('/embed/1?token=a', 'it'),
-          '/embed/1?token=a&lang=it');
-      expect(VixsrcScraper.impostaLingua('/embed/1', 'de'),
-          '/embed/1?lang=de');
-      // Gli altri parametri non si toccano: il token e le scadenze servono.
-      final r = VixsrcScraper.impostaLingua(
-          '/embed/2?token=zzz&expires=999&lang=en', 'fr');
-      expect(r, contains('token=zzz'));
-      expect(r, contains('expires=999'));
-    });
-
-    test('vixsrc: &h=1 ora serve SEMPRE (la regola si e ribaltata)', () {
-      // Verificato dal vivo il 2026-07-29: senza &h=1 la playlist risponde
-      // 403 e restituisce HTML. Fino a poco prima era l'opposto — il
-      // parametro a sproposito dava 403 — quindi qui si fissa la regola
-      // NUOVA, e altraForma() copre il caso che cambi ancora.
-      const embed = '''
-        window.masterPlaylist = { params: { 'token': 'abc123',
-          'expires': '1790285543', }, url: 'https://vixsrc.to/playlist/170060?b=1', }
-        window.canPlayFHD = true
-      ''';
-      final url = VixsrcScraper.buildM3u8(embed)!;
-      expect(url, contains('token=abc123'));
-      expect(url, contains('expires=1790285543'));
-      // l'URL base ha gia' ?b=1, quindi i parametri si concatenano con &
-      expect(url, endsWith('&h=1'));
-
-      // Vale anche senza FHD dichiarato: e' il parametro a sbloccare la
-      // playlist, non la qualita'.
-      final senzaFhd =
-          VixsrcScraper.buildM3u8(embed.replaceAll('= true', '= false'))!;
-      expect(senzaFhd, endsWith('&h=1'));
-
-      // L'altra forma serve al ritento: toglie o rimette h=1.
-      expect(VixsrcScraper.altraForma(url), isNot(contains('h=1')));
-      expect(VixsrcScraper.altraForma(VixsrcScraper.altraForma(url)), url);
-    });
   });
 
   group("Anna's Archive (libri)", () {
@@ -421,13 +347,10 @@ https://cdn/v-1080
   group('domini che cambiano e catalogo', () {
     test('il catalogo dichiara chi sa filtrare per anno', () {
       // Le chip degli anni devono comparire SOLO dove il filtro funziona:
-      // su StreamingCommunity si', sull'elenco locale di vixsrc no, perche'
-      // li dentro ci sono solo id e titolo.
+      // su StreamingCommunity si', altrove no.
       registraSorgentiDiProva();
       final sc = SourceRegistry.byId('sc')!;
-      final vix = SourceRegistry.byId('vix')!;
       expect(sc.filtraPerAnno, isTrue);
-      expect(vix.filtraPerAnno, isFalse);
       // Nessuna sorgente deve dichiarare il filtro senza saperlo fare: se
       // lo dichiara, le chip compaiono e l'utente si aspetta che filtrino.
       for (final s in SourceRegistry.browsable) {
@@ -502,74 +425,6 @@ https://cdn/v-1080
       expect(dominioDaTesto('vai su esempio.com'), isNull);
     });
 
-    test('il lasciapassare Cloudflare scade e porta con se il suo UA', () {
-      // Il cookie e legato a IP + User-Agent: se si usa un UA diverso da
-      // quello con cui e stato preso, Cloudflare lo rifiuta. Per questo la
-      // coppia viaggia sempre insieme.
-      final fresco = CfPass(
-          cookie: 'cf_clearance=abc; altro=1',
-          userAgent: 'Chrome/126',
-          preso: DateTime.now());
-      expect(fresco.scaduto, isFalse);
-      expect(fresco.headers['Cookie'], contains('cf_clearance=abc'));
-      expect(fresco.headers['User-Agent'], 'Chrome/126');
-
-      // Mezz'ora dopo non ci si prova nemmeno: meglio rifarlo prima, che
-      // scoprire il blocco a meta film.
-      final vecchio = CfPass(
-          cookie: 'cf_clearance=abc',
-          userAgent: 'Chrome/126',
-          preso: DateTime.now().subtract(const Duration(minutes: 40)));
-      expect(vecchio.scaduto, isTrue);
-    });
-
-    test('riconosce il blocco anti-bot di Cloudflare', () {
-      // vixsrc risponde 403 con la pagina "Just a moment...": senza
-      // riconoscerla, l'app direbbe solo "errore" e l'utente cercherebbe
-      // guasti che non ci sono.
-      const sfida = '<!DOCTYPE html><title>Just a moment...</title>';
-      expect(VixsrcScraper.eSfidaCloudflare(403, sfida), isTrue);
-      expect(VixsrcScraper.eSfidaCloudflare(503, sfida), isTrue);
-      expect(
-          VixsrcScraper.eSfidaCloudflare(
-              403, '<html>cf-browser-verification</html>'),
-          isTrue);
-      // Un 403 normale non e' una sfida, e nemmeno una risposta buona.
-      expect(VixsrcScraper.eSfidaCloudflare(403, 'Forbidden'), isFalse);
-      expect(VixsrcScraper.eSfidaCloudflare(200, sfida), isFalse);
-    });
-
-    test('la ricerca nel catalogo filtra per titolo e per tipo', () {
-      // Il catalogo di vixsrc si cerca in locale: e' l'unico modo di
-      // trovare qualcosa fra 52.000 voci senza scorrerle a mano.
-      final idx = VixIndex.instance;
-      idx.debugVoci = const [
-        VixEntry(tmdbId: 1, title: 'Matrix', tv: false, popularity: 9),
-        VixEntry(tmdbId: 2, title: 'The Matrix Reloaded', tv: false, popularity: 8),
-        VixEntry(tmdbId: 3, title: 'Breaking Bad', tv: true, popularity: 7),
-      ];
-      expect(idx.pagina(query: 'matrix').length, 2);
-      expect(idx.pagina(query: 'MATRIX').length, 2, reason: 'senza maiuscole');
-      expect(idx.pagina(query: 'matrix', soloTv: true), isEmpty);
-      expect(idx.pagina(query: 'bad').single.tmdbId, 3);
-      expect(idx.pagina().length, 3, reason: 'senza parola: tutto');
-      idx.debugVoci = null;
-    });
-
-    test('una voce di catalogo sopravvive al salvataggio su disco', () {
-      // Il catalogo si salva riga per riga: se il giro non torna, dopo un
-      // riavvio si ritroverebbe un elenco di titoli sbagliati.
-      const v = VixEntry(
-          tmdbId: 12823, title: 'Days and Clouds', tv: false, popularity: 3.5);
-      final riletto = VixEntry.fromLine(v.toLine())!;
-      expect(riletto.tmdbId, 12823);
-      expect(riletto.title, 'Days and Clouds');
-      expect(riletto.tv, isFalse);
-      expect(riletto.popularity, 3.5);
-      // Righe rotte: si saltano, non si fa saltare tutto il catalogo.
-      expect(VixEntry.fromLine('spazzatura'), isNull);
-      expect(VixEntry.fromLine(''), isNull);
-    });
   });
 
   group('ricerca e filtri della libreria', () {

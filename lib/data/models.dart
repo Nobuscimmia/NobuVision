@@ -27,7 +27,15 @@ extension MediaItemX on MediaItem {
 
   String get typeLabelKey => 'type.$type';
 
-  bool get hasEpisodes => type == 'series' || type == 'anime';
+  /// Un ALBUM: musica coi suoi brani dentro (i brani sono le "puntate"). Lo
+  /// si riconosce dai dischi: un brano singolo non ne ha (`seasons` resta 0).
+  bool get isAlbum => type == 'music' && seasons > 0;
+
+  /// Ha delle puntate da riprodurre una dopo l'altra: le serie, gli anime e
+  /// gli album (i brani). Tutto quello che vale per una serie — riprendere
+  /// dalla puntata giusta, passare alla successiva, scaricarle una per una —
+  /// vale anche per un album.
+  bool get hasEpisodes => type == 'series' || type == 'anime' || isAlbum;
 
   bool get isManga => type == 'manga';
 
@@ -50,8 +58,7 @@ extension MediaItemX on MediaItem {
     }
   }
 
-  /// Id TMDB del titolo, se i metadati sono stati presi da TMDB. Serve a
-  /// riprodurre da vixsrc, che si indirizza solo per id TMDB.
+  /// Id TMDB del titolo, se i metadati sono stati presi da TMDB.
   int? get tmdbId =>
       _meta['provider'] == 'tmdb' ? (_meta['provider_id'] as num?)?.toInt() : null;
 

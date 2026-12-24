@@ -11,6 +11,7 @@ import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import '../data/models.dart';
 import '../library/trash.dart';
 import '../data/repository.dart';
+import '../metadata/details.dart';
 import '../metadata/metadata_service.dart';
 import 'telegram/naming.dart';
 
@@ -50,6 +51,23 @@ class ScannedItem {
   final String quality;
   final Set<String> langs;
 
+  /// Un BRANO: a quale album (o artista) appartiene. Non vuoto = va insieme
+  /// agli altri con la stessa chiave, e [title] e' il nome dell'insieme.
+  final String group;
+
+  /// Il nome di questa parte dentro l'insieme (il titolo del brano).
+  final String part;
+  final String artist;
+  final List<String> genres;
+  final String link;
+
+  /// Come si chiamerebbe se restasse una voce da sola.
+  final String ownTitle;
+
+  /// Per mettere in fila le parti che non hanno un numero: l'ordine in cui
+  /// stanno nella sorgente (su Telegram, il numero del messaggio).
+  final int order;
+
   const ScannedItem({
     required this.ref,
     required this.title,
@@ -65,7 +83,33 @@ class ScannedItem {
     this.certain = false,
     this.quality = '',
     this.langs = const {},
+    this.group = '',
+    this.part = '',
+    this.artist = '',
+    this.genres = const [],
+    this.link = '',
+    this.ownTitle = '',
+    this.order = 0,
   });
+
+  /// Il brano di un album, o uno dei brani di un artista.
+  bool get isTrack => type == 'music' && group.isNotEmpty;
+
+  /// Lo stesso file, ma come voce da sola (un artista con un brano solo non
+  /// fa un album).
+  ScannedItem daSolo() => ScannedItem(
+        ref: ref,
+        title: ownTitle.isEmpty ? (part.isEmpty ? title : part) : ownTitle,
+        type: type,
+        year: year,
+      );
+
+  /// Lo stesso brano con un altro numero.
+  ScannedItem conNumero(int disco, int numero) => ScannedItem(
+        ref: ref, title: title, type: type, season: disco, episode: numero, year: year,
+        cover: cover, overview: overview, certain: certain, group: group, part: part,
+        artist: artist, genres: genres, link: link, ownTitle: ownTitle, order: order,
+      );
 
   bool get isEpisode => episode != null;
 
@@ -75,6 +119,7 @@ class ScannedItem {
   /// Due puntate con la stessa chiave sono della stessa serie. I manga hanno
   /// le loro: un manga e l'anime che ne e' tratto si chiamano uguale.
   String get seriesGroup {
+    if (group.isNotEmpty) return group;
     if (tmdbId != null) return 'tmdb$tmdbId';
     var k = seriesKey(title);
     // Un titolo senza lettere latine (giapponese, coreano) darebbe una
@@ -139,7 +184,8 @@ Future<IndexResult> indicizzaTrovati({
   for (final m in trovati) {
     // Solo i video diventano serie: un mp3 con "- 03 -" nel nome e' una
     // traccia, non l'episodio 3 di qualcosa.
-    if ((m.isEpisode && m.type == 'movie' || m.isChapter) && m.title.isNotEmpty) {
+    if ((m.isEpisode && m.type == 'movie' || m.isChapter || m.isTrack) &&
+        m.title.isNotEmpty) {
       serie.putIfAbsent(m.seriesGroup, () => []).add(m);
     } else {
       singoli.add(m);
@@ -163,7 +209,7 @@ Future<IndexResult> indicizzaTrovati({
     // Un manga di cui e' uscito un capitolo solo e' gia' un manga.
     if (v.first.isChapter) return false;
     if (gia.contains(k)) return false; // la serie c'e' gia': e' una sua puntata
-    singoli.add(v.first);
+    singoli.add(v.first.isTrack ? v.first.daSolo() : v.first);
     return true;
   });
 
@@ -173,6 +219,10 @@ Future<IndexResult> indicizzaTrovati({
   final refs = <String>{};
   // Id TMDB e scheda del canale di ogni titolo salvato, per il passo 4.
   final indizi = <int, ScannedItem>{};
+  // Gli album e gli artisti messi insieme qui: id → chi suona.
+  final artisti = <int, String>{};
+  // Ogni brano → l'album in cui sta adesso.
+  final posto = <String, int>{};
   var episodiTotali = 0;
 
   // 2. le serie: una scheda, tanti episodi
@@ -206,31 +256,61 @@ Future<IndexResult> indicizzaTrovati({
       if (c != null && c.seasons > stagioniTotali) stagioniTotali = c.seasons;
     }
     final manga = gruppo.first.isChapter;
+    final musica = gruppo.first.isTrack;
     final id = await repo.upsertRemote(
       sourceType: sourceType,
       sourceRef: serieRef,
       libraryId: libraryId,
       title: titolo,
-      type: manga ? 'manga' : 'series',
+      // Un album e' musica coi dischi (`seasons` >= 1: vedi `isAlbum`).
+      type: manga ? 'manga' : musica ? 'music' : 'series',
       year: anno,
       seasons: manga ? 0 : stagioniTotali,
     );
     nuovi.add(id);
     refs.add(serieRef);
-    indizi[id] = gruppo.firstWhere((m) => m.tmdbId != null || m.cover != null,
+    indizi[id] = gruppo.firstWhere((m) => m.tmdbId != null || m.cover != null || m.genres.isNotEmpty,
         orElse: () => gruppo.first);
 
-    final ordinati = [...gruppo]..sort((a, b) {
+    var ordinati = [...gruppo]..sort((a, b) {
         final s = (a.season ?? 1).compareTo(b.season ?? 1);
-        return s != 0 ? s : (a.episode ?? 0).compareTo(b.episode ?? 0);
+        if (s != 0) return s;
+        final e = (a.episode ?? 0).compareTo(b.episode ?? 0);
+        return e != 0 ? e : a.order.compareTo(b.order);
       });
+    if (musica) {
+      artisti[id] = gruppo.map((m) => m.artist).firstWhere((a) => a.isNotEmpty, orElse: () => '');
+      // Brani senza numero (o coi numeri solo a meta'): valgono nell'ordine in
+      // cui stanno, uno dopo l'altro. In un'aggiunta si continua da dove
+      // l'album era arrivato.
+      if (gruppo.any((m) => m.episode == null)) {
+        var n = 0;
+        if (incrementale && gia.contains(chiave)) {
+          for (final e in await repo.episodesOf(id)) {
+            if (e.episode > n) n = e.episode;
+          }
+        }
+        ordinati = [
+          for (final m in [...gruppo]..sort((a, b) => a.order.compareTo(b.order)))
+            ScannedItem(
+              ref: m.ref,
+              title: m.title,
+              type: m.type,
+              season: 1,
+              episode: ++n,
+              part: m.part,
+              group: m.group,
+            ),
+        ];
+      }
+    }
     await _etichette(repo, id, gruppo, aggiungi: incrementale);
     // Lo stesso capitolo caricato due volte (un caricamento ripetuto) e' un
     // capitolo solo: si tiene il primo, l'altro sarebbe una riga doppia.
     final visti = <int>{};
     for (final ep in ordinati) {
-      if (manga) {
-        if (!visti.add(ep.episode ?? 0)) continue;
+      if (manga || musica) {
+        if (!visti.add((ep.season ?? 1) * 10000 + (ep.episode ?? 0))) continue;
         // Fino alla 0.4.5 ogni capitolo entrava in libreria come un titolo a
         // se': adesso che e' un capitolo del suo manga, quella voce va via.
         await repo.togliVoceSingola(sourceType, ep.ref, tranne: id);
@@ -240,13 +320,20 @@ Future<IndexResult> indicizzaTrovati({
         sourceRef: ep.ref,
         season: ep.season ?? 1,
         episode: ep.episode ?? 0,
-        title: manga || ep.title == titolo ? '' : ep.title,
+        title: musica
+            ? ep.part
+            : manga || ep.title == titolo
+                ? ''
+                : ep.title,
       );
       refs.add(ep.ref);
+      if (musica) posto[ep.ref] = id;
       episodiTotali++;
     }
     onProgress?.call(++fatti, totale);
   }
+
+  if (posto.isNotEmpty) await repo.traslocaBrani(libraryId, sourceType, posto);
 
   // 3. i titoli singoli
   for (final m in singoli) {
@@ -282,13 +369,42 @@ Future<IndexResult> indicizzaTrovati({
   // 4. poster e trame, per quelli che ancora non ne hanno
   for (final id in nuovi) {
     final item = await repo.itemById(id);
-    if (item == null || item.hasMetadata) continue;
+    if (item == null) continue;
     final indizio = indizi[id];
+    if (item.hasMetadata) {
+      // Un album gia' in libreria di cui intanto si e' scoperta la copertina,
+      // il genere o l'anno: si aggiunge solo quello che gli manca.
+      if (artisti.containsKey(id) &&
+          indizio != null &&
+          !item.metadataJson.contains('"manual"') &&
+          ((item.posterUrl ?? '').isEmpty && indizio.cover != null ||
+              item.genreList.isEmpty && indizio.genres.isNotEmpty ||
+              item.year == 0 && indizio.year != null)) {
+        await repo.applyMetadata(
+            id,
+            _schedaAlbum(
+              artisti[id]!,
+              indizio,
+              copertina: (item.posterUrl ?? '').isEmpty,
+              genere: item.genreList.isEmpty,
+              anno: item.year == 0,
+              link: item.links,
+            ));
+      }
+      continue;
+    }
     // Prima la scheda del canale (gratis, gia' scaricata): e' meglio di
     // niente anche quando poi arriva TMDB, che la sostituisce.
     if (indizio != null && (indizio.cover != null || indizio.overview.isNotEmpty)) {
       await repo.applyChannelCard(id,
           cover: indizio.cover, overview: indizio.overview);
+    }
+    // Un album (o un artista coi suoi brani): quello che si sa lo dice il
+    // canale. Cercarlo fuori per nome darebbe la copertina di un altro disco.
+    if (artisti.containsKey(id)) {
+      final artista = artisti[id]!;
+      await repo.applyMetadata(id, _schedaAlbum(artista, indizio));
+      continue;
     }
     if (!enrich) continue;
     try {
@@ -313,6 +429,24 @@ Future<IndexResult> indicizzaTrovati({
     refs: refs,
   );
 }
+
+/// La scheda di un album da quello che se ne sa.
+MediaDetails _schedaAlbum(String artista, ScannedItem? i,
+        {bool copertina = false, bool genere = true, bool anno = true, List<List<String>>? link}) =>
+    MediaDetails(
+      provider: 'canale',
+      posterUrl: copertina ? i?.cover : null,
+      year: anno ? i?.year : null,
+      genres: genere ? i?.genres ?? const [] : const [],
+      people: [
+        if (artista.isNotEmpty) {'role': 'artist', 'name': artista},
+      ],
+      links: link != null && link.isNotEmpty
+          ? link
+          : [
+              if ((i?.link ?? '').isNotEmpty) ['Deezer', i!.link],
+            ],
+    );
 
 /// Le due etichette di un titolo dai suoi file: la qualita' MIGLIORE e tutte
 /// le lingue che compaiono in almeno un file. [aggiungi]: i file sono

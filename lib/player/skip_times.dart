@@ -200,7 +200,7 @@ class SkipTimes {
   /// Non lancia mai: senza rete si guarda la puntata intera, e basta.
   Future<List<SkipSegment>> fetch(MediaItem media, Episode episode, Duration total) async {
     // Solo le serie: i titoli di coda di un film si guardano o si chiude.
-    if (!media.hasEpisodes) return const [];
+    if (!media.hasEpisodes || media.isAudio) return const [];
     final manuale = manualSkipOf(media);
     final aMano = manuale.segments(total);
     final chiave = '${media.id}|${episode.season}|${episode.episode}|${total.inSeconds ~/ 10}';

@@ -14,7 +14,6 @@ import '../core/diag.dart';
 import '../core/i18n.dart';
 import '../sources/resolver.dart';
 import '../core/theme.dart';
-import '../sources/scrapers/vixsrc.dart';
 import '../sources/scrapers/youtubemusic.dart';
 import '../sources/telegram/stream_server.dart';
 import '../data/models.dart';
@@ -415,7 +414,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final ep = _s.episode;
     final subtitle = ep == null
         ? '${m.year} · ${t(m.typeLabelKey)}'
-        : '${ep.code}${ep.title.isNotEmpty ? " · ${ep.title}" : ""}';
+        // Il brano di un album: «3 · Titolo», non «S1 E3».
+        : m.isAudio
+            ? '${ep.episode}${ep.title.isNotEmpty ? " · ${ep.title}" : ""}'
+            : '${ep.code}${ep.title.isNotEmpty ? " · ${ep.title}" : ""}';
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -703,11 +705,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Widget _errorView(MediaItem m) {
-    // Se il blocco viene dal controllo anti-bot di vixsrc conviene dirlo:
-    // "il server non risponde" manderebbe l'utente a cercare guasti che non
-    // ci sono, e a riprovare all'infinito.
-    final cloudflare =
-        m.sourceType == 'vix' && VixsrcScraper.instance.bloccatoDaCloudflare;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
@@ -720,11 +717,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Text(
-                t(cloudflare
-                    ? 'catalog.cloudflare'
-                    : m.sourceType == 'ytm' && YoutubeMusicScraper.instance.rifiutato
-                        ? 'player.error.yt'
-                        : 'player.error'),
+                t(m.sourceType == 'ytm' && YoutubeMusicScraper.instance.rifiutato
+                    ? 'player.error.yt'
+                    : 'player.error'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white70, height: 1.5)),
           ),
@@ -880,7 +875,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         onPressed: _s.suTv == null ? () => _s.seekBy(10) : null,
                         icon: const Icon(Icons.forward_10_rounded),
                       ),
-                      if (_s.episode != null)
+                      if (_s.episode != null || _s.inLista)
                         Tooltip(
                           message: t('player.next'),
                           child: IconButton(

@@ -71,16 +71,19 @@ void main() {
             Downloader.instance.ultimoErrore = 'HTTP 403';
             return null;
           }
+          // Il sito non risponde: non e' fallito, si riprova piu' tardi.
+          if (media.title == 'Rimandato') throw TimeoutException('il sito non risponde');
           onProgress(const DownloadProgresso(
               fatti: 2700000, totali: 6000000, fase: 'video', byte: 320 * 1048576));
           return blocco.future;
         }
+        ..riposoSito = Duration.zero
         ..init(repo);
       DumpManager.instance
         ..pausaFraPagine = Duration.zero
         ..init(repo);
       final lib = await repo.ensureLibrary('Film', 'movie');
-      for (final t in ['Rotto', 'Film lungo', 'Film dopo']) {
+      for (final t in ['Rotto', 'Rimandato', 'Film lungo', 'Film dopo']) {
         final id = await repo.upsertRemote(
             sourceType: 'x', sourceRef: t, libraryId: lib, title: t, type: 'movie');
         coda.aggiungi((await repo.itemById(id))!);
@@ -106,8 +109,17 @@ void main() {
         startsWith('320 MB scaricati'));
 
     // In coda e non riusciti, ognuno nel suo gruppo; l'errore dice PERCHE'.
-    expect(find.text('In coda (1)'), findsOneWidget);
+    expect(find.text('In coda (2)'), findsOneWidget);
     expect(find.text('Film dopo'), findsOneWidget);
+    // Quello che il sito non ha dato aspetta in coda la sua ora, e lo dice;
+    // chi non vuole aspettare ha «Riprova ora».
+    final rimandato = coda.lavori.firstWhere((j) => j.titolo == 'Rimandato');
+    expect(rimandato.rinviato, isTrue);
+    expect(find.textContaining('riprovo da solo alle'), findsOneWidget);
+    expect(find.textContaining('tentativo 2 di 3'), findsOneWidget);
+    expect(find.textContaining('Motivo: il sito non risponde'), findsOneWidget);
+    expect(find.byKey(Key('ora-${rimandato.id}')), findsOneWidget);
+    expect(find.text('Riprova ora'), findsOneWidget);
     expect(find.text('Non riusciti (1)'), findsOneWidget);
     expect(find.textContaining('Motivo: HTTP 403'), findsOneWidget);
     expect(find.byKey(const Key('riprova-tutti')), findsOneWidget);

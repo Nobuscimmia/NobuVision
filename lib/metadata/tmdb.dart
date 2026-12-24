@@ -308,7 +308,6 @@ class TmdbProvider {
       provider: 'tmdb',
       officialTitle:
           ((d['title'] ?? d['name']) as String?)?.trim(),
-      // L'id serve a riprodurre da vixsrc, che si indirizza solo per id TMDB.
       providerId: (d['id'] as num?)?.toInt(),
       posterUrl: poster != null ? '$_img/w500$poster' : null,
       backdropUrl: backdrop != null ? '$_img/w780$backdrop' : null,

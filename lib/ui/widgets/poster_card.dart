@@ -14,12 +14,16 @@ class PosterCard extends StatefulWidget {
   final double width;
   final bool autofocus;
 
+  /// Copertina quadrata: quella dei dischi.
+  final bool quadrata;
+
   const PosterCard({
     super.key,
     required this.media,
     required this.repo,
     this.width = 150,
     this.autofocus = false,
+    this.quadrata = false,
   });
 
   @override
@@ -73,7 +77,7 @@ class _PosterCardState extends State<PosterCard> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: AspectRatio(
-                  aspectRatio: 2 / 3,
+                  aspectRatio: widget.quadrata ? 1 : 2 / 3,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -185,7 +189,8 @@ class _PosterCardState extends State<PosterCard> {
           ),
           const SizedBox(height: 2),
           Text(
-            '${m.year} · ★ ${m.rating}',
+            // Un disco non ha un voto, e spesso nemmeno l'anno.
+            m.type == 'music' ? (m.year > 0 ? '${m.year}' : '') : '${m.year} · ★ ${m.rating}',
             style: const TextStyle(color: NobuTheme.textDim, fontSize: 12),
           ),
         ],

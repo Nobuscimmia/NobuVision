@@ -9,7 +9,7 @@ import '../data/repository.dart';
 import '../sources/nobustream.dart';
 import '../sources/registry.dart';
 import '../sources/resolver.dart';
-import '../sources/scrapers/vixsrc.dart';
+import '../sources/scrapers/vixcloud.dart';
 import '../sources/tracks.dart';
 import 'engine.dart';
 import 'progress.dart';
@@ -87,6 +87,35 @@ class PlaybackSession extends ChangeNotifier {
   bool shuffle = false;
   final Set<int> _usciti = {};
 
+  /// Una playlist di musica: canzoni di album diversi, una dietro l'altra.
+  /// Finche' c'e' lei, «avanti» vuol dire la prossima della playlist.
+  List<({MediaItem media, Episode? brano})> _lista = const [];
+  List<({MediaItem media, Episode? brano})> _inArrivo = const [];
+
+  /// Da chiamare subito prima di [start] con una delle sue canzoni.
+  void preparaLista(List<({MediaItem media, Episode? brano})> canzoni) =>
+      _inArrivo = List.of(canzoni);
+
+  int get _postoInLista =>
+      _lista.indexWhere((c) => c.media.id == _media?.id && c.brano?.id == _episode?.id);
+
+  /// Dopo questa, nella playlist, ce n'e' un'altra?
+  bool get haProssimaInLista {
+    final i = _postoInLista;
+    return i >= 0 && i + 1 < _lista.length;
+  }
+
+  /// Scegliendo a mano un brano fuori dalla playlist se ne esce.
+  bool get inLista => _postoInLista >= 0;
+
+  Future<bool> _avantiInLista() async {
+    if (!haProssimaInLista) return false;
+    final c = _lista[_postoInLista + 1];
+    _media = c.media;
+    await playEpisode(c.brano);
+    return true;
+  }
+
   /// Sigla, riassunto e titoli di coda della puntata in corso (vuota se
   /// nessuno ne sa i tempi).
   List<SkipSegment> skipSegments = const [];
@@ -131,6 +160,10 @@ class PlaybackSession extends ChangeNotifier {
     _media = media;
     _episode = episode;
     _minimized = false;
+    if (!stessoTitolo || _inArrivo.isNotEmpty) {
+      _lista = _inArrivo;
+      _inArrivo = const [];
+    }
     if (!stessoTitolo) {
       // Scegliere una puntata dall'elenco spegne il casuale: l'ha scelta una
       // persona, e dopo vuole quella che segue.
@@ -307,9 +340,15 @@ class PlaybackSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Chi vuole sapere che un video e' stato chiuso, a punto salvato: la sync,
+  /// che cosi' lo manda subito agli altri dispositivi.
+  void Function()? alTermine;
+
   /// Chiude tutto e libera il motore.
   Future<void> stop() async {
+    final cEra = active;
     await _save();
+    if (cEra) alTermine?.call();
     _stallTimer?.cancel();
     _saveTimer?.cancel();
     _stallTimer = null;
@@ -380,7 +419,7 @@ class PlaybackSession extends ChangeNotifier {
         // Il Referer e' la casa della playlist stessa: il player cambia
         // dominio (vixcloud.co -> .cc il 3/12/2026) e una costante qui
         // smetterebbe di funzionare senza dare errore.
-        : await VixsrcScraper.instance.resolveSubtitleVtt(
+        : await Vixcloud.instance.resolveSubtitleVtt(
             track.uri,
             (Uri.tryParse(track.uri)?.hasAuthority ?? false)
                 ? '${Uri.parse(track.uri).origin}/'
@@ -436,7 +475,9 @@ class PlaybackSession extends ChangeNotifier {
       }
       NobuStreamSource.instance.notifyWatched(media, ep);
     }
-    if (ep != null) {
+    if (inLista) {
+      if (await _avantiInLista()) return;
+    } else if (ep != null) {
       final next = await _prossimo(ep);
       if (next != null) {
         await playEpisode(next);
@@ -448,7 +489,7 @@ class PlaybackSession extends ChangeNotifier {
     await stop();
   }
 
-  Future<void> playEpisode(Episode next) async {
+  Future<void> playEpisode(Episode? next) async {
     _switching = true;
     _retriedFresh = false; // nuovo episodio: riparte il conto dei ritenti
     _episode = next;
@@ -461,13 +502,17 @@ class PlaybackSession extends ChangeNotifier {
 
   /// Passa all'episodio successivo, se esiste.
   Future<void> playNext() async {
+    if (inLista) {
+      await _avantiInLista();
+      return;
+    }
     final ep = _episode;
     if (_repo == null || ep == null) return;
     final next = await _prossimo(ep);
     if (next != null) await playEpisode(next);
   }
 
-  bool get hasNextEpisode => _episode != null;
+  bool get hasNextEpisode => inLista ? haProssimaInLista : _episode != null;
 
   /// La puntata che viene dopo: la successiva, o una a caso se il casuale e'
   /// acceso.

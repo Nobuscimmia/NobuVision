@@ -11,9 +11,13 @@ import '../../core/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repository.dart';
 import '../../sources/telegram/live.dart';
+import '../../sources/telegram/musica.dart';
 import '../../sources/telegram/telegram_service.dart';
 import '../../sources/registry.dart';
+import 'channel_tools.dart';
 import 'library_screen.dart';
+import 'musica_liste.dart';
+import '../widgets/musica_per_artista.dart';
 import '../widgets/poster_card.dart';
 import '../widgets/screen_header.dart';
 
@@ -22,6 +26,10 @@ class TelegramScreen extends StatefulWidget {
   final AppState state;
 
   const TelegramScreen({super.key, required this.repo, required this.state});
+
+  /// Un canale da aprire appena la schermata si mostra (ci si arriva dalla
+  /// pagina «Arrivi»: «e' arrivato Dune su Film nobuvision» → quel canale).
+  static final daAprire = ValueNotifier<int?>(null);
 
   @override
   State<TelegramScreen> createState() => _TelegramScreenState();
@@ -39,6 +47,9 @@ class _TelegramScreenState extends State<TelegramScreen> {
   /// arrivano) e tutto insieme come una libraria a se', separata da quella
   /// dei siti. Questa dice quale si sta usando.
   bool _vistaLibreria = false;
+
+  /// La terza scheda: preferiti e playlist di musica.
+  bool _vistaListe = false;
 
   /// I riquadri di testo vivono qui, NON dentro `build`.
   ///
@@ -58,6 +69,8 @@ class _TelegramScreenState extends State<TelegramScreen> {
     super.initState();
     _statoPrecedente = _tg.stato;
     _tg.addListener(_aggiorna);
+    TelegramScreen.daAprire.addListener(_apriChiesto);
+    _apriChiesto();
     // Se le credenziali dell'app ci sono gia', si riprende da dove si era.
     if (_tg.stato == TgState.spento && widget.state.tgApiId != 0) {
       _tg.avvia(
@@ -67,8 +80,29 @@ class _TelegramScreenState extends State<TelegramScreen> {
     }
   }
 
+  /// Apre il canale chiesto da fuori, se e' fra quelli in elenco.
+  Future<void> _apriChiesto() async {
+    final chat = TelegramScreen.daAprire.value;
+    if (chat == null) return;
+    TelegramScreen.daAprire.value = null;
+    try {
+      final canali = await widget.repo.tgChannels();
+      if (!mounted) return;
+      for (final c in canali) {
+        if (c.chatId == chat) {
+          setState(() {
+            _vistaLibreria = false;
+            _aperto = c;
+          });
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
+    TelegramScreen.daAprire.removeListener(_apriChiesto);
     _tg.removeListener(_aggiorna);
     _accessoCtrl.dispose();
     _apiIdCtrl.dispose();
@@ -122,6 +156,12 @@ class _TelegramScreenState extends State<TelegramScreen> {
           aiuto: t('tg.password.help'),
           nascondi: true,
           invia: _tg.inviaPassword,
+        ),
+      TgState.pronto when _vistaListe => Column(
+          children: [
+            _selettoreVista(),
+            Expanded(child: MusicaListe(repo: widget.repo)),
+          ],
         ),
       TgState.pronto => _vistaLibreria
           ? Column(
@@ -366,10 +406,15 @@ class _TelegramScreenState extends State<TelegramScreen> {
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
       child: Row(
         children: [
-          scheda(t('tg.view.channels'), Icons.forum_rounded, !_vistaLibreria,
-              () => setState(() => _vistaLibreria = false)),
-          scheda(t('tg.view.library'), Icons.video_library_rounded,
-              _vistaLibreria, () => setState(() => _vistaLibreria = true)),
+          scheda(t('tg.view.channels'), Icons.forum_rounded, !_vistaLibreria && !_vistaListe,
+              () => setState(() => _vistaLibreria = _vistaListe = false)),
+          scheda(t('tg.view.library'), Icons.video_library_rounded, _vistaLibreria && !_vistaListe,
+              () => setState(() {
+                    _vistaLibreria = true;
+                    _vistaListe = false;
+                  })),
+          scheda(t('mpl.tab'), Icons.queue_music_rounded, _vistaListe,
+              () => setState(() => _vistaListe = true)),
         ],
       ),
     );
@@ -405,6 +450,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
             ),
             if (_messaggio.isNotEmpty)
               SliverToBoxAdapter(child: _statoLavoro()),
+            const SliverToBoxAdapter(child: RiordinoInCorso()),
             if (canali.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -536,6 +582,12 @@ class _TelegramScreenState extends State<TelegramScreen> {
                 icon: const Icon(Icons.refresh_rounded, size: 20),
               ),
               IconButton(
+                key: Key('doppi-${c.chatId}'),
+                tooltip: t('admin.doubles'),
+                onPressed: () => mostraDoppiCanale(context, widget.repo, c.chatId),
+                icon: const Icon(Icons.copy_all_rounded, size: 20),
+              ),
+              IconButton(
                 tooltip: t('tg.remove'),
                 onPressed: () => _rimuovi(c),
                 icon: const Icon(Icons.delete_outline_rounded, size: 20),
@@ -547,11 +599,36 @@ class _TelegramScreenState extends State<TelegramScreen> {
     );
   }
 
+  /// «Cerco gli album: 120 di 800», mentre succede in sottofondo.
+  Widget _cercaAlbum(TgChannel c) => ListenableBuilder(
+        listenable: MusicTagger.instance,
+        builder: (_, _) {
+          final mt = MusicTagger.instance;
+          if (!mt.inCorso || mt.canale != c.chatId) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                    t(mt.leggendo ? 'admin.phase.songs' : 'admin.phase.tags',
+                        {'n': mt.fatti, 'tot': mt.totali}),
+                    style: const TextStyle(color: NobuTheme.gold, fontSize: 13.5)),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(
+                    minHeight: 3, value: mt.totali == 0 ? null : mt.fatti / mt.totali),
+              ],
+            ),
+          );
+        },
+      );
+
   Widget _vistaCanale(TgChannel c) {
     return StreamBuilder<List<MediaItem>>(
       stream: widget.repo.watchMedia(libraryId: c.libraryId),
       builder: (context, snap) {
         final items = snap.data ?? const <MediaItem>[];
+        final musica = items.any((m) => m.type == 'music');
         return CustomScrollView(
           slivers: [
             SliverPadding(
@@ -566,6 +643,15 @@ class _TelegramScreenState extends State<TelegramScreen> {
                     icon: const Icon(Icons.arrow_back_rounded),
                   ),
                   actions: [
+                    if (musica)
+                      OutlinedButton.icon(
+                        key: const Key('riorganizza-musica'),
+                        onPressed: _occupato
+                            ? null
+                            : () => mostraRiorganizzaMusica(context, widget.repo, c),
+                        icon: const Icon(Icons.album_rounded, size: 18),
+                        label: Text(t('music.reorg')),
+                      ),
                     FilledButton.icon(
                       onPressed: _occupato ? null : () => _indicizza(c),
                       icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -577,6 +663,8 @@ class _TelegramScreenState extends State<TelegramScreen> {
             ),
             if (_messaggio.isNotEmpty)
               SliverToBoxAdapter(child: _statoLavoro()),
+            if (musica) SliverToBoxAdapter(child: RiordinoInCorso(chat: c.chatId)),
+            if (musica) SliverToBoxAdapter(child: _cercaAlbum(c)),
             if (items.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -587,6 +675,11 @@ class _TelegramScreenState extends State<TelegramScreen> {
                   azione: t('tg.sync'),
                   onAzione: () => _indicizza(c),
                 ),
+              )
+            else if (musica)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 96),
+                sliver: MusicaPerArtista(titoli: items, repo: widget.repo),
               )
             else
               SliverPadding(

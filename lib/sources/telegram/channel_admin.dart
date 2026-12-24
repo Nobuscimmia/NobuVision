@@ -45,6 +45,8 @@ import '../../data/models.dart';
 import '../../data/repository.dart';
 import 'channel_context.dart';
 import 'indexer.dart';
+import 'musica.dart';
+import 'musica_riordino.dart';
 import 'tdlib.dart';
 import 'telegram_service.dart';
 import 'uploader.dart';
@@ -68,6 +70,18 @@ class AdminError implements Exception {
 class MessaggioSparito extends AdminError {
   const MessaggioSparito([String dettaglio = ''])
       : super('admin.err.gone', dettaglio: dettaglio);
+}
+
+/// Un intoppo che passa da solo (rete, Telegram che non risponde o chiede di
+/// rallentare)? Allora si riprova, invece di fermare un lavoro di ore. Pura.
+bool transitorio(Object e) {
+  if (e is! AdminError || e is MessaggioSparito) return false;
+  if (e.chiave == 'admin.err.notg') return true;
+  return RegExp(
+          r'timeout|timed out|client chiuso|network|connection|too many requests|retry after|'
+          r'flood_wait|internal|server error|request aborted',
+          caseSensitive: false)
+      .hasMatch(e.dettaglio);
 }
 
 // =================================================================== modello puro
@@ -628,6 +642,10 @@ class LavoroCanale {
   final DateTime creato;
   String errore;
 
+  /// Se si interrompe (app chiusa, rete caduta) riparte da solo. Quello che
+  /// ferma l'utente no.
+  bool daSolo;
+
   LavoroCanale({
     required this.id,
     required this.tipo,
@@ -644,6 +662,7 @@ class LavoroCanale {
     Map<String, List<int>>? nuovi,
     DateTime? creato,
     this.errore = '',
+    this.daSolo = false,
   })  : locandine = locandine ?? {},
         nuovi = nuovi ?? {},
         creato = creato ?? DateTime.now();
@@ -670,6 +689,7 @@ class LavoroCanale {
         'nuovi': nuovi,
         'creato': creato.toIso8601String(),
         'errore': errore,
+        'da_solo': daSolo,
       };
 
   factory LavoroCanale.fromJson(Map<String, dynamic> j) => LavoroCanale(
@@ -693,6 +713,7 @@ class LavoroCanale {
             k as String, [for (final x in v as List) (x as num).toInt()])),
         creato: DateTime.tryParse((j['creato'] as String?) ?? ''),
         errore: (j['errore'] as String?) ?? '',
+        daSolo: (j['da_solo'] as bool?) ?? false,
       );
 }
 
@@ -816,6 +837,21 @@ Future<void> rimappaRiferimento(
       );
     });
 
+/// Il titolo di libreria a cui appartiene il file [ref] (una sua puntata, o
+/// lui stesso). null se la libreria non lo conosce.
+Future<int?> titoloDelFile(AppDatabase db, String ref) async {
+  final e = await (db.select(db.episodes)
+        ..where((e) => e.sourceRef.equals(ref))
+        ..limit(1))
+      .getSingleOrNull();
+  if (e != null) return e.mediaId;
+  final m = await (db.select(db.mediaItems)
+        ..where((m) => m.sourceType.equals('tg') & m.sourceRef.equals(ref))
+        ..limit(1))
+      .getSingleOrNull();
+  return m?.id;
+}
+
 /// Il titolo intero cambia riferimento (una serie passa a un altro canale):
 /// anche la sua libreria, se [libreria] e' data.
 Future<void> rimappaTitolo(AppDatabase db,
@@ -881,14 +917,22 @@ int? chatDiTitolo(MediaItem item, List<Episode> episodi) {
 abstract class TelegramCanale {
   /// Copia [msg] da [da] a [verso] (in risposta a [rispondiA] se non 0) e
   /// ritorna l'id DEFINITIVO della copia. [MessaggioSparito] se l'originale
-  /// non c'e' piu'.
+  /// non c'e' piu'. [testo]: la didascalia della copia (null = la stessa).
   Future<int> copia({
     required int da,
     required int msg,
     required int verso,
     int rispondiA = 0,
     bool silenzioso = true,
+    String? testo,
   });
+
+  /// Riscrive sul posto la didascalia (o il testo) di un messaggio.
+  Future<void> scrivi(int chat, int msg, String testo);
+
+  /// Il messaggio c'e' ancora? Se Telegram non risponde lancia: «non lo so»
+  /// non e' «no».
+  Future<bool> esiste(int chat, int msg);
 
   /// Una scheda nuova (non ce n'era una da copiare). 0 = non si e' potuta
   /// fare: i file andranno senza.
@@ -900,6 +944,10 @@ abstract class TelegramCanale {
   /// Ripresa dopo un'interruzione fra l'invio della copia e il salvataggio:
   /// la copia c'e' gia' in fondo a [verso]? Se si', il suo id.
   Future<int?> copiaGiaFatta({required int da, required int msg, required int verso, required DateTime dopo});
+
+  /// Lo stesso per una scheda: ce n'e' gia' una con questo [testo] in fondo a
+  /// [verso]?
+  Future<int?> schedaGiaFatta({required int verso, required String testo, required DateTime dopo});
 
   Future<void> pausa(Duration d);
 }
@@ -953,7 +1001,11 @@ class TdCanale implements TelegramCanale {
   /// e' provvisorio, e rispondere a (o cancellare) un id provvisorio non
   /// funziona. Gli aggiornamenti si ascoltano PRIMA di mandare: un messaggio
   /// piccolo puo' essere confermato prima che la risposta arrivi.
-  Future<int> _inviaEAttendi(Map<String, dynamic> richiesta) async {
+  ///
+  /// Dopo [attesa] si rinuncia, ma prima si toglie il messaggio dalla fila:
+  /// lasciato li' partirebbe piu' tardi, e sul canale ci sarebbe due volte.
+  Future<int> _inviaEAttendi(Map<String, dynamic> richiesta,
+      {Duration attesa = const Duration(minutes: 3)}) async {
     final c = _client();
     final chat = richiesta['chat_id'] as int;
     for (var tentativo = 0;; tentativo++) {
@@ -992,15 +1044,18 @@ class TdCanale implements TelegramCanale {
         provvisorio = (r['id'] as num?)?.toInt();
         if (r['sending_state'] == null) return provvisorio!;
         arrivati.forEach(guarda);
-        final esito = await fatto.future.timeout(const Duration(minutes: 3),
-            onTimeout: () => throw const AdminError('admin.err.telegram', dettaglio: 'timeout'));
+        final esito = await fatto.future.timeout(attesa, onTimeout: () {
+          c.invia({'@type': 'deleteMessages', 'chat_id': chat, 'message_ids': [provvisorio], 'revoke': true});
+          throw const AdminError('admin.err.telegram', dettaglio: 'timeout');
+        });
         if (esito is int) return esito;
         final err = (esito as Map).cast<String, dynamic>();
         // Il messaggio fallito resta nella chat, in locale: lo si toglie.
         c.invia({'@type': 'deleteMessages', 'chat_id': chat, 'message_ids': [provvisorio], 'revoke': false});
-        final attesa = _attesaFlood(err);
-        if (attesa != null && tentativo < 5) {
-          await Future.delayed(attesa);
+        final flood = _attesaFlood(err);
+        if (flood != null && tentativo < 5) {
+          diag('canali: Telegram chiede di aspettare ${flood.inSeconds} s');
+          await Future.delayed(flood);
           continue;
         }
         if (_sparito(err)) throw MessaggioSparito(tdErrorMessage(err));
@@ -1022,6 +1077,7 @@ class TdCanale implements TelegramCanale {
     required int verso,
     int rispondiA = 0,
     bool silenzioso = true,
+    String? testo,
   }) async {
     Map<String, dynamic> richiesta(bool risposta) => {
           '@type': 'sendMessage',
@@ -1034,7 +1090,12 @@ class TdCanale implements TelegramCanale {
             'from_chat_id': da,
             'message_id': msg,
             'in_game_share': false,
-            'copy_options': {'@type': 'messageCopyOptions', 'send_copy': true, 'replace_caption': false},
+            'copy_options': {
+              '@type': 'messageCopyOptions',
+              'send_copy': true,
+              'replace_caption': testo != null,
+              if (testo != null) 'new_caption': {'@type': 'formattedText', 'text': testo},
+            },
           },
         };
     try {
@@ -1050,26 +1111,73 @@ class TdCanale implements TelegramCanale {
 
   @override
   Future<int> nuovaScheda({required int verso, required UploadCard scheda, bool silenzioso = true}) async {
-    final foto = await _locandina(scheda.poster);
+    Map<String, dynamic> manda(Map<String, dynamic> contenuto) => {
+          '@type': 'sendMessage',
+          'chat_id': verso,
+          'options': {'@type': 'messageSendOptions', 'disable_notification': silenzioso},
+          'input_message_content': contenuto,
+        };
     final testo = {'@type': 'formattedText', 'text': scheda.caption};
-    final Map<String, dynamic>? contenuto = foto != null
-        ? {
-            '@type': 'inputMessagePhoto',
-            'photo': {'@type': 'inputFileLocal', 'path': foto},
-            'caption': testo,
-          }
-        // Senza foto una scheda si riconosce solo dal link a TMDB.
-        : scheda.tmdbId == null
-            ? null
-            : {'@type': 'inputMessageText', 'text': testo};
-    if (contenuto == null) return 0;
-    return _inviaEAttendi({
-      '@type': 'sendMessage',
-      'chat_id': verso,
-      'options': {'@type': 'messageSendOptions', 'disable_notification': silenzioso},
-      'input_message_content': contenuto,
-    });
+    // Senza foto una scheda si riconosce solo dal link a TMDB, o dal 🎵 con
+    // l'artista.
+    final bastaIlTesto = scheda.tmdbId != null || scheda.music;
+    final daInternet = scheda.poster.startsWith('http');
+
+    // Una foto e' un file da caricare, e TDLib ne carica uno alla volta: se
+    // sta salendo un film, la copertina aspetta che finisca. Con centinaia di
+    // album il lavoro non finirebbe mai (24 dicembre 2026: si fermava proprio
+    // li', dopo tre minuti). Allora la copertina la mette Telegram stesso,
+    // nell'anteprima sopra il testo: non c'e' niente da caricare.
+    final inFila = TelegramUploader.instance.inSalita ||
+        DateTime.now().difference(_fotoFerma) < const Duration(minutes: 10);
+    if (!(inFila && bastaIlTesto && daInternet)) {
+      final foto = await _locandina(scheda.poster);
+      if (foto != null) {
+        try {
+          return await _inviaEAttendi(
+              manda({
+                '@type': 'inputMessagePhoto',
+                'photo': {'@type': 'inputFileLocal', 'path': foto},
+                'caption': testo,
+              }),
+              attesa: bastaIlTesto ? const Duration(seconds: 45) : const Duration(minutes: 3));
+        } on AdminError catch (e) {
+          if (!bastaIlTesto || !transitorio(e)) rethrow;
+          _fotoFerma = DateTime.now();
+          diag('canali: la copertina di «${scheda.title}» e\' in fila dietro un altro file, '
+              'la metto come anteprima');
+        }
+      }
+    }
+    if (!bastaIlTesto) return 0;
+    if (daInternet) {
+      try {
+        return await _inviaEAttendi(manda(contenutoTesto(scheda.caption, anteprima: scheda.poster)));
+      } on AdminError catch (e) {
+        if (transitorio(e)) rethrow;
+        diag('canali: anteprima rifiutata per «${scheda.title}» ($e)');
+      }
+    }
+    return _inviaEAttendi(manda({'@type': 'inputMessageText', 'text': testo}));
   }
+
+  /// L'ultima volta che una foto e' rimasta in fila dietro un altro file.
+  DateTime _fotoFerma = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Un messaggio di testo con sopra, in grande, l'immagine [anteprima]. Pura.
+  static Map<String, dynamic> contenutoTesto(String testo, {String anteprima = ''}) => {
+        '@type': 'inputMessageText',
+        'text': {'@type': 'formattedText', 'text': testo},
+        if (anteprima.isNotEmpty)
+          'link_preview_options': {
+            '@type': 'linkPreviewOptions',
+            'is_disabled': false,
+            'url': anteprima,
+            'force_small_media': false,
+            'force_large_media': true,
+            'show_above_text': true,
+          },
+      };
 
   Future<String?> _locandina(String poster) async {
     if (poster.isEmpty) return null;
@@ -1085,6 +1193,42 @@ class TdCanale implements TelegramCanale {
     } catch (e) {
       diag('canali: locandina non scaricata ($e)');
       return null;
+    }
+  }
+
+  @override
+  Future<bool> esiste(int chat, int msg) async {
+    final r = await chiedi({'@type': 'getMessage', 'chat_id': chat, 'message_id': msg});
+    if (!isTdError(r)) return true;
+    final e = AdminError('admin.err.telegram', dettaglio: tdErrorMessage(r));
+    if (transitorio(e)) throw e;
+    return false;
+  }
+
+  @override
+  Future<void> scrivi(int chat, int msg, String testo) async {
+    final t = {'@type': 'formattedText', 'text': testo};
+    var r = await chiedi(
+        {'@type': 'editMessageCaption', 'chat_id': chat, 'message_id': msg, 'caption': t});
+    if (isTdError(r) && !tdErrorMessage(r).toUpperCase().contains('NOT_MODIFIED')) {
+      // Una scheda senza foto e' un messaggio di testo: la copertina
+      // dell'anteprima, se c'e', deve restare quella.
+      final com = await chiedi({'@type': 'getMessage', 'chat_id': chat, 'message_id': msg});
+      final anteprima = (com['content'] as Map?)?['link_preview_options'];
+      final r2 = await chiedi({
+        '@type': 'editMessageText',
+        'chat_id': chat,
+        'message_id': msg,
+        'input_message_content': {
+          '@type': 'inputMessageText',
+          'text': t,
+          'link_preview_options': ?anteprima,
+        },
+      });
+      if (!isTdError(r2)) r = r2;
+    }
+    if (isTdError(r) && !tdErrorMessage(r).toUpperCase().contains('NOT_MODIFIED')) {
+      throw AdminError('admin.err.telegram', dettaglio: tdErrorMessage(r));
     }
   }
 
@@ -1123,6 +1267,31 @@ class TdCanale implements TelegramCanale {
   }
 
   @override
+  Future<int?> schedaGiaFatta(
+      {required int verso, required String testo, required DateTime dopo}) async {
+    final h = await chiedi({
+      '@type': 'getChatHistory',
+      'chat_id': verso,
+      'from_message_id': 0,
+      'offset': 0,
+      'limit': 30,
+      'only_local': false,
+    });
+    if (isTdError(h)) return null;
+    String piano(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final limite = dopo.millisecondsSinceEpoch ~/ 1000 - 5;
+    for (final m in ((h['messages'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
+      if (m['sending_state'] != null || ((m['date'] as num?)?.toInt() ?? 0) < limite) continue;
+      final c = m['content'] as Map?;
+      final t = ((c?['caption'] ?? c?['text']) as Map?)?['text'] as String? ?? '';
+      if (t.isNotEmpty && uniqueIdDi(m).isEmpty && piano(t) == piano(testo)) {
+        return (m['id'] as num).toInt();
+      }
+    }
+    return null;
+  }
+
+  @override
   Future<void> pausa(Duration d) => Future.delayed(d);
 
   /// L'unique_id del documento di un messaggio: resta uguale nelle copie e
@@ -1142,6 +1311,77 @@ class TdCanale implements TelegramCanale {
     }
     return ((f?['remote'] as Map?)?['unique_id'] as String?) ?? '';
   }
+}
+
+// =================================================================== i file doppi
+
+/// Un file del canale, per cercare quelli pubblicati due volte.
+class FileCanale {
+  final int msg;
+  final String nome;
+  final int size;
+  const FileCanale(this.msg, this.nome, this.size);
+}
+
+/// Lo stesso file pubblicato piu' volte: quale messaggio resta, quali vanno
+/// via.
+class GruppoDoppi {
+  final String nome;
+  final int size;
+  final int tenuto;
+  final List<int> daTogliere;
+  const GruppoDoppi(this.nome, this.size, this.tenuto, this.daTogliere);
+}
+
+/// Cosa c'e' di doppio in un canale.
+class PianoDoppi {
+  final int chat;
+
+  /// Quanti file si sono letti in tutto.
+  final int letti;
+  final List<GruppoDoppi> gruppi;
+  const PianoDoppi(this.chat, this.letti, this.gruppi);
+
+  int get messaggi => gruppi.fold(0, (n, g) => n + g.daTogliere.length);
+  int get byte => gruppi.fold(0, (n, g) => n + g.size * g.daTogliere.length);
+  bool get pulito => gruppi.isEmpty;
+}
+
+/// I file pubblicati piu' volte. Pura.
+///
+/// **Doppio = stesso nome e stessa grandezza, al byte.** Non basta il nome
+/// (una versione rifatta meglio si chiama uguale), e non serve l'id del
+/// documento: un file CARICATO due volte ha due id diversi, ed e' proprio il
+/// caso da trovare (i 320 capitoli saliti due volte fra il 15 e il 17
+/// dicembre 2026, quando un caricamento interrotto ripartiva da capo).
+///
+/// Resta la copia che la libreria conosce ([inLibreria]: i messaggi a cui
+/// punta un titolo o una puntata), cosi' niente di quello che si vede
+/// nell'app smette di aprirsi; se non ne conosce nessuna, o le conosce
+/// tutte, resta la piu' vecchia.
+List<GruppoDoppi> trovaDoppi(Iterable<FileCanale> file, {Set<int> inLibreria = const {}}) {
+  final per = <(String, int), List<int>>{};
+  for (final f in file) {
+    final nome = f.nome.trim().toLowerCase();
+    if (nome.isEmpty || f.size <= 0) continue;
+    per.putIfAbsent((nome, f.size), () => []).add(f.msg);
+  }
+  final nomi = {
+    for (final f in file) (f.nome.trim().toLowerCase(), f.size): f.nome,
+  };
+  final out = <GruppoDoppi>[];
+  per.forEach((k, msgs) {
+    final unici = msgs.toSet().toList()..sort();
+    if (unici.length < 2) return;
+    final noti = unici.where(inLibreria.contains);
+    final tenuto = noti.isNotEmpty ? noti.first : unici.first;
+    out.add(GruppoDoppi(nomi[k] ?? k.$1, k.$2, tenuto, [
+      for (final m in unici)
+        if (m != tenuto) m
+    ]));
+  });
+  out.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
+  return out;
 }
 
 // =================================================================== il motore
@@ -1182,7 +1422,11 @@ class AnteprimaSpostamento {
 enum EsitoLavoro { fatto, interrotto, errore, niente }
 
 class ChannelAdmin extends ChangeNotifier {
-  ChannelAdmin({String? cartella, TelegramCanale? tg, this.passo = const Duration(milliseconds: 3500)})
+  ChannelAdmin(
+      {String? cartella,
+      TelegramCanale? tg,
+      this.passo = const Duration(milliseconds: 3500),
+      this.attese = const [5, 20, 60, 120, 300]})
       // ignore: prefer_initializing_formals
       : _cartella = cartella,
         // ignore: prefer_initializing_formals
@@ -1196,6 +1440,32 @@ class ChannelAdmin extends ChangeNotifier {
   /// Fra due messaggi pubblicati: circa 17 al minuto, sotto i 20 per canale
   /// che Telegram tollera.
   final Duration passo;
+
+  /// Quando Telegram non risponde: quanti secondi si aspetta prima di ogni
+  /// nuovo tentativo. Finiti questi il lavoro si ferma (e riparte da solo piu'
+  /// tardi, vedi [riprendiDaSoli]).
+  final List<int> attese;
+
+  DateTime _ultimaPubblicazione = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Fra una pubblicazione e l'altra passa [passo], contando anche il tempo
+  /// che Telegram ci ha messo.
+  Future<void> _respiro() async {
+    final manca = passo - DateTime.now().difference(_ultimaPubblicazione);
+    if (manca > Duration.zero) await tg.pausa(manca);
+    _ultimaPubblicazione = DateTime.now();
+  }
+
+  /// Aspetta [secondi] (e che Telegram sia di nuovo collegato), dicendolo.
+  /// false = intanto l'utente ha fermato.
+  Future<bool> _aspettaTelegram(int secondi) async {
+    for (var s = secondi; !_ferma; s--) {
+      if (s <= 0 && (_tg != null || TelegramService.instance.connesso)) return true;
+      if (s >= 0) _avanza(s > 0 ? 'admin.phase.wait' : 'admin.phase.offline', args: {'s': s});
+      await tg.pausa(const Duration(seconds: 1));
+    }
+    return false;
+  }
 
   TelegramCanale get tg => _tg ?? (_tdVero ??= TdCanale());
   TdCanale? _tdVero;
@@ -1243,6 +1513,7 @@ class ChannelAdmin extends ChangeNotifier {
   }
 
   void _libera() {
+    _chiudiDiario();
     _occupato = false;
     _corrente = null;
     notifyListeners();
@@ -1265,8 +1536,65 @@ class ChannelAdmin extends ChangeNotifier {
       // scrittura non deve lasciare un JSON rotto (e perdere dove si era).
       final tmp = File('${f.path}.tmp')..writeAsStringSync(jsonEncode(l.toJson()), flush: true);
       tmp.renameSync(f.path);
+      // Il diario adesso e' tutto li' dentro. (Se ci si ferma prima di
+      // toglierlo non fa danni: rileggerlo porta allo stesso punto.)
+      if (_corrente?.id == l.id) _chiudiDiario();
+      final d = _diario(l.id);
+      if (d.existsSync()) d.deleteSync();
     } catch (e) {
       diag('canali: lavoro ${l.id} non salvato ($e)');
+    }
+  }
+
+  /// Accanto al lavoro, una riga per ogni passo cambiato da quando lo si e'
+  /// salvato per intero. Riscriverlo tutto a ogni passo (quasi un MB, tre
+  /// volte a canzone) teneva ferma l'app.
+  File _diario(String id) => File(p.join(_dir.path, '$id.diario'));
+
+  /// Il diario del lavoro in corso, aperto: riaprirlo a ogni riga costa venti
+  /// volte la scrittura.
+  RandomAccessFile? _penna;
+
+  void _chiudiDiario() {
+    try {
+      _penna?.closeSync();
+    } catch (_) {}
+    _penna = null;
+  }
+
+  void _segna(LavoroCanale l, Map<String, dynamic> x) {
+    try {
+      (_penna ??= _diario(l.id).openSync(mode: FileMode.append))
+          .writeStringSync('${jsonEncode({'i': l.passi.indexOf(x), 'x': x})}\n');
+    } catch (e) {
+      diag('canali: passo di ${l.id} non segnato ($e)');
+      salva(l);
+    }
+  }
+
+  void _rileggiDiario(LavoroCanale l) {
+    final f = _diario(l.id);
+    if (!f.existsSync()) return;
+    for (final riga in f.readAsLinesSync()) {
+      final Map<String, dynamic> x;
+      final int i;
+      try {
+        final j = jsonDecode(riga) as Map<String, dynamic>;
+        i = j['i'] as int;
+        x = (j['x'] as Map).cast<String, dynamic>();
+      } catch (_) {
+        break; // l'ultima riga, tagliata dalla chiusura
+      }
+      if (i < 0 || i >= l.passi.length) continue;
+      l.passi[i] = x;
+      final nuovo = (x['nuovo'] as num?)?.toInt();
+      if (nuovo == null) continue;
+      if (x['op'] == 'locandina') {
+        l.locandine[x['gruppo'] as String] = nuovo;
+      } else if (x['op'] == 'copia' && x['stato'] == 'fatto') {
+        l.nuovi.putIfAbsent(x['ref'] as String,
+            () => List.filled((x['pezzi'] as num).toInt(), 0))[(x['pezzo'] as num).toInt()] = nuovo;
+      }
     }
   }
 
@@ -1274,20 +1602,25 @@ class ChannelAdmin extends ChangeNotifier {
     try {
       final f = _file(l.id);
       if (f.existsSync()) f.deleteSync();
+      if (_corrente?.id == l.id) _chiudiDiario();
+      final d = _diario(l.id);
+      if (d.existsSync()) d.deleteSync();
     } catch (_) {}
     notifyListeners();
   }
 
   /// I lavori lasciati a meta' (dall'utente o da un'app chiusa).
-  List<LavoroCanale> lavoriInSospeso({int? mediaId}) {
+  List<LavoroCanale> lavoriInSospeso({int? mediaId, int? musicaDi}) {
     final out = <LavoroCanale>[];
     try {
       for (final f in _dir.listSync().whereType<File>()) {
         if (!f.path.endsWith('.json')) continue;
         try {
           final l = LavoroCanale.fromJson(jsonDecode(f.readAsStringSync()) as Map<String, dynamic>);
+          _rileggiDiario(l);
           if (l.finito) continue;
           if (mediaId != null && l.mediaId != mediaId) continue;
+          if (musicaDi != null && (l.tipo != 'musica' || l.sorgente != musicaDi)) continue;
           if (_corrente?.id == l.id) continue;
           out.add(l);
         } catch (e) {
@@ -1588,6 +1921,191 @@ class ChannelAdmin extends ChangeNotifier {
     return esegui(l, repo: repo);
   }
 
+  // ---------- file doppi
+
+  /// Legge TUTTO il canale e dice quali file ci sono due volte. Non tocca
+  /// niente.
+  Future<PianoDoppi> cercaDoppi(MediaRepository repo, int chat) async {
+    _occupa();
+    try {
+      _avanza('admin.reading');
+      final file = await _leggiFile(chat);
+      return PianoDoppi(chat, file.length,
+          trovaDoppi(file, inLibreria: await messaggiInLibreria(repo, chat)));
+    } finally {
+      _libera();
+    }
+  }
+
+  /// I messaggi di [chat] a cui punta la libreria (titoli e puntate, pezzi
+  /// compresi).
+  static Future<Set<int>> messaggiInLibreria(MediaRepository repo, int chat) async {
+    final righe = await repo.db.customSelect(
+      "SELECT source_ref AS r FROM media_items WHERE source_type = 'tg' "
+      "UNION ALL SELECT e.source_ref AS r FROM episodes e "
+      "JOIN media_items m ON m.id = e.media_id WHERE m.source_type = 'tg'",
+    ).get();
+    final out = <int>{};
+    for (final riga in righe) {
+      final r = parseTgRef(riga.read<String>('r'));
+      if (r != null && r.chat == chat) out.addAll(r.pieces);
+    }
+    return out;
+  }
+
+  /// Tutti i file di [chat], dal piu' recente al piu' vecchio.
+  Future<List<FileCanale>> _leggiFile(int chat) async {
+    final out = <FileCanale>[];
+    await _scorri(chat, (id, m) {
+      final f = TelegramService.mediaDaMessaggio(m);
+      if (f != null) out.add(FileCanale(id, f.fileName, f.size));
+      return out.length;
+    });
+    return out;
+  }
+
+  /// Passa in rassegna TUTTI i messaggi di [chat] (quelli ancora in salita
+  /// no), dal piu' recente. [per] ritorna quanti ne ha presi, per dirlo.
+  Future<void> _scorri(int chat, int Function(int id, Map<String, dynamic> m) per) async {
+    final td = TdCanale();
+    final c = TelegramService.instance.client;
+    if (c == null || !TelegramService.instance.connesso) {
+      throw const AdminError('admin.err.notg');
+    }
+    await td.chiedi({'@type': 'getChat', 'chat_id': chat});
+    c.invia({'@type': 'openChat', 'chat_id': chat});
+    var presi = 0;
+    var da = 0;
+    var vuoti = 0;
+    var falliti = 0;
+    try {
+      while (!_ferma) {
+        final r = await td.chiedi({
+          '@type': 'getChatHistory',
+          'chat_id': chat,
+          'from_message_id': da,
+          'offset': 0,
+          'limit': 100,
+          'only_local': false,
+        }, timeout: const Duration(minutes: 2));
+        if (isTdError(r) &&
+            ++falliti <= 3 &&
+            transitorio(AdminError('', dettaglio: tdErrorMessage(r)))) {
+          await Future.delayed(Duration(seconds: 3 * falliti));
+          continue;
+        }
+        if (isTdError(r)) {
+          // Una lettura a meta' direbbe «niente doppi» di un canale che non
+          // si e' letto: meglio dirlo.
+          throw AdminError('admin.err.generic', args: {'e': tdErrorMessage(r)});
+        }
+        final msgs = ((r['messages'] as List?) ?? const []).cast<Map<String, dynamic>>();
+        if (msgs.isEmpty) {
+          if (++vuoti >= 3) break;
+          await Future.delayed(const Duration(milliseconds: 400));
+          continue;
+        }
+        vuoti = 0;
+        falliti = 0;
+        for (final m in msgs) {
+          da = (m['id'] as num).toInt();
+          // Un messaggio che sta ancora salendo non e' un doppio di niente.
+          if (m['sending_state'] != null) continue;
+          presi = per(da, m);
+        }
+        _avanza('admin.reading', args: {'n': presi});
+      }
+    } finally {
+      c.invia({'@type': 'closeChat', 'chat_id': chat});
+    }
+  }
+
+  // ---------- la musica
+
+  /// Legge il canale, cerca artista e album di ogni canzone e dice cosa si
+  /// farebbe. Non tocca niente.
+  Future<PianoMusica> anteprimaMusica(MediaRepository repo, int chat, {MusicTagger? tagger}) async {
+    final mt = tagger ?? MusicTagger.instance;
+    _occupa();
+    try {
+      _avanza('admin.reading');
+      final canale = <MsgCanale>[];
+      final media = <TgMedia>[];
+      final schede = <TgCard>[];
+      await _scorri(chat, (id, m) {
+        final f = TelegramService.mediaDaMessaggio(m);
+        final file = f != null || TdCanale.uniqueIdDi(m).isNotEmpty;
+        final s = file ? null : TelegramService.schedaDaMessaggio(m);
+        if (f != null && f.type == 'music') media.add(f);
+        if (s != null) schede.add(s);
+        if (file || s != null) {
+          canale.add(MsgCanale(id, file: file, scheda: s != null, replyTo: TelegramService.rispostaA(m)));
+        }
+        return canale.length;
+      });
+      void avanti(int a, int b) => _avanza(mt.leggendo ? 'admin.phase.songs' : 'admin.phase.tags',
+          args: {'n': a, 'tot': b}, fatti: a, totali: b);
+      if (media.isNotEmpty) avanti(0, media.length);
+      await mt.riconosci(media, schede: schede, onProgress: avanti, interrotto: () => _ferma);
+      if (_ferma) throw const AdminError('music.reorg.stopped');
+      return pianificaMusica(
+        chat: chat,
+        canale: canale,
+        brani: [for (final m in media) BranoCanale(m, mt.infoDi(m))],
+        schede: schede,
+        inLibreria: await messaggiInLibreria(repo, chat),
+      );
+    } finally {
+      _libera();
+    }
+  }
+
+  /// Esegue [piano]: album rifatti in ordine, schede completate, copie in piu'
+  /// tolte. Si puo' fermare e riprendere.
+  Future<EsitoLavoro> riorganizzaMusica(MediaRepository repo, PianoMusica piano,
+      {required bool conferma, String titolo = ''}) async {
+    if (!conferma) throw const AdminError('admin.err.confirm');
+    if (piano.pulito) return EsitoLavoro.niente;
+    await _servonoDiritti(piano.chat, pubblica: true, cancella: true);
+    final l = lavoroDaMusica(piano, titolo: titolo)..daSolo = true;
+    salva(l);
+    return esegui(l, repo: repo);
+  }
+
+  /// Cancella dal canale le copie in piu' di [piano]. Ritorna quanti messaggi
+  /// ha tolto. Si puo' fermare: quello che resta si ritrova rifacendo la
+  /// ricerca.
+  Future<int> togliDoppi(PianoDoppi piano, {required bool conferma}) async {
+    if (!conferma) throw const AdminError('admin.err.confirm');
+    if (piano.pulito) return 0;
+    await _servonoDiritti(piano.chat, cancella: true);
+    return cancellaDoppi(piano);
+  }
+
+  /// La parte che cancella, senza il controllo dei diritti (che chiede a
+  /// Telegram: nei test non c'e').
+  @visibleForTesting
+  Future<int> cancellaDoppi(PianoDoppi piano) async {
+    _occupa();
+    var tolti = 0;
+    try {
+      final tutti = [for (final g in piano.gruppi) ...g.daTogliere];
+      _avanza('admin.phase.doubles', fatti: 0, totali: tutti.length);
+      // A blocchi: Telegram ne accetta cento per richiesta.
+      for (var i = 0; i < tutti.length && !_ferma; i += 100) {
+        final blocco = tutti.sublist(i, i + 100 > tutti.length ? tutti.length : i + 100);
+        await tg.cancella(piano.chat, blocco);
+        tolti += blocco.length;
+        _avanza('admin.phase.doubles', fatti: tolti, totali: tutti.length);
+        if (i + 100 < tutti.length) await tg.pausa(const Duration(seconds: 1));
+      }
+      diag('canali: $tolti file doppi tolti da ${piano.chat}');
+      return tolti;
+    } finally {
+      _libera();
+    }
+  }
+
   // ---------- spostamento
 
   Future<AnteprimaSpostamento> anteprimaSpostamento(
@@ -1640,7 +2158,24 @@ class ChannelAdmin extends ChangeNotifier {
   Future<EsitoLavoro> riprendi(LavoroCanale l, {MediaRepository? repo}) async {
     await _servonoDiritti(l.sorgente, cancella: true);
     await _servonoDiritti(l.destinazione, pubblica: true);
+    if (l.tipo == 'musica') l.daSolo = true;
     return esegui(l, repo: repo);
+  }
+
+  /// I riordini della musica rimasti a meta' senza che li abbia fermati
+  /// l'utente (app chiusa, rete caduta): si continuano. [dopo]: quando uno e'
+  /// finito, il canale da rileggere.
+  Future<void> riprendiDaSoli(MediaRepository repo, Future<void> Function(int chat) dopo) async {
+    if (_occupato) return;
+    for (final l in lavoriInSospeso()) {
+      if (!l.daSolo || l.tipo != 'musica') continue;
+      try {
+        diag('canali: riprendo la musica di «${l.titolo}» (${l.fatti} di ${l.totali})');
+        if (await riprendi(l, repo: repo) == EsitoLavoro.fatto) await dopo(l.sorgente);
+      } catch (e) {
+        diag('canali: «${l.titolo}» non ripreso ($e)');
+      }
+    }
   }
 
   // ---------- esecuzione
@@ -1649,29 +2184,29 @@ class ChannelAdmin extends ChangeNotifier {
   Future<EsitoLavoro> esegui(LavoroCanale l, {MediaRepository? repo}) async {
     _occupa();
     _corrente = l;
+    salva(l);
     _avanza('admin.phase.copy', fatti: l.fatti, totali: l.totali);
     try {
       for (final x in l.passi) {
         if (x['stato'] == 'fatto' || x['stato'] == 'saltato') continue;
-        if (_ferma) {
-          salva(l);
-          return EsitoLavoro.interrotto;
+        for (var giro = 0;; giro++) {
+          if (_ferma) {
+            l.daSolo = false;
+            salva(l);
+            return EsitoLavoro.interrotto;
+          }
+          try {
+            await _passo(l, x, repo);
+            break;
+          } catch (e) {
+            if (!transitorio(e) || giro >= attese.length) rethrow;
+            salva(l);
+            diag('canali: ${l.tipo} di «${l.titolo}», passo ${x['op']}: $e; riprovo fra ${attese[giro]} s');
+            await _aspettaTelegram(attese[giro]);
+          }
         }
-        switch (x['op']) {
-          case 'locandina':
-            await _passoLocandina(l, x);
-          case 'copia':
-            await _passoCopiaEsegui(l, x, repo);
-          case 'cancella':
-            try {
-              await tg.cancella(l.sorgente, [for (final m in x['msgs'] as List) (m as num).toInt()]);
-            } catch (e) {
-              // Un doppione o una locandina vuota rimasti non fanno danni.
-              diag('canali: pulizia non riuscita in ${l.sorgente} ($e)');
-            }
-            x['stato'] = 'fatto';
-        }
-        salva(l);
+        l.errore = '';
+        _segna(l, x);
         _avanza('admin.phase.copy', fatti: l.fatti, totali: l.totali);
       }
       if (l.tipo == 'spostamento' && repo != null) await _fineSpostamento(l, repo.db);
@@ -1682,6 +2217,8 @@ class ChannelAdmin extends ChangeNotifier {
     } catch (e) {
       ultimoErrore = e;
       l.errore = '$e';
+      // Un rifiuto vero non cambia riprovando.
+      if (!transitorio(e)) l.daSolo = false;
       salva(l);
       diag('canali: ${l.tipo} di «${l.titolo}» fermo: $e');
       return EsitoLavoro.errore;
@@ -1690,13 +2227,86 @@ class ChannelAdmin extends ChangeNotifier {
     }
   }
 
+  Future<void> _passo(LavoroCanale l, Map<String, dynamic> x, MediaRepository? repo) async {
+    switch (x['op']) {
+      case 'locandina':
+        await _passoLocandina(l, x);
+      case 'copia':
+        await _passoCopiaEsegui(l, x, repo);
+      case 'cancella':
+        try {
+          final via = await _senzaRischi(l, x);
+          if (via.isNotEmpty) await tg.cancella(l.sorgente, via);
+        } catch (e) {
+          if (transitorio(e)) rethrow;
+          // Un doppione o una locandina vuota rimasti non fanno danni.
+          diag('canali: pulizia non riuscita in ${l.sorgente} ($e)');
+        }
+        x['stato'] = 'fatto';
+      case 'scrivi':
+        await _respiro();
+        try {
+          await tg.scrivi(l.sorgente, (x['msg'] as num).toInt(), x['testo'] as String);
+          x['stato'] = 'fatto';
+        } catch (e) {
+          if (transitorio(e)) rethrow;
+          // Il testo di prima resta: non e' un motivo per fermarsi.
+          diag('canali: ${x['msg']} non riscritto in ${l.sorgente} ($e)');
+          x['stato'] = 'saltato';
+        }
+    }
+  }
+
+  /// I messaggi che il passo [x] puo' davvero cancellare. Una copia in piu'
+  /// se ne va solo se quella da tenere (`tieni`) c'e': se intanto qualcuno
+  /// l'ha tolta dal canale, l'altra e' rimasta l'unica.
+  Future<List<int>> _senzaRischi(LavoroCanale l, Map<String, dynamic> x) async {
+    final tieni = ((x['tieni'] as Map?) ?? const {}).cast<String, dynamic>();
+    final copie = {
+      for (final c in l.passi)
+        if (c['op'] == 'copia') (c['da'] as num).toInt(): c['stato'] == 'fatto',
+    };
+    final ok = <int, bool>{};
+    final via = <int>[];
+    for (final m in x['msgs'] as List) {
+      final id = (m as num).toInt();
+      final buono = (tieni['$id'] as num?)?.toInt();
+      if (buono != null &&
+          !(ok[buono] ??= copie[buono] ?? await tg.esiste(l.sorgente, buono))) {
+        diag('canali: $id resta, la copia da tenere ($buono) non c\'e\' piu\'');
+        continue;
+      }
+      via.add(id);
+    }
+    return via;
+  }
+
   Future<void> _passoLocandina(LavoroCanale l, Map<String, dynamic> x) async {
     final g = x['gruppo'] as String;
     final da = (x['da'] as num?)?.toInt() ?? 0;
+    final nuova = x['scheda'] == null
+        ? _uploadCard(l.scheda, (x['season'] as num?)?.toInt())
+        : cardaMusica((x['scheda'] as Map).cast<String, dynamic>());
     var id = 0;
-    if (da != 0) {
+    if (x['tentato'] == true || l.errore.isNotEmpty) {
+      // Interrotto mentre la mandava: forse sul canale c'e' gia'.
+      id = await tg.schedaGiaFatta(
+            verso: l.destinazione,
+            testo: x['testo'] as String? ?? nuova.caption,
+            dopo: DateTime.tryParse((x['quando'] as String?) ?? '') ?? l.creato,
+          ) ??
+          0;
+    } else {
+      x['tentato'] = true;
+      x['quando'] = DateTime.now().toIso8601String();
+      _segna(l, x);
+    }
+    if (id == 0) await _respiro();
+    if (id == 0 && da != 0) {
       try {
-        id = await tg.copia(da: l.sorgente, msg: da, verso: l.destinazione, silenzioso: l.silenzioso);
+        id = await tg.copia(
+            da: l.sorgente, msg: da, verso: l.destinazione, silenzioso: l.silenzioso,
+            testo: x['testo'] as String?);
       } on MessaggioSparito {
         id = 0; // la vecchia locandina non c'e' piu': se ne fa una nuova
       }
@@ -1704,15 +2314,21 @@ class ChannelAdmin extends ChangeNotifier {
     if (id == 0) {
       id = await tg.nuovaScheda(
         verso: l.destinazione,
-        scheda: _uploadCard(l.scheda, (x['season'] as num?)?.toInt()),
+        scheda: nuova,
         silenzioso: l.silenzioso,
       );
     }
     l.locandine[g] = id;
     x['nuovo'] = id;
     x['stato'] = 'fatto';
-    salva(l);
-    if (id != 0) await tg.pausa(passo);
+    _segna(l, x);
+    // Chi carica altri brani di questo album (un dump in corso) deve
+    // rispondere alla scheda nuova.
+    for (final v in (x['vecchie'] as List?) ?? const []) {
+      if (id != 0) {
+        TelegramUploader.instance.schedaSpostata(l.sorgente, (v as num).toInt(), id);
+      }
+    }
   }
 
   Future<void> _passoCopiaEsegui(LavoroCanale l, Map<String, dynamic> x, MediaRepository? repo) async {
@@ -1734,8 +2350,9 @@ class ChannelAdmin extends ChangeNotifier {
       }
       if (nuovo == null) {
         x['tentato'] = true;
+        await _respiro();
         x['quando'] = DateTime.now().toIso8601String();
-        salva(l);
+        _segna(l, x);
         try {
           nuovo = await tg.copia(
             da: l.sorgente,
@@ -1743,6 +2360,7 @@ class ChannelAdmin extends ChangeNotifier {
             verso: l.destinazione,
             rispondiA: l.locandine[x['gruppo']] ?? 0,
             silenzioso: l.silenzioso,
+            testo: x['testo'] as String?,
           );
         } on MessaggioSparito {
           x['stato'] = 'saltato';
@@ -1752,7 +2370,7 @@ class ChannelAdmin extends ChangeNotifier {
       }
       x['nuovo'] = nuovo;
       x['stato'] = 'copiato';
-      salva(l);
+      _segna(l, x);
     }
     if (x['stato'] == 'copiato') {
       final nuovo = (x['nuovo'] as num).toInt();
@@ -1761,6 +2379,12 @@ class ChannelAdmin extends ChangeNotifier {
       } on MessaggioSparito {
         // gia' cancellato: va bene uguale
       } catch (e) {
+        // Telegram non ha risposto: l'originale potrebbe essere gia' andato.
+        // Togliere anche la copia vorrebbe dire perdere il file: si riprova
+        // solo a togliere l'originale.
+        if (transitorio(AdminError('admin.err.delete', dettaglio: '$e'))) {
+          throw AdminError('admin.err.delete', dettaglio: '$e');
+        }
         // Mai due copie: se l'originale resta, la copia se ne va.
         try {
           await tg.cancella(l.destinazione, [nuovo]);
@@ -1770,20 +2394,23 @@ class ChannelAdmin extends ChangeNotifier {
         x['stato'] = 'da_fare';
         x.remove('nuovo');
         x.remove('tentato');
-        salva(l);
+        _segna(l, x);
         throw AdminError('admin.err.delete', dettaglio: '$e');
       }
       x['stato'] = 'fatto';
       final lista = l.nuovi.putIfAbsent(ref, () => List.filled(pezzi, 0));
       lista[pezzo] = nuovo;
-      salva(l);
+      _segna(l, x);
       // Tutti i pezzi del file sono di la': la libreria lo segue subito, cosi'
       // anche un lavoro interrotto lascia le puntate fatte riproducibili.
       if (repo != null && lista.every((v) => v != 0)) {
-        await rimappaRiferimento(repo.db,
-            mediaId: l.mediaId, vecchio: ref, nuovo: tgRefPieces(l.destinazione, lista));
+        // Un lavoro su tutto il canale tocca tanti titoli: si cerca di chi e'.
+        final di = l.mediaId != 0 ? l.mediaId : await titoloDelFile(repo.db, ref);
+        if (di != null) {
+          await rimappaRiferimento(repo.db,
+              mediaId: di, vecchio: ref, nuovo: tgRefPieces(l.destinazione, lista));
+        }
       }
-      await tg.pausa(passo);
     }
   }
 

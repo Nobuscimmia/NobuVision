@@ -62,6 +62,12 @@ class UploadCard {
   final List<String> cast;
   final String originalTitle;
 
+  /// La scheda di un ALBUM: l'artista, e in fondo l'indirizzo da cui viene.
+  /// I brani le rispondono come le puntate rispondono alla loro stagione.
+  final bool music;
+  final String artist;
+  final String link;
+
   const UploadCard({
     required this.key,
     required this.title,
@@ -78,16 +84,21 @@ class UploadCard {
     this.studio = '',
     this.cast = const [],
     this.originalTitle = '',
+    this.music = false,
+    this.artist = '',
+    this.link = '',
   });
 
   /// Le righe dei metadati, una per dato, ognuna con la sua etichetta. Le
   /// etichette servono anche a chi rilegge: `parseCard` le riconosce e non le
   /// scambia per la trama.
   List<String> get datiRighe => [
+        if (music && artist.isNotEmpty) '🎤 Artista: $artist',
         if (rating > 0)
           '⭐ Voto: ${rating.toStringAsFixed(1).replaceAll('.', ',')}/10',
         if (runtime > 0) '⏱ Durata: ${minutiInParole(runtime)}',
-        if (genres.isNotEmpty) '🎭 Genere: ${genres.take(4).join(', ')}',
+        if (genres.isNotEmpty)
+          '${music ? '🎼' : '🎭'} Genere: ${genres.take(4).join(', ')}',
         if (director.isNotEmpty) '🎥 Regia: $director',
         if (studio.isNotEmpty) '🏢 Studio: $studio',
         if (cast.isNotEmpty) '👥 Cast: ${cast.take(5).join(', ')}',
@@ -97,15 +108,17 @@ class UploadCard {
   String get caption {
     final anno = year > 0 ? ' ($year)' : '';
     final stagione = season != null ? ' - Stagione $season' : '';
-    final link = tmdbId == null
-        ? ''
-        : '\n\nhttps://www.themoviedb.org/${tv ? 'tv' : 'movie'}/$tmdbId';
+    final link = tmdbId != null
+        ? '\n\nhttps://www.themoviedb.org/${tv ? 'tv' : 'movie'}/$tmdbId'
+        : this.link.isNotEmpty
+            ? '\n\n${this.link}'
+            : '';
     final originale = originalTitle.trim().isNotEmpty &&
             originalTitle.trim().toLowerCase() != title.trim().toLowerCase()
         ? '\nTitolo originale: ${originalTitle.trim()}'
         : '';
     final dati = datiRighe;
-    final testa = '🎬 $title$anno$stagione$originale'
+    final testa = '${music ? '🎵' : '🎬'} $title$anno$stagione$originale'
         '${dati.isEmpty ? '' : '\n\n${dati.join('\n')}'}';
     // Telegram tiene 1024 caratteri sotto una foto: i dati ci stanno sempre
     // (sono righe corte), e' la trama che si accorcia per fargli posto.
@@ -346,6 +359,20 @@ class TelegramUploader {
         for (final e in _leggiSchede().entries)
           if (e.key.startsWith('$chatId|')) e.key.substring('$chatId|'.length): e.value,
       };
+
+  /// La scheda [vecchia] e' stata ripubblicata (il canale e' stato
+  /// riordinato): da adesso i file nuovi rispondono a [nuova].
+  void schedaSpostata(int chatId, int vecchia, int nuova) {
+    final s = _leggiSchede();
+    var toccate = false;
+    for (final k in s.keys.toList()) {
+      if (k.startsWith('$chatId|') && s[k] == vecchia) {
+        s[k] = nuova;
+        toccate = true;
+      }
+    }
+    if (toccate) _salvaSchede();
+  }
 
   /// I canali su cui l'app ha pubblicato almeno una scheda.
   Set<int> canaliConSchede() => {
@@ -914,6 +941,7 @@ class TelegramUploader {
     // file che si carica, quindi anche i byte da controllare.
     final mp4 = comeDocumento ? null : await _forseInMp4(f);
     if (mp4 != null) f = mp4;
+    _salite++;
     try {
       // Telegram che chiede di rallentare non e' un guasto: si aspetta e si
       // riprova, un paio di volte.
@@ -934,6 +962,7 @@ class TelegramUploader {
         }
       }
     } finally {
+      _salite--;
       if (mp4 != null && mp4.existsSync()) {
         try {
           mp4.deleteSync();
@@ -941,6 +970,11 @@ class TelegramUploader {
       }
     }
   }
+
+  /// Un file sta salendo adesso. TDLib ne manda uno alla volta: qualunque
+  /// altro file (anche una foto da 100 KB) aspetterebbe la sua fine.
+  bool get inSalita => _salite > 0;
+  int _salite = 0;
 
   static String _stessoPercorso(String s) => s.replaceAll('\\', '/').toLowerCase();
 

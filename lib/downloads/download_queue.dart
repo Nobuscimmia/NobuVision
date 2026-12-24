@@ -105,6 +105,10 @@ class DownloadJob {
   final int stagione;
   final int puntata;
 
+  /// Il nome dell'opera (la serie, l'album) quando [titolo] e' quello di una
+  /// sua parte: serve a ricrearla col nome giusto. Vuoto = sta in [titolo].
+  final String opera;
+
   /// Il titolo in libreria l'ha ricreato la coda per poter riprovare: a
   /// caricamento fatto (se il file non resta sul disco) lo toglie di nuovo.
   bool ricreato;
@@ -152,6 +156,15 @@ class DownloadJob {
   /// Quante volte il controllo dei file rimasti l'ha rimandato da solo.
   int ricarichi = 0;
 
+  /// Il sito ha risposto a vuoto (niente video, niente pagine): il lavoro
+  /// non e' fallito, torna in coda e aspetta fino a [nonPrimaDi]. [rinvii]
+  /// conta quante volte e' gia' successo.
+  int rinvii = 0;
+  DateTime? nonPrimaDi;
+
+  /// In coda, ma fermo ad aspettare la sua ora per riprovare.
+  bool get rinviato => stato == DownloadStato.inCoda && nonPrimaDi != null;
+
   /// Le misure da cui vengono velocita' e tempo che resta.
   final andamento = Andamento();
 
@@ -187,6 +200,7 @@ class DownloadJob {
     this.anno = 0,
     this.stagione = 0,
     this.puntata = 0,
+    this.opera = '',
     this.ricreato = false,
     String? id,
   })  : creato = creato ?? DateTime.now(),
@@ -217,6 +231,7 @@ class DownloadJob {
         if (anno > 0) 'y': anno,
         if (stagione > 0) 'st': stagione,
         if (puntata > 0) 'pu': puntata,
+        if (opera.isNotEmpty) 'op': opera,
         if (ricreato) 'ric': true,
         't': titolo,
         's': stato.name,
@@ -230,6 +245,8 @@ class DownloadJob {
         if (senzaAudio) 'muto': true,
         if (subito) 'sub': true,
         if (ricarichi > 0) 'rc': ricarichi,
+        if (rinvii > 0) 'rv': rinvii,
+        if (nonPrimaDi != null) 'np': nonPrimaDi!.millisecondsSinceEpoch,
         'il': creato.millisecondsSinceEpoch,
         if (finito != null) 'fin': finito!.millisecondsSinceEpoch,
       };
@@ -251,6 +268,7 @@ class DownloadJob {
         anno: (j['y'] as num?)?.toInt() ?? 0,
         stagione: (j['st'] as num?)?.toInt() ?? 0,
         puntata: (j['pu'] as num?)?.toInt() ?? 0,
+        opera: j['op'] as String? ?? '',
         ricreato: j['ric'] as bool? ?? false,
         titolo: j['t'] as String? ?? '',
         stato: stato,
@@ -271,7 +289,11 @@ class DownloadJob {
             : DateTime.fromMillisecondsSinceEpoch((j['fin'] as num).toInt()),
       )
         ..subito = j['sub'] as bool? ?? false
-        ..ricarichi = (j['rc'] as num?)?.toInt() ?? 0;
+        ..ricarichi = (j['rc'] as num?)?.toInt() ?? 0
+        ..rinvii = (j['rv'] as num?)?.toInt() ?? 0
+        ..nonPrimaDi = j['np'] == null || stato != DownloadStato.inCoda
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch((j['np'] as num).toInt());
     } catch (_) {
       return null;
     }
@@ -315,6 +337,131 @@ class DownloadQueue extends ChangeNotifier {
       // impostazioni e il dump (che puo' tenere fermi i suoi lavori).
       scheduleMicrotask(_lavora);
     }
+    _svegliaRinvii();
+  }
+
+  // ------------------------------------------------- il sito risponde a vuoto
+
+  /// Dopo quanto si riprova un file che il sito non ha dato: la prima volta,
+  /// la seconda. Finite queste, e' fallito davvero.
+  ///
+  /// Perche': il 20 dicembre 2026 AnimeSaturn e MangaWorld hanno risposto a
+  /// vuoto per tre minuti e mezzo, e la coda in quei minuti ha dichiarato
+  /// falliti 7 puntate e 12 capitoli di fila — che un'ora dopo il sito dava
+  /// benissimo. Un sito che non da' un file, quasi sempre, lo da' piu' tardi.
+  List<Duration> rinviiSito = const [Duration(minutes: 10), Duration(hours: 1)];
+
+  /// Dopo che un sito ha risposto a vuoto, per quanto non gli si chiede
+  /// altro. Senza, in quei minuti si proverebbero (e rimanderebbero) uno dopo
+  /// l'altro tutti i suoi file in coda: richieste inutili a un sito che in
+  /// quel momento non ce la fa. Poco, perche' se e' rotta UNA puntata le
+  /// altre non devono aspettare.
+  Duration riposoSito = const Duration(minutes: 2);
+  final _sitoRiposaFino = <String, DateTime>{};
+
+  bool _sitoRiposa(String sito) {
+    final fino = _sitoRiposaFino[sito];
+    if (fino == null) return false;
+    if (adessoSono().isBefore(fino)) return true;
+    _sitoRiposaFino.remove(sito);
+    return false;
+  }
+
+  /// L'ora, per decidere se un rinvio e' scaduto (nei test: una finta).
+  DateTime Function() adessoSono = DateTime.now;
+
+  Timer? _timerRinvii;
+
+  bool _aspettaLaSuaOra(DownloadJob j) {
+    final quando = j.nonPrimaDi;
+    return quando != null && adessoSono().isBefore(quando);
+  }
+
+  /// [j] non e' riuscito perche' il sito non ha dato il file: se ha ancora
+  /// rinvii, torna in coda per dopo (true). Gli altri lavori vanno avanti.
+  bool _rinvia(DownloadJob j, String perche) {
+    if (j.daAnnullare) return false;
+    if (j.sito.isNotEmpty && riposoSito > Duration.zero) {
+      _sitoRiposaFino[j.sito] = adessoSono().add(riposoSito);
+    }
+    if (j.rinvii >= rinviiSito.length) {
+      // Finiti i rinvii: e' fallito. Il sito riposa lo stesso, e qualcuno
+      // deve risvegliare la coda quando ha finito.
+      scheduleMicrotask(_svegliaRinvii);
+      return false;
+    }
+    final fra = rinviiSito[j.rinvii];
+    j
+      ..rinvii += 1
+      ..nonPrimaDi = adessoSono().add(fra)
+      ..stato = DownloadStato.inCoda
+      ..subito = false
+      ..errore = perche
+      ..esitoUpload = null
+      ..velocita = 0
+      ..resta = null
+      ..progresso = const DownloadProgresso(fatti: 0, totali: 0);
+    diag('download: ${j.titolo}: $perche, riprovo fra ${fra.inMinutes} minuti '
+        '(${j.rinvii} di ${rinviiSito.length})');
+    _salva();
+    notifyListeners();
+    _svegliaRinvii();
+    return true;
+  }
+
+  /// Un timer per il primo rinvio che scade.
+  void _svegliaRinvii() {
+    _timerRinvii?.cancel();
+    _timerRinvii = null;
+    DateTime? prima;
+    final sitiInCoda = <String>{};
+    for (final j in _coda) {
+      if (j.stato != DownloadStato.inCoda) continue;
+      sitiInCoda.add(j.sito);
+      final q = j.nonPrimaDi;
+      if (q == null) continue;
+      if (prima == null || q.isBefore(prima)) prima = q;
+    }
+    // Anche la fine del riposo di un sito che ha ancora file in coda.
+    _sitoRiposaFino.forEach((sito, fino) {
+      if (!sitiInCoda.contains(sito)) return;
+      if (prima == null || fino.isBefore(prima!)) prima = fino;
+    });
+    if (prima == null) return;
+    final fra = prima!.difference(adessoSono());
+    _timerRinvii = Timer(
+        fra.isNegative ? Duration.zero : fra + const Duration(milliseconds: 200), () {
+      _timerRinvii = null;
+      notifyListeners();
+      _lavora();
+      _svegliaRinvii();
+    });
+  }
+
+  /// «Riprova ora» su un lavoro che aspetta la sua ora.
+  void riprovaOra(DownloadJob j) {
+    if (!j.rinviato) return;
+    j
+      ..nonPrimaDi = null
+      ..errore = ''
+      ..subito = true;
+    _salva();
+    notifyListeners();
+    _svegliaRinvii();
+    _lavora();
+  }
+
+  /// E' un errore del sito e non del file? (Il sito non risponde, la
+  /// connessione verso di lui cade: la rete in generale c'e', lo ha gia'
+  /// controllato chi chiama.)
+  static bool eDelSito(Object e) {
+    if (e is TimeoutException || e is IOException) return true;
+    final testo = '$e';
+    return testo.contains('ClientException') ||
+        testo.contains('SocketException') ||
+        testo.contains('HandshakeException') ||
+        testo.contains('Connection closed') ||
+        testo.contains('Connection reset');
   }
 
   /// Serve a chi accoda in blocco e deve prima leggere gli episodi.
@@ -460,7 +607,8 @@ class DownloadQueue extends ChangeNotifier {
   int get trattenuti =>
       _coda.where((j) => j.stato == DownloadStato.inCoda && _fermo(j)).length;
 
-  bool _fermo(DownloadJob j) => !j.subito && (sospeso?.call(j) ?? false);
+  bool _fermo(DownloadJob j) =>
+      !j.subito && ((sospeso?.call(j) ?? false) || _aspettaLaSuaOra(j));
 
   /// Chi aspetta il suo turno per salire su Telegram, nell'ordine in cui e'
   /// arrivato; quanti stanno salendo adesso; e di quali opere.
@@ -573,9 +721,13 @@ class DownloadQueue extends ChangeNotifier {
       if (_coda.any((j) => j.id == id && j.inAttesa)) return false;
       _coda.removeWhere((j) => j.id == id && !j.inAttesa);
     }
+    final brano = media.isAlbum && episodio != null;
     final titolo = episodio == null
         ? media.title
-        : '${media.title} S${episodio.season}E${episodio.episode}';
+        // Il brano di un album si chiama col suo nome, non «S1E3».
+        : brano
+            ? '${media.title} · ${episodio.title.trim().isEmpty ? episodio.episode : episodio.title.trim()}'
+            : '${media.title} S${episodio.season}E${episodio.episode}';
     // Gia' sceso una volta (e mai arrivato sul canale)? Si carica quello.
     final gia = _suDisco(media, episodio);
     _coda.add(DownloadJob(
@@ -591,6 +743,7 @@ class DownloadQueue extends ChangeNotifier {
       anno: media.year,
       stagione: episodio?.season ?? 0,
       puntata: episodio?.episode ?? 0,
+      opera: brano ? media.title : '',
       percorso: gia,
     )..subito = subito);
     if (_inBlocco) return true;
@@ -688,6 +841,8 @@ class DownloadQueue extends ChangeNotifier {
       ..stato = DownloadStato.inCoda
       ..errore = ''
       ..esitoUpload = null
+      ..rinvii = 0
+      ..nonPrimaDi = null
       ..progresso = const DownloadProgresso(fatti: 0, totali: 0)
       ..finito = null;
     _salva();
@@ -895,6 +1050,8 @@ class DownloadQueue extends ChangeNotifier {
         }
         if (prossimo != null) continue;
         if (occupati.contains(j.sito)) continue;
+        // Il sito ha appena risposto a vuoto: gli si da' un momento.
+        if (!j.subito && _sitoRiposa(j.sito)) continue;
         // Di questo sito ce ne sono gia' abbastanza in attesa di salire.
         if ((daCaricare[j.sito] ?? 0) >= inAttesaDiCaricare) continue;
         prossimo = j;
@@ -911,7 +1068,9 @@ class DownloadQueue extends ChangeNotifier {
     if (repo == null) return;
     j
       ..stato = DownloadStato.inCorso
+      ..nonPrimaDi = null
       ..daAnnullare = false;
+    if (j.rinvii > 0) j.errore = '';
     j.andamento.azzera();
     notifyListeners();
 
@@ -1000,8 +1159,10 @@ class DownloadQueue extends ChangeNotifier {
     } catch (e) {
       if (await _colpaDellaRete(j)) return;
       diag('download: errore su ${j.titolo} ($e)');
-      _chiudi(j, DownloadStato.fallito,
-          errore: e is TimeoutException ? 'il sito non risponde' : '$e');
+      final perche = e is TimeoutException ? 'il sito non risponde' : '$e';
+      // La rete c'e' ma il sito no: si riprova piu' tardi, non e' fallito.
+      if (eDelSito(e) && _rinvia(j, perche)) return;
+      _chiudi(j, DownloadStato.fallito, errore: perche);
     }
   }
 
@@ -1021,7 +1182,7 @@ class DownloadQueue extends ChangeNotifier {
     final riferimento = fonte.substring(taglio + 1);
     // «Titolo S1E2»: la puntata sta in fondo al nome del lavoro.
     final puntata = RegExp(r'^(.*) S(\d+)E(\d+)$').firstMatch(j.titolo);
-    final titolo = puntata?.group(1) ?? j.titolo;
+    final titolo = j.opera.isNotEmpty ? j.opera : puntata?.group(1) ?? j.titolo;
     final serie = j.episodeId != null || puntata != null;
     final tipo = j.tipo.isNotEmpty
         ? j.tipo
@@ -1038,6 +1199,7 @@ class DownloadQueue extends ChangeNotifier {
             'movie' => 'Film',
             'anime' => 'Anime',
             'manga' => 'Manga',
+            'music' => 'Musica',
             _ => 'Serie TV',
           },
           tipo);
@@ -1048,6 +1210,8 @@ class DownloadQueue extends ChangeNotifier {
         title: titolo,
         type: tipo,
         year: j.anno > 0 ? j.anno : null,
+        // Musica con una traccia indicata: e' un album, coi brani dentro.
+        seasons: tipo == 'music' && serie ? 1 : 0,
       );
       var media = await repo.itemById(id);
       if (media == null) return null;
@@ -1087,8 +1251,7 @@ class DownloadQueue extends ChangeNotifier {
     // riprodurre si riesce a scaricare, senza codice per sorgente.
     //
     // **Col tetto di tempo della sorgente, come fa il player** (session.dart).
-    // Senza, una risoluzione che resta appesa — la sfida anti-bot a vista di
-    // vixsrc aspetta che l'utente chiuda una finestra, e non ha scadenza —
+    // Senza, una risoluzione che resta appesa
     // teneva bloccato `_lavora` con `_inLavorazione` alzato: nessun altro
     // scaricamento partiva piu', la X non faceva niente (il flag lo legge solo
     // il Downloader, che non era ancora partito), e il lavoro restava "in
@@ -1101,6 +1264,7 @@ class DownloadQueue extends ChangeNotifier {
     if (target == null || target.url.isEmpty) {
       if (await _colpaDellaRete(j)) return (null, '', false);
       diag('download: non risolto ${j.titolo}');
+      if (_rinvia(j, 'il sito non ha dato il video')) return (null, '', false);
       _chiudi(j, DownloadStato.fallito, errore: 'il sito non ha dato il video');
       return (null, '', false);
     }
@@ -1166,6 +1330,14 @@ class DownloadQueue extends ChangeNotifier {
     }
     final pagine = await mw.chapterPages(url);
     if (j.daAnnullare) return null;
+    if (pagine.isEmpty) {
+      // Il sito ha risposto senza le pagine: quasi sempre e' un momento suo.
+      if (await _colpaDellaRete(j)) return null;
+      diag('download: ${j.titolo}: il sito non ha dato le pagine');
+      if (_rinvia(j, 'il sito non ha dato le pagine')) return null;
+      _chiudi(j, DownloadStato.fallito, errore: 'il sito non ha dato le pagine');
+      return null;
+    }
     return MangaDownloader.instance.scaricaCapitolo(
       pagine: pagine,
       titolo: j.titolo,
@@ -1246,7 +1418,8 @@ class DownloadQueue extends ChangeNotifier {
     // Come TeeJay: scheda dell'opera (o della stagione) e file in risposta,
     // col nome che Telegram non taglia. Rileggendo il canale, NobuVision (e
     // chiunque altro) capisce da solo a cosa appartiene ogni file.
-    final serie = media.hasEpisodes && ep != null;
+    final brano = media.isAlbum && ep != null;
+    final serie = media.hasEpisodes && ep != null && !brano;
     // I dati tecnici si leggono dal file vero (non dal sito, che puo' dire
     // 1080p e poi darne 720): qualita', lingue dell'audio, durata, peso.
     VideoInfo? tecnica;
@@ -1266,7 +1439,11 @@ class DownloadQueue extends ChangeNotifier {
       scheda: schedaPer(media, ep),
       nome: nomePer(media, ep),
       didascalia: didascaliaFile(
-          serie && ep.title.isNotEmpty ? '${j.titolo} - ${ep.title}' : j.titolo,
+          brano
+              ? (ep.title.trim().isEmpty ? j.titolo : ep.title.trim())
+              : serie && ep.title.isNotEmpty
+                  ? '${j.titolo} - ${ep.title}'
+                  : j.titolo,
           info: tecnica,
           byte: peso),
       interrotto: () => j.daAnnullare,
@@ -1360,6 +1537,21 @@ UploadCard schedaPer(MediaItem media, Episode? ep) {
   // ognuna con una scheda sua.
   final opera = media.tmdbId?.toString() ??
       'r${improntaStabile('${media.sourceType}|${media.sourceRef}')}';
+  // Un album: una scheda sola (l'artista, il genere, da dove viene) e sotto,
+  // in risposta, i brani.
+  if (media.isAudio) {
+    return UploadCard(
+      key: 'a$opera',
+      title: media.title,
+      year: media.year,
+      overview: media.overview,
+      poster: media.posterUrl ?? '',
+      genres: media.genreList,
+      music: true,
+      artist: _persone(media, 'artist').join(', '),
+      link: media.links.where((l) => l.length >= 2).map((l) => l[1]).firstOrNull ?? '',
+    );
+  }
   return UploadCard(
     key: serie ? 's$opera:${ep.season}' : 'm$opera',
     title: media.title,
@@ -1392,6 +1584,14 @@ List<String> _persone(MediaItem media, String ruolo) => [
 /// questo nome (e dalla scheda a cui risponde) che NobuVision, rileggendo il
 /// canale, rimette ogni puntata nella sua serie e nella sua stagione. Pura.
 String nomePer(MediaItem media, Episode? ep) {
+  // Il brano di un album: «03 Titolo» («2-03 Titolo» dal secondo disco). Il
+  // numero davanti e' quello che rimette i brani in ordine rileggendo il
+  // canale.
+  if (media.isAlbum && ep != null) {
+    final n = ep.episode.toString().padLeft(2, '0');
+    final nome = ep.title.trim().isEmpty ? media.title : ep.title.trim();
+    return '${ep.season > 1 ? '${ep.season}-' : ''}$n $nome';
+  }
   if (media.hasEpisodes && ep != null) {
     return '${media.title} S${ep.season.toString().padLeft(2, '0')}'
         'E${ep.episode.toString().padLeft(2, '0')}';

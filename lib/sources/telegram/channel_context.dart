@@ -54,6 +54,18 @@ class TgCard {
   /// File id della foto (per usarla come copertina), 0 se non c'e'.
   final int photoFileId;
 
+  /// La scheda e' un messaggio di testo: la copertina, se c'e', e' quella
+  /// dell'anteprima sopra il testo, non una foto del messaggio.
+  final bool testo;
+
+  /// La scheda di un album (comincia con 🎵, o dice l'artista): i file audio
+  /// che le rispondono sono i suoi brani.
+  final bool music;
+  final String artist;
+
+  /// Il genere scritto sulla scheda («Jazz, Fusion»), per gli album.
+  final String genre;
+
   const TgCard({
     required this.msgId,
     required this.title,
@@ -63,6 +75,10 @@ class TgCard {
     this.season,
     this.overview = '',
     this.photoFileId = 0,
+    this.testo = false,
+    this.music = false,
+    this.artist = '',
+    this.genre = '',
   });
 }
 
@@ -150,7 +166,7 @@ final _etichetta = RegExp(
 /// trama, anche quando sono lunghe, e non dicono la stagione.
 final _rigaDati = RegExp(
     r'^(?:titolo originale|original title|voto|rating|durata|runtime|genere|generi|genres?|'
-    r'regia|director|studio|cast|anno|year|uscita)\s*[:：]',
+    r'regia|director|studio|cast|anno|year|uscita|artista|artist|brani|tracks)\s*[:：]',
     caseSensitive: false);
 
 /// Emoji, frecce e decorazioni con cui i canali "abbelliscono" le schede.
@@ -168,6 +184,7 @@ TgCard? parseCard(
   String text, {
   List<String> urls = const [],
   int photoFileId = 0,
+  bool testo = false,
 }) {
   final tutto = [text, ...urls].join('\n');
   int? tmdbId;
@@ -211,9 +228,30 @@ TgCard? parseCard(
     }
   }
 
+  // L'artista sta su una riga sua («Artista: Miles Davis»): e' il segno
+  // che la scheda e' di un album, come il 🎵 in testa.
+  var artista = '';
+  for (final r in righe.skip(1).take(8)) {
+    final m = RegExp(r'^(?:artista|artist)\s*[:：]\s*(.+)$', caseSensitive: false)
+        .firstMatch(r);
+    if (m != null) {
+      artista = m.group(1)!.trim();
+      break;
+    }
+  }
+  var genere = '';
+  for (final r in righe.skip(1).take(8)) {
+    final m = RegExp(r'^(?:genere|genre)\s*[:：]\s*(.+)$', caseSensitive: false).firstMatch(r);
+    if (m != null) genere = m.group(1)!.trim();
+  }
+  final musica = artista.isNotEmpty || text.trimLeft().startsWith('🎵');
+
   int? stagione;
-  final ms = _stagione
-      .firstMatch(righe.where((r) => !_rigaDati.hasMatch(r)).take(3).join(' '));
+  // Un album non ha stagioni: «S1» nel suo titolo e' il titolo.
+  final ms = musica
+      ? null
+      : _stagione
+          .firstMatch(righe.where((r) => !_rigaDati.hasMatch(r)).take(3).join(' '));
   if (ms != null) {
     stagione = int.tryParse(ms.group(1) ?? ms.group(2)!);
     // "Breaking Bad - Stagione 2" → il titolo e' "Breaking Bad".
@@ -252,6 +290,10 @@ TgCard? parseCard(
     season: stagione,
     overview: trama,
     photoFileId: photoFileId,
+    testo: testo,
+    music: musica,
+    artist: artista,
+    genre: musica ? genere : '',
   );
 }
 

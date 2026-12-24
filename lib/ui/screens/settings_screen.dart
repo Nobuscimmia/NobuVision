@@ -17,6 +17,7 @@ import 'tg_accounts.dart';
 import 'profiles_screen.dart';
 import 'vfs_settings.dart';
 import '../../sync/lan.dart';
+import '../../downloads/sottofondo.dart';
 
 class SettingsScreen extends StatefulWidget {
   final AppState state;
@@ -691,6 +692,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: state.setEliminaDopoUpload,
           ),
         ],
+        // L'avviso di quello che i canali automatici mettono sui canali.
+        SwitchListTile(
+          key: const Key('imp-avvisi-arrivi'),
+          secondary: const Icon(Icons.notifications_rounded, color: NobuTheme.gold),
+          title: Text(t('arr.switch')),
+          subtitle: Text(t('arr.switch.desc'),
+              style: const TextStyle(color: NobuTheme.textDim)),
+          value: state.avvisiArrivi,
+          activeThumbColor: NobuTheme.gold,
+          onChanged: state.setAvvisiArrivi,
+        ),
+        // Solo su Android: altrove l'app non viene fermata quando non si vede.
+        if (Sottofondo.disponibile)
+          SwitchListTile(
+            secondary:
+                const Icon(Icons.notifications_active_rounded, color: NobuTheme.gold),
+            title: Text(t('settings.bg')),
+            subtitle: Text(t('settings.bg.desc'),
+                style: const TextStyle(color: NobuTheme.textDim)),
+            value: state.sottofondo,
+            activeThumbColor: NobuTheme.gold,
+            onChanged: state.setSottofondo,
+          ),
       ],
     );
   }

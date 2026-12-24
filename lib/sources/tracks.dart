@@ -1,6 +1,6 @@
 /// Tracce audio e sottotitoli di un flusso HLS.
 ///
-/// I flussi vixcloud (StreamingCommunity e vixsrc) dichiarano nel master
+/// I flussi vixcloud (StreamingCommunity) dichiarano nel master
 /// playlist più tracce audio (di solito Italiano + Inglese) e diversi
 /// sottotitoli, con righe tipo:
 ///

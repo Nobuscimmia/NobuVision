@@ -14,7 +14,13 @@ import '../widgets/poster_card.dart';
 class SearchScreen extends StatefulWidget {
   final MediaRepository repo;
 
-  const SearchScreen({super.key, required this.repo});
+  /// Aperta da un'altra schermata con la ricerca gia' pronta («Cerca su
+  /// Internet Archive» nella scheda di un brano): le parole e la fonte. In
+  /// questo caso e' una pagina a se', con la freccia per tornare.
+  final String? query;
+  final MediaSource? sorgente;
+
+  const SearchScreen({super.key, required this.repo, this.query, this.sorgente});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -29,10 +35,20 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _loading = false;
   String _loadedFor = '';
   List<SourceResult> _onlineResults = const [];
+  late final _testo = TextEditingController(text: widget.query ?? '');
+
+  @override
+  void initState() {
+    super.initState();
+    _query = widget.query ?? '';
+    _src = widget.sorgente;
+    if (_online && _query.trim().length >= 2) _runOnlineSearch();
+  }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _testo.dispose();
     super.dispose();
   }
 
@@ -96,12 +112,21 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.query == null) return _corpo();
+    return Scaffold(
+      appBar: AppBar(title: Text(t('nav.search'))),
+      body: _corpo(),
+    );
+  }
+
+  Widget _corpo() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
           child: TextField(
+            controller: _testo,
             onChanged: _onChanged,
             onSubmitted: (_) {
               if (_online) _runOnlineSearch();

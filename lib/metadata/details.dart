@@ -2,8 +2,7 @@
 class MediaDetails {
   final String provider;
 
-  /// Id del titolo presso il provider (per TMDB serve a riprodurre da vixsrc,
-  /// che si indirizza SOLO per id TMDB).
+  /// Id del titolo presso il provider.
   final int? providerId;
 
   /// Come si chiama davvero il titolo secondo il provider.

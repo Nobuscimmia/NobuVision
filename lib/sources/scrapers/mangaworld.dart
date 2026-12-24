@@ -228,8 +228,18 @@ class MangaWorldScraper {
   Future<List<String>> chapterPages(String chapterUrl) async {
     final sep = chapterUrl.contains('?') ? '&' : '?';
     final r = await _get('$chapterUrl${sep}style=list');
-    if (r.statusCode != 200) return [];
-    return parsePages(r.body);
+    // Il perche' va nel registro: «capitolo senza pagine» da solo non dice se
+    // il sito ha rifiutato o se ha risposto con una pagina senza immagini.
+    if (r.statusCode != 200) {
+      diag('MangaWorld: niente pagine per $chapterUrl (HTTP ${r.statusCode})');
+      return [];
+    }
+    final pagine = parsePages(r.body);
+    if (pagine.isEmpty) {
+      diag('MangaWorld: niente pagine per $chapterUrl '
+          '(HTTP 200, ${r.body.length} caratteri, nessuna immagine dentro)');
+    }
+    return pagine;
   }
 
   static List<String> parsePages(String html) {

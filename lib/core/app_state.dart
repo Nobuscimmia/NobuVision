@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,7 +11,7 @@ import 'paths.dart';
 /// Impostazioni persistenti (lingua, modalità TV, domini, qualità) salvate
 /// come JSON in [appDir] — che vale su desktop E su Android/iOS.
 class AppState extends ChangeNotifier {
-  static const appVersion = '0.4.7';
+  static const appVersion = '0.4.16';
 
   File? _file;
   Map<String, dynamic> _data = {};
@@ -117,6 +118,18 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// La sync non e' mai stata accesa ne' spenta a mano, e la proposta («su
+  /// questo account c'e' gia' una libreria») non e' mai stata fatta: solo
+  /// allora la si puo' proporre. Chi l'ha spenta di sua mano non va
+  /// disturbato.
+  bool get syncDaProporre =>
+      !_data.containsKey('sync_tg') && !((_data['sync_offer_done'] as bool?) ?? false);
+
+  Future<void> setSyncProposta() async {
+    _data['sync_offer_done'] = true;
+    await _save();
+  }
+
   Future<void> setSyncTg(bool v) async {
     _data['sync_tg'] = v;
     await _save();
@@ -193,6 +206,36 @@ class AppState extends ChangeNotifier {
   /// male a meta' si perderebbe tutto. Si cancella solo a caricamento riuscito.
   bool get eliminaDopoUpload =>
       (_data['elimina_dopo_upload'] as bool?) ?? false;
+
+  /// Android: scarichi e caricamenti continuano a schermo spento (un
+  /// servizio in primo piano con la sua notifica). Acceso per difetto: chi
+  /// mette in coda un file si aspetta di ritrovarlo fatto.
+  bool get sottofondo => (_data['bg_work'] as bool?) ?? true;
+
+  Future<void> setSottofondo(bool v) async {
+    _data['bg_work'] = v;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Avvisare quando un canale automatico mette qualcosa di nuovo su un
+  /// canale (la riga in basso, la notifica di Android, l'icona che lampeggia
+  /// su Windows). Spento, l'elenco «Arrivi» si riempie lo stesso.
+  bool get avvisiArrivi => (_data['arrivals_notify'] as bool?) ?? true;
+
+  Future<void> setAvvisiArrivi(bool v) async {
+    _data['arrivals_notify'] = v;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Il permesso delle notifiche (Android 13+) si chiede una volta sola.
+  bool get notificheChieste => (_data['bg_notif_asked'] as bool?) ?? false;
+
+  void segnaNotificheChieste() {
+    _data['bg_notif_asked'] = true;
+    unawaited(_save());
+  }
 
   Future<void> setDownloadDir(String percorso) async {
     _data['download_dir'] = percorso;

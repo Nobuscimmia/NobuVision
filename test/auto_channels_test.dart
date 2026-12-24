@@ -14,6 +14,7 @@ import 'package:nobuvision/data/repository.dart';
 import 'package:nobuvision/downloads/download_queue.dart';
 import 'package:nobuvision/downloads/downloader.dart';
 import 'package:nobuvision/downloads/ffmpeg.dart';
+import 'package:nobuvision/dump/arrivi.dart';
 import 'package:nobuvision/dump/dump.dart';
 import 'package:nobuvision/metadata/details.dart';
 import 'package:nobuvision/sources/registry.dart';
@@ -507,6 +508,58 @@ void main() {
       adesso = adesso.add(const Duration(hours: 7));
       await controllo(d);
       expect(caricati.length, 1);
+    });
+
+    test('gli arrivi: il film nuovo e le puntate nuove si segnano e si annunciano', () async {
+      final arrivi = Arrivi(cartella: dir.path)
+        ..quiete = const Duration(milliseconds: 20)
+        ..alPiuTardi = const Duration(seconds: 30);
+      addTearDown(arrivi.chiudi);
+      final detti = <Annuncio>[];
+      arrivi.annuncio.addListener(() => detti.add(arrivi.annuncio.value!));
+      dump.arrivi = arrivi;
+
+      final d = dump.crea(
+          sorgente: sito, chatId: -100200, chatName: 'Film nobuvision', continuo: true, ogniOre: 6);
+      await controllo(d);
+      expect(arrivi.elenco, isEmpty, reason: 'quello che c era gia non e un arrivo');
+
+      sito.recenti.insert(0, ('Uscito oggi', 'movie', 0));
+      sito.recenti.insert(0, ('Serie Nuova', 'series', 2));
+      adesso = adesso.add(const Duration(hours: 7));
+      await controllo(d);
+      await finche(() => detti.isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect({for (final a in arrivi.elenco) a.titolo}, {'Uscito oggi', 'Serie Nuova'});
+      final serie = arrivi.elenco.firstWhere((a) => a.titolo == 'Serie Nuova');
+      expect(serie.puntate, ['1x1', '1x2']);
+      expect((serie.tipo, serie.canale, serie.chat), ('series', 'Film nobuvision', -100200));
+      // Un avviso per titolo, non uno per puntata: la serie si dice una
+      // volta, con tutte e due le puntate.
+      expect({
+        for (final a in detti)
+          for (final v in a.voci) (v.arrivo.titolo, v.nuovi)
+      }, {('Uscito oggi', 1), ('Serie Nuova', 2)});
+      expect([for (final a in detti) ...a.voci].length, 2);
+
+      // Esce la terza puntata, e nessuno ha ancora guardato: stesso rigo.
+      final prima = detti.length;
+      sito.recenti[0] = ('Serie Nuova', 'series', 3);
+      adesso = adesso.add(const Duration(hours: 7));
+      await controllo(d);
+      await finche(() => detti.length > prima);
+      expect([for (final v in detti.last.voci) (v.arrivo.titolo, v.nuovi)], [('Serie Nuova', 1)]);
+      expect(arrivi.elenco.where((a) => a.titolo == 'Serie Nuova').single.puntate.length, 3);
+    });
+
+    test('un dump lanciato a mano non segna arrivi', () async {
+      final arrivi = Arrivi(cartella: dir.path);
+      addTearDown(arrivi.chiudi);
+      dump.arrivi = arrivi;
+      final d = dump.crea(sorgente: sito, chatId: -100200, chatName: 'Film nobuvision', limite: 2);
+      await finche(() => d.stato == DumpStato.finito);
+      expect(caricati.length, 2);
+      expect(arrivi.elenco, isEmpty);
     });
 
     test('si puo partire caricando anche gli ultimi gia usciti', () async {

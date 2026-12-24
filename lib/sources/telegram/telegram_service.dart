@@ -58,6 +58,18 @@ class TgMedia {
   final int? episode;
   final int? year;
 
+  /// Solo per la musica: chi suona e come si chiama il brano (li dice
+  /// Telegram, quando chi ha caricato il file li aveva scritti dentro), e il
+  /// numero del brano e del disco letti dal nome del file («2-03 Titolo»).
+  final String artist;
+  final String track;
+  final int? trackNo;
+  final int? disc;
+
+  /// L'identita' del DOCUMENTO: resta la stessa nelle copie e negli inoltri
+  /// (il messaggio cambia, il file no). Vuota se Telegram non la dice.
+  final String docId;
+
   bool get isEpisode => episode != null;
 
   const TgMedia({
@@ -74,6 +86,11 @@ class TgMedia {
     this.season,
     this.episode,
     this.year,
+    this.artist = '',
+    this.track = '',
+    this.trackNo,
+    this.disc,
+    this.docId = '',
   });
 }
 
@@ -393,6 +410,8 @@ class TelegramService extends ChangeNotifier {
     var da = daMessaggio;
     var letti = 0;
     var vuoti = 0;
+    var falliti = 0;
+    letturaIntera = true;
     try {
       while (massimo == null || trovati.length < massimo) {
         if (interrotto?.call() ?? false) break;
@@ -404,7 +423,17 @@ class TelegramService extends ChangeNotifier {
           'limit': 100,
           'only_local': false,
         }, timeout: const Duration(minutes: 2));
-        if (isTdError(r)) break;
+        if (isTdError(r)) {
+          // Una pagina che non arriva si richiede: fermarsi li' farebbe
+          // credere che il resto del canale non ci sia piu'.
+          if (++falliti <= 3 && !(interrotto?.call() ?? false)) {
+            await Future.delayed(Duration(seconds: 2 * falliti));
+            continue;
+          }
+          letturaIntera = false;
+          break;
+        }
+        falliti = 0;
         final messaggi = (r['messages'] as List?) ?? [];
         if (messaggi.isEmpty) {
           // Telegram a volte risponde vuoto mentre sta ancora recuperando:
@@ -435,6 +464,10 @@ class TelegramService extends ChangeNotifier {
     return trovati;
   }
 
+  /// L'ultima [leggiCronologia] e' arrivata in fondo? No = Telegram ha smesso
+  /// di rispondere a meta'.
+  bool letturaIntera = true;
+
   /// Estrae il file da un messaggio, se ne contiene uno utile.
   /// Pubblica e senza stato: e' la parte che conviene provare nei test.
   static TgMedia? mediaDaMessaggio(Map<String, dynamic> m) {
@@ -450,6 +483,11 @@ class TelegramService extends ChangeNotifier {
     var mime = '';
     var durata = 0;
     var tipo = 'other';
+    var artistaBrano = '';
+    var titoloBrano = '';
+    // Il nome VERO del file: per i brani quello mostrato diventa «Artista -
+    // Titolo», ma il numero del brano sta solo qui.
+    var nomeFile = '';
 
     switch (content['@type']) {
       case 'messageVideo':
@@ -468,6 +506,9 @@ class TelegramService extends ChangeNotifier {
         tipo = 'music';
         final titolo = (a['title'] as String?) ?? '';
         final artista = (a['performer'] as String?) ?? '';
+        nomeFile = nome;
+        titoloBrano = titolo.trim();
+        artistaBrano = artista.trim();
         if (titolo.isNotEmpty) {
           nome = artista.isEmpty ? titolo : '$artista - $titolo';
         }
@@ -481,6 +522,8 @@ class TelegramService extends ChangeNotifier {
         return null;
     }
     if (tipo == 'other') return null;
+    final brano = tipo == 'music' ? parseTrack(nomeFile.isEmpty ? nome : nomeFile) : null;
+    if (brano != null && titoloBrano.isEmpty) titoloBrano = brano.title;
 
     // Si guardano nome del file E didascalia: la sigla della puntata puo'
     // stare nell'uno o nell'altra, e quale delle due sia buona cambia da
@@ -527,6 +570,11 @@ class TelegramService extends ChangeNotifier {
       season: info.season,
       episode: info.episode,
       year: info.year,
+      artist: artistaBrano,
+      track: titoloBrano,
+      trackNo: brano?.number,
+      disc: brano?.disc,
+      docId: ((file['remote'] as Map?)?['unique_id'] as String?) ?? '',
     );
   }
 
@@ -554,16 +602,7 @@ class TelegramService extends ChangeNotifier {
     switch (content['@type']) {
       case 'messagePhoto':
         testo = content['caption'] as Map<String, dynamic>?;
-        final sizes = ((content['photo'] as Map?)?['sizes'] as List?) ?? const [];
-        // La foto piu' grande: le altre sono miniature per le anteprime.
-        var migliore = 0;
-        for (final sz in sizes.cast<Map<String, dynamic>>()) {
-          final area = ((sz['width'] as num?) ?? 0) * ((sz['height'] as num?) ?? 0);
-          if (area > migliore) {
-            migliore = area.toInt();
-            foto = ((sz['photo'] as Map?)?['id'] as num?)?.toInt() ?? 0;
-          }
-        }
+        foto = _fotoPiuGrande(content['photo'] as Map?);
       case 'messageText':
         testo = content['text'] as Map<String, dynamic>?;
         final t = (testo?['text'] as String?) ?? '';
@@ -571,13 +610,36 @@ class TelegramService extends ChangeNotifier {
         // TMDB: altrimenti e' un annuncio, una chiacchiera, un sondaggio.
         final link = t.contains('themoviedb.org') ||
             _urlsDi(m, testo).any((u) => u.contains('themoviedb.org'));
-        if (!link) return null;
+        // Oppure se e' la scheda di un album pubblicata dall'app senza
+        // copertina: comincia con 🎵 e dice l'artista su una riga sua.
+        if (!link && !RegExp(r'^\s*🎵[^\n]+\n+🎤 Artista: \S', unicode: true).hasMatch(t)) {
+          return null;
+        }
+        // Una scheda pubblicata mentre un film stava salendo: la copertina
+        // e' nell'anteprima (vedi `TdCanale.nuovaScheda`).
+        final a = content['link_preview'] as Map?;
+        foto = _fotoPiuGrande((a?['type'] as Map?)?['photo'] as Map? ?? a?['photo'] as Map?);
       default:
         return null;
     }
     final t = (testo?['text'] as String?) ?? '';
     if (t.trim().isEmpty) return null;
-    return parseCard(id, t, urls: _urlsDi(m, testo), photoFileId: foto);
+    return parseCard(id, t,
+        urls: _urlsDi(m, testo), photoFileId: foto, testo: content['@type'] == 'messageText');
+  }
+
+  /// La foto piu' grande: le altre misure sono miniature per le anteprime.
+  static int _fotoPiuGrande(Map? foto) {
+    var id = 0;
+    num migliore = 0;
+    for (final sz in ((foto?['sizes'] as List?) ?? const []).cast<Map>()) {
+      final area = ((sz['width'] as num?) ?? 0) * ((sz['height'] as num?) ?? 0);
+      if (area > migliore) {
+        migliore = area;
+        id = ((sz['photo'] as Map?)?['id'] as num?)?.toInt() ?? 0;
+      }
+    }
+    return id;
   }
 
   /// Gli indirizzi nascosti nei link del testo e nei pulsanti sotto il post.
@@ -616,6 +678,48 @@ class TelegramService extends ChangeNotifier {
     final percorso = ((r['local'] as Map?)?['path'] as String?) ?? '';
     final completo = ((r['local'] as Map?)?['is_downloading_completed'] as bool?) ?? false;
     return completo && percorso.isNotEmpty ? percorso : null;
+  }
+
+  /// I primi [byte] di un file: bastano per leggerne i tag, senza scaricare
+  /// tutta la canzone. Se il file non era gia' in parte su disco, il pezzo
+  /// letto si butta subito. null se non si riesce.
+  Future<Uint8List?> leggiInizio(int fileId, {int byte = 96 * 1024}) async {
+    final c = _client;
+    if (c == null || fileId == 0) return null;
+    final prima = await c.chiedi({'@type': 'getFile', 'file_id': fileId});
+    if (isTdError(prima)) return null;
+    final locale = prima['local'] as Map?;
+    // Lo si sta gia' scaricando (o ascoltando): non ci si mette in mezzo.
+    final attivo = locale?['is_downloading_active'] == true;
+    final intero = locale?['is_downloading_completed'] == true;
+    final vergine = ((locale?['downloaded_size'] as num?) ?? 0) == 0;
+    if (attivo) return null;
+    final r = intero
+        ? prima
+        : await c.chiedi({
+            '@type': 'downloadFile',
+            'file_id': fileId,
+            'priority': 4,
+            'offset': 0,
+            'limit': byte,
+            'synchronous': true,
+          }, timeout: const Duration(seconds: 40));
+    if (isTdError(r)) return null;
+    try {
+      final quanti = disponibileDa(r, 0);
+      final percorso = percorsoFile(r);
+      if (quanti <= 0 || percorso.isEmpty) return null;
+      final f = await File(percorso).open();
+      try {
+        return await f.read(quanti < byte ? quanti : byte);
+      } finally {
+        await f.close();
+      }
+    } catch (_) {
+      return null;
+    } finally {
+      if (vergine && !intero) c.invia({'@type': 'deleteFile', 'file_id': fileId});
+    }
   }
 
   // ---------- riproduzione in streaming ----------

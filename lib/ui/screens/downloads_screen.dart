@@ -619,6 +619,15 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           icon: const Icon(Icons.refresh_rounded, size: 20),
         ),
       ],
+      // Aspetta la sua ora per riprovare (il sito non l'aveva dato): chi non
+      // vuole aspettare lo fa ripartire adesso.
+      if (j.rinviato)
+        TextButton.icon(
+          key: Key('ora-${j.id}'),
+          onPressed: () => DownloadQueue.instance.riprovaOra(j),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: Text(t('dl.retry.now')),
+        ),
     ];
     return Material(
       color: NobuTheme.surface,
@@ -740,7 +749,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   static String _statoTesto(DownloadJob j) {
     final perche = j.errore.isEmpty ? '' : '\n${t('dl.why', {'e': j.errore})}';
     return switch (j.stato) {
-      DownloadStato.inCoda => t('dl.state.queued'),
+      DownloadStato.inCoda => j.nonPrimaDi == null
+          ? t('dl.state.queued')
+          : '${t('dl.state.deferred', {
+                  'h': '${j.nonPrimaDi!.hour.toString().padLeft(2, '0')}:'
+                      '${j.nonPrimaDi!.minute.toString().padLeft(2, '0')}',
+                  'n': j.rinvii + 1,
+                  'm': DownloadQueue.instance.rinviiSito.length + 1,
+                })}$perche',
       DownloadStato.inCorso => t('dl.state.running'),
       DownloadStato.inCaricamento => t('dl.state.uploading'),
       DownloadStato.fatto => j.esitoUpload == EsitoUpload.fatto

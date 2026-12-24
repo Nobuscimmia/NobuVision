@@ -22,6 +22,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/diag.dart';
@@ -301,10 +302,20 @@ class TgSync extends ChangeNotifier {
   int arrivati = 0;
   int andati = 0;
 
-  void init(AppDatabase db, {required bool Function() acceso}) {
+  /// [daProporre]: la sync non e' mai stata accesa ne' rifiutata su questo
+  /// dispositivo (vedi [proposta]).
+  void init(AppDatabase db,
+      {required bool Function() acceso, bool Function()? daProporre}) {
     _db = db;
     _acceso = acceso;
+    _daProporre = daProporre ?? () => false;
+    _propostaGuardata = false;
     ProfilesService.instance.onCambio = segnala;
+    // Un «visto» o un preferito messi a mano: partono come le altre modifiche.
+    // Non mentre la sync stessa sta scrivendo quello che ha ricevuto.
+    MediaRepository.onStato = () {
+      if (!_inCorso) segnala();
+    };
     // Cancellato senza passare dal cestino: se gli altri dispositivi lo
     // conoscono devono saperlo, o lo rimanderebbero indietro.
     MediaRepository.onEliminato = (tipo, ref) {
@@ -337,8 +348,94 @@ class TgSync extends ChangeNotifier {
     final ora = TelegramService.instance.connesso;
     // Appena Telegram e' pronto: si legge subito, cosi' aprendo l'app sul
     // telefono si trova il punto dove si era arrivati sul PC.
-    if (ora && !_eraConnesso) unawaited(ciclo());
+    if (ora && !_eraConnesso) {
+      unawaited(ciclo());
+      unawaited(guardaSeProporre());
+    }
     _eraConnesso = ora;
+  }
+
+  // ------------------------------------------------------ la proposta
+
+  /// Su questo account Telegram c'e' gia' una libreria salvata da un altro
+  /// dispositivo, e qui la sync non e' mai stata accesa: quanti profili e
+  /// quanti titoli ci sono dentro. null = niente da proporre. La mostra la
+  /// schermata principale, una volta sola.
+  final proposta = ValueNotifier<({int profili, int titoli})?>(null);
+  bool Function() _daProporre = () => false;
+  bool _propostaGuardata = false;
+
+  /// Guarda (una volta per avvio) se c'e' qualcosa da proporre. Legge soltanto:
+  /// non scrive niente ne' qui ne' nei Messaggi salvati.
+  Future<void> guardaSeProporre() async {
+    if (_acceso() || !_daProporre() || _propostaGuardata) return;
+    _propostaGuardata = true;
+    try {
+      final testo = await transport.leggi();
+      if (testo == null) return;
+      final d = SyncDoc.decode(testo);
+      if (d.profiles.isEmpty && d.titles.isEmpty) return;
+      if (_acceso() || !_daProporre()) return;
+      proposta.value = (profili: d.profiles.length, titoli: d.titles.length);
+    } catch (e) {
+      // Telegram non ancora pronto, o file illeggibile: si riguarda alla
+      // prossima connessione.
+      _propostaGuardata = false;
+    }
+  }
+
+  // ------------------------------------------------------ partire subito
+
+  /// Quanto si aspetta dopo [subito]: il tempo di finire di scrivere il punto
+  /// in cui si era arrivati.
+  Duration attesaSubito = const Duration(seconds: 2);
+
+  /// I giri chiesti dall'app che va dietro o torna davanti non si fanno piu'
+  /// spesso di cosi' (su PC «torna davanti» scatta a ogni clic sulla finestra).
+  Duration riposo = const Duration(seconds: 45);
+
+  DateTime Function() orologio = DateTime.now;
+  DateTime _ultimoGiro = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _ancora = false;
+
+  /// E' appena finita una cosa che sull'altro dispositivo si vuole ritrovare
+  /// (un video chiuso, un capitolo letto): si carica adesso, non fra minuti.
+  void subito() {
+    if (!_acceso()) return;
+    if (_inCorso) {
+      // Un giro sta gia' girando, e ha letto il database prima di questa
+      // modifica: ne serve un altro appena finisce.
+      _ancora = true;
+      return;
+    }
+    _ritardo?.cancel();
+    _ritardo = Timer(attesaSubito, ciclo);
+  }
+
+  /// L'app va dietro (telefono bloccato, altra app, finestra ridotta): quello
+  /// che aspettava di partire parte ora, finche' l'app e' ancora viva.
+  void vaDietro() {
+    if (!_acceso()) return;
+    final inAttesa = _ritardo?.isActive ?? false;
+    if (!inAttesa && orologio().difference(_ultimoGiro) < riposo) return;
+    _ritardo?.cancel();
+    unawaited(ciclo());
+  }
+
+  /// L'app torna davanti: si legge subito cosa e' successo altrove.
+  void tornata() {
+    if (!_acceso()) return;
+    if (orologio().difference(_ultimoGiro) < riposo) return;
+    unawaited(ciclo());
+  }
+
+  _VitaApp? _vita;
+
+  /// Collega [vaDietro] e [tornata] alla vita dell'app. A parte da [init]
+  /// perche' serve l'app vera (nei test senza finestra non c'e').
+  void ascoltaApp() {
+    if (_vita != null) return;
+    WidgetsBinding.instance.addObserver(_vita = _VitaApp(this));
   }
 
   /// Qualcosa e' cambiato qui: si carica fra 20 secondi (tante modifiche, un
@@ -346,8 +443,10 @@ class TgSync extends ChangeNotifier {
   void segnala() {
     if (!_acceso()) return;
     _ritardo?.cancel();
-    _ritardo = Timer(const Duration(seconds: 20), ciclo);
+    _ritardo = Timer(attesaSegnale, ciclo);
   }
+
+  Duration attesaSegnale = const Duration(seconds: 20);
 
   Map<String, int> _leggiEliminati() {
     try {
@@ -579,6 +678,7 @@ class TgSync extends ChangeNotifier {
   Future<bool> ciclo({bool forza = false}) async {
     if (_inCorso || (!_acceso() && !forza)) return false;
     _inCorso = true;
+    _ultimoGiro = orologio();
     try {
       final locale = await docLocale();
       final testoRemoto = await transport.leggi();
@@ -612,12 +712,32 @@ class TgSync extends ChangeNotifier {
       return false;
     } finally {
       _inCorso = false;
+      if (_ancora) {
+        _ancora = false;
+        subito();
+      }
     }
   }
 
   void ferma() {
     _periodico?.cancel();
     _ritardo?.cancel();
+    _ancora = false;
+  }
+}
+
+/// Ascolta l'app che va dietro e torna davanti.
+class _VitaApp with WidgetsBindingObserver {
+  final TgSync sync;
+  _VitaApp(this.sync);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      sync.vaDietro();
+    } else if (state == AppLifecycleState.resumed) {
+      sync.tornata();
+    }
   }
 }
 

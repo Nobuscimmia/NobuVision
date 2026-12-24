@@ -23,13 +23,10 @@ import 'scrapers/animesaturn.dart';
 import 'scrapers/animeunity.dart';
 import 'scrapers/annasarchive.dart';
 import 'scrapers/mangaworld.dart';
-import 'scrapers/cloudflare.dart';
 import 'scrapers/domain_finder.dart';
+import 'scrapers/internetarchive.dart';
 import 'scrapers/streamingcommunity.dart';
-import 'scrapers/vixcatalog.dart';
-import 'scrapers/vix_index.dart';
-import 'scrapers/vix_posters.dart';
-import 'scrapers/vixsrc.dart';
+import 'scrapers/vixcloud.dart';
 import 'scrapers/youtubemusic.dart';
 import 'tracks.dart';
 
@@ -46,11 +43,11 @@ List<MediaSource> buildSources({
 }) =>
     [
       StreamingCommunitySource(sc),
-      VixsrcSource(hasTmdbKey),
       AnimeSaturnSource(as),
       if (au != null) AnimeUnitySource(au),
       MangaWorldSource(mw),
       AnnaArchiveSource(aa),
+      InternetArchiveSource(),
       YoutubeMusicSource(),
       YoutubeVideoSource(),
       TelegramSource(),
@@ -141,18 +138,16 @@ class StreamingCommunitySource extends MediaSource {
     final sc = StreamingCommunityScraper.instance;
     final iframe = sc.iframeUrlFor(media.sourceRef, episode?.sourceRef);
     final stream = iframe == null ? null : await sc.resolveIframe(iframe);
-    if (stream == null) {
-      // SC non risponde (dominio bloccato, rate limit): si riprova con vixsrc,
-      // che serve lo STESSO CDN ma per id TMDB. Serve la chiave TMDB.
-      return viaVixsrcFallback(media, episode);
-    }
+    // Capita anche a sito sano: i film ancora al cinema hanno la pagina ma non
+    // il video. Non ci sono altre strade: chi chiama lo dice, o riprova dopo.
+    if (stream == null) return null;
     final headers = {
       'User-Agent': StreamingCommunityScraper.ua,
       'Referer': stream.referer,
     };
     // Le tracce audio/sottotitoli stanno nello stesso master playlist.
     final tracks =
-        await VixsrcScraper.instance.fetchTracks(stream.url, stream.referer);
+        await Vixcloud.instance.fetchTracks(stream.url, stream.referer);
     return PlayTarget(stream.url, headers, tracks);
   }
 
@@ -169,144 +164,6 @@ class StreamingCommunitySource extends MediaSource {
       await repo.upsertRemoteEpisode(
         mediaId: media.id,
         sourceRef: StreamingCommunityScraper.refForEpisode(e),
-        season: e.season,
-        episode: e.episode,
-        title: e.title,
-      );
-    }
-  }
-}
-
-/// Film e serie cercati su TMDB e riprodotti da vixsrc: strada indipendente
-/// da StreamingCommunity, utile quando i suoi domini sono bloccati.
-class VixsrcSource extends MediaSource {
-  VixsrcSource(this._hasKey);
-  final bool Function() _hasKey;
-
-  @override
-  String get id => 'vix';
-
-  /// **Tolta dalle fonti su richiesta dell'utente** (2026-11-24): non compare
-  /// piu' fra le fonti della Ricerca ne' nel Catalogo. La classe resta
-  /// registrata solo perche' i titoli `vix` gia' in libreria continuino a
-  /// riprodursi: senza un gestore per quel tipo resterebbero morti.
-  @override
-  bool get searchable => false;
-  @override
-  String get hintKey => 'search.vix.hint';
-  @override
-  String get name => 'vixsrc';
-  @override
-  IconData get icon => Icons.travel_explore_rounded;
-  @override
-  SourceCategory get category => SourceCategory.guardare;
-
-  /// Senza chiave TMDB non si può cercare: meglio dirlo che mostrare zero
-  /// risultati senza spiegazione.
-  @override
-  bool get ready => _hasKey();
-
-  @override
-  Future<List<SourceResult>> search(String q) async {
-    final res = await VixCatalogSource.instance.search(q);
-    return [
-      for (final i in res)
-        SourceResult(
-          title: i.title,
-          posterUrl: i.posterUrl,
-          emoji: i.isTv ? '📺' : '🎬',
-          subtitle: i.label,
-          add: (repo) => VixCatalogSource.instance.addToLibrary(repo, i),
-        ),
-    ];
-  }
-
-  /// vixsrc si sfoglia: e' l'unica sorgente che senza un elenco resta
-  /// inutilizzabile, perche' si interroga per id TMDB e non per titolo.
-  @override
-  bool get browsable => false; // tolta dalle fonti: vedi `searchable`
-
-  @override
-  Future<List<SourceResult>> browse({
-    int page = 1,
-    String sort = 'views',
-    String? type,
-    String query = '',
-    int? anno,
-  }) async {
-    final indice = VixIndex.instance;
-    if (!indice.pronto) await indice.carica();
-    final voci = indice.pagina(
-      page: page,
-      soloTv: type == null ? null : type == 'tv',
-      query: query,
-    );
-    return [
-      for (final v in voci)
-        SourceResult(
-          title: v.title,
-          // L'elenco locale non ha immagini: si chiedono a TMDB solo per i
-          // riquadri che compaiono davvero, e una volta sola.
-          posterUrl: null,
-          posterLento: () =>
-              VixPosters.instance.copertina(v.tmdbId, tv: v.tv),
-          emoji: v.tv ? '📺' : '🎬',
-          subtitle: v.tv ? 'Serie TV' : 'Film',
-          add: (repo) => VixCatalogSource.instance.addToLibrary(
-            repo,
-            VixItem(tmdbId: v.tmdbId, title: v.title, isTv: v.tv),
-          ),
-        ),
-    ];
-  }
-
-  @override
-  Future<PlayTarget?> resolve(MediaItem media, Episode? episode) async {
-    final ref = VixCatalogSource.decodeRef(media.sourceRef);
-    final tmdb = (ref?['vix'] as num?)?.toInt();
-    if (tmdb == null) return null;
-    final epRef = episode == null
-        ? null
-        : VixCatalogSource.decodeRef(episode.sourceRef);
-    final vx = VixsrcScraper.instance;
-    final VixStream? stream;
-    if (epRef != null) {
-      stream = await vx.resolveEpisode(
-        tmdb,
-        (epRef['s'] as num?)?.toInt() ?? episode!.season,
-        (epRef['e'] as num?)?.toInt() ?? episode!.episode,
-      );
-    } else if (ref?['tv'] == true) {
-      // Serie senza episodio scelto: si parte dal primo. Chiedere un FILM con
-      // l'id di una serie darebbe sempre "impossibile riprodurre".
-      stream = await vx.resolveEpisode(tmdb, 1, 1);
-    } else {
-      stream = await vx.resolveMovie(tmdb);
-    }
-    if (stream == null) return null;
-    // Anche il player deve portarsi dietro il lasciapassare di Cloudflare:
-    // la playlist e i segmenti stanno sullo stesso sito, e senza cookie
-    // verrebbero respinti a meta' riproduzione.
-    final pass = CloudflareSolver.instance.valido(Uri.parse(stream.url).host);
-    final headers = {
-      'User-Agent': pass?.userAgent ?? VixsrcScraper.ua,
-      'Referer': stream.referer,
-      if (pass != null) 'Cookie': pass.cookie,
-    };
-    return PlayTarget(stream.url, headers,
-        await vx.fetchTracks(stream.url, stream.referer));
-  }
-
-  @override
-  Future<void> loadEpisodes(MediaRepository repo, MediaItem media) async {
-    if (await episodiGiaPresi(repo, media)) return;
-    final ref = VixCatalogSource.decodeRef(media.sourceRef);
-    final tmdb = (ref?['vix'] as num?)?.toInt();
-    if (tmdb == null) return;
-    for (final e in await VixCatalogSource.instance.episodes(tmdb)) {
-      await repo.upsertRemoteEpisode(
-        mediaId: media.id,
-        sourceRef: VixCatalogSource.refForEpisode(e),
         season: e.season,
         episode: e.episode,
         title: e.title,
@@ -714,6 +571,86 @@ class AnnaArchiveSource extends MediaSource {
 }
 
 // ---------------------------------------------------------------- ascolto
+
+/// La musica di Internet Archive: dischi interi (netlabel, concerti, vecchi
+/// 78 giri, raccolte) coi brani in ordine. Si cerca, si sfoglia, e si puo'
+/// mandare su un canale con «Dump su Telegram».
+class InternetArchiveSource extends MediaSource {
+  @override
+  String get id => 'ia';
+  @override
+  String get hintKey => 'search.ia.hint';
+  @override
+  String get name => 'Internet Archive';
+  @override
+  IconData get icon => Icons.album_rounded;
+  @override
+  SourceCategory get category => SourceCategory.ascoltare;
+
+  @override
+  bool get browsable => true;
+
+  @override
+  List<(String?, String)> get sezioni => const [
+        (null, 'library.all'),
+        ('netlabels', 'source.ia.sec.netlabels'),
+        ('etree', 'source.ia.sec.live'),
+        ('78rpm', 'source.ia.sec.78'),
+        ('audio_music', 'source.ia.sec.music'),
+      ];
+
+  @override
+  Future<List<SourceResult>> search(String q) async =>
+      _risultati(await InternetArchiveScraper.instance.cerca(testo: q));
+
+  @override
+  Future<List<SourceResult>> browse({
+    int page = 1,
+    String sort = 'views',
+    String? type,
+    String query = '',
+    int? anno,
+  }) async =>
+      _risultati(await InternetArchiveScraper.instance.cerca(
+        testo: query,
+        // Una sezione che non e' di qui (il «film» rimasto da un'altra fonte)
+        // vale «tutto».
+        sezione: InternetArchiveScraper.sezioni.containsKey(type) ? type : null,
+        page: page,
+        recenti: sort == 'created_at',
+      ));
+
+  List<SourceResult> _risultati(List<IaAlbum> res) => [
+        for (final a in res)
+          SourceResult(
+            title: a.title,
+            posterUrl: InternetArchiveScraper.copertina(a.identifier),
+            emoji: '💿',
+            subtitle: a.label,
+            add: (repo) => InternetArchiveScraper.instance.addToLibrary(repo, a),
+          ),
+      ];
+
+  @override
+  Future<PlayTarget?> resolve(MediaItem media, Episode? episode) async {
+    final ref = InternetArchiveScraper.decodeRef(episode?.sourceRef ?? '');
+    final file = ref?['f'] as String?;
+    if (ref == null || file == null || file.isEmpty) return null;
+    return PlayTarget(
+      InternetArchiveScraper.indirizzoFile(ref['ia'] as String, file),
+      const {'User-Agent': InternetArchiveScraper.ua},
+    );
+  }
+
+  @override
+  Future<void> loadEpisodes(MediaRepository repo, MediaItem media) async {
+    if (await episodiGiaPresi(repo, media)) return;
+    final ref = InternetArchiveScraper.decodeRef(media.sourceRef);
+    if (ref == null) return;
+    await InternetArchiveScraper.instance
+        .caricaBrani(repo, media.id, ref['ia'] as String);
+  }
+}
 
 class YoutubeMusicSource extends MediaSource {
   @override

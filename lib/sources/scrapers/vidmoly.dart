@@ -29,8 +29,7 @@ import 'package:http/http.dart' as http;
 import '../../core/diag.dart';
 import '../../data/repository.dart';
 import 'megaplay.dart' show MegaplayScraper;
-import 'vixcatalog.dart';
-import 'vix_posters.dart';
+import 'tmdb_titoli.dart';
 
 class VidmolyScraper {
   VidmolyScraper._();
@@ -42,10 +41,9 @@ class VidmolyScraper {
   static const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
       'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 
-  /// La chiave TMDB dell'utente. Di base si prende quella che main.dart da'
-  /// gia' alle copertine di vixsrc: e' la stessa chiave, non serve
-  /// collegarla una seconda volta.
-  String Function() chiaveTmdb = () => VixPosters.instance.chiaveTmdb();
+  /// La chiave TMDB dell'utente. Di base e' quella che main.dart da' a
+  /// [TmdbTitoli]: non serve collegarla una seconda volta.
+  String Function() chiaveTmdb = () => TmdbTitoli.instance.chiave();
 
   bool get hasKey => chiaveTmdb().trim().isNotEmpty;
 
@@ -82,7 +80,7 @@ class VidmolyScraper {
         diag('vidmoly: TMDB HTTP ${r.statusCode}');
         return const [];
       }
-      final titoli = VixCatalogSource.parseSearch(utf8.decode(r.bodyBytes))
+      final titoli = TmdbTitoli.parseSearch(utf8.decode(r.bodyBytes))
           .take(_daControllare)
           .toList();
       final trovati = await Future.wait(titoli.map(_offerta));
@@ -95,7 +93,7 @@ class VidmolyScraper {
     }
   }
 
-  Future<VmOffer?> _offerta(VixItem i) async {
+  Future<VmOffer?> _offerta(TitoloTmdb i) async {
     try {
       final imdb = i.isTv ? '' : (await imdbId(i.tmdbId) ?? '');
       if (!i.isTv && imdb.isEmpty) return null; // senza IMDb il film non si chiede
@@ -383,7 +381,7 @@ class VidmolyScraper {
       sourceRef: refFor(o),
       libraryId: libId,
       // «(ENG)» come AnimeUnity scrive «(ITA)»: lo stesso film puo' essere
-      // gia' in libreria da vixsrc o StreamingCommunity in italiano.
+      // gia' in libreria da StreamingCommunity in italiano.
       title: '${i.title} (ENG)',
       type: tipo,
       year: i.year,
@@ -402,7 +400,7 @@ class _HostGiu implements Exception {
 
 /// Un titolo che il lettore ha.
 class VmOffer {
-  final VixItem item;
+  final TitoloTmdb item;
   final String imdb;
 
   /// Altezza della variante migliore (0 = non letta).

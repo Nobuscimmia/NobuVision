@@ -98,7 +98,7 @@ class SessionRemotePlayback implements RemotePlayback {
                 RemoteTrack(t.language, t.label, selected: t.language == sub),
             ],
       // Anche l'episodio dopo partirebbe sul motore locale e non sulla TV.
-      hasNext: tv == null && _haNext,
+      hasNext: tv == null && (_s.inLista ? _s.haProssimaInLista : _haNext),
       hasPrev: tv == null && _haPrev,
       sourceType: m.sourceType,
       sourceRef: m.sourceRef,

@@ -8,6 +8,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nobuvision/core/app_state.dart';
+import 'package:nobuvision/dump/arrivi.dart';
 import 'package:nobuvision/core/i18n.dart';
 import 'package:nobuvision/core/theme.dart';
 import 'package:nobuvision/data/models.dart';
@@ -70,7 +71,7 @@ void main() {
     await prepara(tester, const Size(1400, 900));
     // In cima, le novita' piu' recenti (la lista e' lunga: quelle sotto si
     // costruiscono solo scorrendo, quindi qui si guardano le prime).
-    expect(find.text('La stessa libreria su PC e telefono'), findsOneWidget);
+    expect(find.text('La musica dei canali, per artista e album'), findsOneWidget);
     expect(state.seenVersion, AppState.appVersion);
 
     // Quelle di prima restano, piu' giu'.
@@ -108,6 +109,13 @@ void main() {
     expect(tester.getRect(find.text('Impostazioni')).bottom, lessThanOrEqualTo(615));
     expect(tester.getRect(riga).bottom, lessThanOrEqualTo(615));
     expect(find.text('Novità'), findsOneWidget, reason: 'la pagina resta raggiungibile dal menu');
+    // Gli arrivi dei canali automatici: una riga col suo nome, in vista anche
+    // su uno schermo basso; il numero c'e' solo se c'e' qualcosa di nuovo.
+    final arrivi = find.byKey(const Key('riga-arrivi'));
+    expect(find.descendant(of: arrivi, matching: find.text('Arrivi')), findsOneWidget);
+    expect(tester.getRect(arrivi).bottom, lessThan(tester.getRect(riga).top));
+    expect(tester.getRect(arrivi).top, greaterThan(0));
+    expect(find.byKey(const Key('arrivi-numero')), findsNothing);
 
     await tester.tap(riga);
     await aspetta(tester);
@@ -130,6 +138,43 @@ void main() {
     await chiudi(tester);
   });
 
+  testWidgets('arriva qualcosa: il numero sulla riga, la riga in basso, «Vedi» apre la pagina',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('nobuguscio');
+    addTearDown(() {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    await prepara(tester, const Size(1400, 900));
+    await tester.pageBack(); // chiude «Novità»
+    await aspetta(tester);
+    final a = Arrivi.instance;
+    addTearDown(a.svuota);
+    final prima = a.quiete;
+    a.quiete = const Duration(milliseconds: 20);
+    addTearDown(() => a.quiete = prima);
+    a.segna(
+        chat: -100200,
+        canale: 'Film nobuvision',
+        chiave: 'sc|Dune',
+        titolo: 'Dune',
+        tipo: 'movie');
+    a.chiuso(-100200, 'sc|Dune');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await aspetta(tester); // la riga in basso entra scorrendo
+
+    expect(find.descendant(of: find.byKey(const Key('arrivi-numero')), matching: find.text('1')),
+        findsOneWidget);
+    expect(find.text('Nuovo su Film nobuvision: Dune'), findsOneWidget);
+    await tester.tap(find.text('Vedi'));
+    await aspetta(tester);
+    expect(find.textContaining('Film nobuvision · oggi'), findsOneWidget);
+    expect(a.nuovi, 0);
+    a.chiudi();
+    await chiudi(tester);
+  });
+
   testWidgets('telefono: profili e novità stanno in «Altro»', (tester) async {
     await prepara(tester, const Size(390, 800));
     await tester.pageBack(); // chiude «Novità»
@@ -139,13 +184,15 @@ void main() {
     expect(find.text('Profili'), findsOneWidget);
     expect(find.text('Novità'), findsOneWidget);
     expect(find.text('Impostazioni'), findsOneWidget);
+    expect(find.byKey(const Key('altro-arrivi')), findsOneWidget);
+    expect(find.text('Niente di nuovo'), findsOneWidget);
     await tester.tap(find.text('Profili'));
     await aspetta(tester);
     expect(find.text('Chi guarda?'), findsOneWidget);
     await chiudi(tester);
   });
 
-  test('vixsrc non e piu fra le fonti, ma i titoli gia presi restano riproducibili', () {
+  test('vixsrc non e piu fra le fonti, nemmeno nascosto', () {
     SourceDomain finto(String h) =>
         SourceDomain(hint: h, read: () => h, write: (_) async {});
     SourceRegistry.register(buildSources(
@@ -158,7 +205,6 @@ void main() {
     expect(cercabili, isNot(contains('vix')));
     expect(cercabili, containsAll(['sc', 'as', 'au']));
     expect(SourceRegistry.browsable.map((s) => s.id), isNot(contains('vix')));
-    expect(SourceRegistry.handlerFor('vix'), isNotNull,
-        reason: 'senza un gestore i titoli vix gia in libreria resterebbero morti');
+    expect(SourceRegistry.handlerFor('vix'), isNull);
   });
 }

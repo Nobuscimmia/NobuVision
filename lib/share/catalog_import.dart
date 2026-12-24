@@ -69,8 +69,6 @@ Future<({int titoli, int tolti})> applicaCatalogo(
       await repo.applyMetadata(
         id,
         MediaDetails(
-          // Con l'id TMDB il titolo si riproduce anche da vixsrc quando
-          // Telegram non risponde, come quelli riconosciuti in casa.
           provider: tmdb != null ? 'tmdb' : 'catalogo',
           providerId: tmdb,
           officialTitle: titolo,

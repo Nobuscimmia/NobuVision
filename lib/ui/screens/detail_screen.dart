@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../libreria/musica_comune.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
@@ -12,13 +13,18 @@ import '../../sources/census.dart';
 import '../../sources/episode_refresh.dart';
 import '../../sources/nobustream.dart';
 import '../../sources/resolver.dart';
+import '../../sources/registry.dart';
 import '../../sources/scrapers/annasarchive.dart';
+import '../../sources/scrapers/internetarchive.dart';
+import '../../sources/scrapers/youtubemusic.dart';
 import '../../downloads/download_queue.dart';
 import '../widgets/poster_image.dart';
 import 'channel_tools.dart';
+import 'musica_liste.dart';
 import 'edit_metadata.dart';
 import 'remote_screen.dart';
 import 'reader_screen.dart';
+import 'search_screen.dart';
 
 /// Apre il lettore manga al capitolo da riprendere (carica i capitoli se serve).
 Future<void> _openManga(
@@ -94,7 +100,11 @@ Future<void> _scaricaTuttiGliEpisodi(
   if (!context.mounted) return;
   if (episodi.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(media.isManga ? t('dl.all.nochapters') : t('dl.all.none'))));
+        content: Text(t(media.isManga
+            ? 'dl.all.nochapters'
+            : media.isAudio
+                ? 'dl.all.notracks'
+                : 'dl.all.none'))));
     return;
   }
   final scelti = await showDialog<List<Episode>>(
@@ -106,7 +116,12 @@ Future<void> _scaricaTuttiGliEpisodi(
     DownloadQueue.instance.aggiungi(media, episodio: e);
   }
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(t(media.isManga ? 'dl.all.queued.chapters' : 'dl.all.queued',
+      content: Text(t(
+          media.isManga
+              ? 'dl.all.queued.chapters'
+              : media.isAudio
+                  ? 'dl.all.queued.tracks'
+                  : 'dl.all.queued',
           {'n': scelti.length}))));
 }
 
@@ -147,7 +162,11 @@ class _SceltaDownloadState extends State<_SceltaDownload> {
     final manga = widget.media.isManga;
     return AlertDialog(
       backgroundColor: NobuTheme.surface,
-      title: Text(t(manga ? 'dl.choose.chapters' : 'dl.choose.episodes')),
+      title: Text(t(manga
+          ? 'dl.choose.chapters'
+          : widget.media.isAudio
+              ? 'dl.choose.tracks'
+              : 'dl.choose.episodes')),
       contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
       content: SizedBox(
         width: 520,
@@ -161,7 +180,11 @@ class _SceltaDownloadState extends State<_SceltaDownload> {
                   label: Text(t('dl.choose.none')),
                   onPressed: () => setState(_scelti.clear)),
               ActionChip(
-                label: Text(t(manga ? 'dl.choose.unread' : 'dl.choose.unwatched')),
+                label: Text(t(manga
+                    ? 'dl.choose.unread'
+                    : widget.media.isAudio
+                        ? 'dl.choose.unheard'
+                        : 'dl.choose.unwatched')),
                 onPressed: () => setState(() {
                   _scelti
                     ..clear()
@@ -347,7 +370,8 @@ class _DetailBody extends StatelessWidget {
             _chip('★ ${m.rating}', gold: true),
             _chip('${m.year}'),
             _chip(t(m.typeLabelKey)),
-            if (m.seasons > 0) _chip(t('detail.seasons', {'n': m.seasons})),
+            if (m.seasons > 0 && !m.isAudio)
+              _chip(t('detail.seasons', {'n': m.seasons})),
             for (final g in m.genreList) _chip(g),
           ],
         ),
@@ -429,7 +453,7 @@ class _DetailBody extends StatelessWidget {
                     return OutlinedButton.icon(
                       onPressed: () => _scaricaTuttiGliEpisodi(context, m),
                       icon: const Icon(Icons.download_rounded, size: 20),
-                      label: Text(t('dl.choose.episodes')),
+                      label: Text(t(m.isAudio ? 'dl.choose.tracks' : 'dl.choose.episodes')),
                     );
                   }
                   final gia = m.localPath.isNotEmpty ||
@@ -493,6 +517,12 @@ class _DetailBody extends StatelessWidget {
             ),
           ),
         ],
+        // YouTube sta rifiutando l'app: dirlo qui, prima del play, e dare
+        // un'altra strada per la musica.
+        if (m.sourceType == 'ytm' &&
+            m.localPath.isEmpty &&
+            YoutubeMusicScraper.instance.rifiutatoDiRecente)
+          _AvvisoYoutube(media: m, repo: repo),
         const SizedBox(height: 24),
         Align(
           alignment: wide ? Alignment.centerLeft : Alignment.center,
@@ -780,9 +810,11 @@ class _EpisodesSectionState extends State<_EpisodesSection> {
               Text(
                 t(widget.media.isManga
                     ? 'detail.chapters'
-                    : widget.media.type == 'movie'
-                        ? 'detail.parts'
-                        : 'detail.episodes'),
+                    : widget.media.isAudio
+                        ? 'detail.tracks'
+                        : widget.media.type == 'movie'
+                            ? 'detail.parts'
+                            : 'detail.episodes'),
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
               // Rileggere dal sito: per le serie in corso.
@@ -820,7 +852,9 @@ class _EpisodesSectionState extends State<_EpisodesSection> {
                   children: [
                     for (final s in seasons)
                       ChoiceChip(
-                        label: Text(t('detail.season', {'n': s})),
+                        label: Text(t(
+                            widget.media.isAudio ? 'detail.disc' : 'detail.season',
+                            {'n': s})),
                         selected: _season == s,
                         onSelected: (_) => setState(() => _season = s),
                         selectedColor: NobuTheme.gold.withValues(alpha: 0.2),
@@ -848,7 +882,13 @@ class _EpisodesSectionState extends State<_EpisodesSection> {
   Widget _episodeTile(BuildContext context, Episode e) {
     final title = e.title.isNotEmpty
         ? e.title
-        : t(widget.media.isManga ? 'chapter.n' : 'episode.title', {'n': e.episode});
+        : t(
+            widget.media.isManga
+                ? 'chapter.n'
+                : widget.media.isAudio
+                    ? 'track.n'
+                    : 'episode.title',
+            {'n': e.episode});
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -961,11 +1001,17 @@ class _EpisodesSectionState extends State<_EpisodesSection> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  e.code,
-                  style:
-                      const TextStyle(color: NobuTheme.textDim, fontSize: 12),
-                ),
+                // «S1 E3» di un brano non dice niente: il numero e' gia' nel
+                // tondo a sinistra.
+                if (!widget.media.isAudio)
+                  Text(
+                    e.code,
+                    style:
+                        const TextStyle(color: NobuTheme.textDim, fontSize: 12),
+                  ),
+                // Il cuore e le playlist, le stesse di NobuMusic.
+                if (MusicaComune.riguarda(widget.media))
+                  TastiCanzone((media: widget.media, brano: e)),
                 // Scaricare solo questa (i tempi di un film non hanno una
                 // riga loro nella coda, quindi li' il pulsante non c'e').
                 if (widget.media.hasParts)
@@ -1012,6 +1058,61 @@ class _EpisodesSectionState extends State<_EpisodesSection> {
 
 /// Le altre fonti che hanno questo titolo. Si chiede SOLO su richiesta: aprire
 /// una scheda non deve far partire dieci ricerche su dieci siti.
+/// «YouTube in questo momento rifiuta l'app»: sulla scheda di un titolo di
+/// YouTube, quando l'ultimo tentativo di riprodurne uno e' stato rifiutato.
+class _AvvisoYoutube extends StatelessWidget {
+  final MediaItem media;
+  final MediaRepository repo;
+
+  const _AvvisoYoutube({required this.media, required this.repo});
+
+  @override
+  Widget build(BuildContext context) {
+    final ia = SourceRegistry.byId('ia');
+    return Container(
+      margin: const EdgeInsets.only(top: 20),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: NobuTheme.gold.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: NobuTheme.gold.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.info_outline_rounded, color: NobuTheme.gold, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  t('detail.yt.refused'),
+                  style: const TextStyle(color: Colors.white70, height: 1.45, fontSize: 13.5),
+                ),
+              ),
+            ],
+          ),
+          if (media.isAudio && ia != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => SearchScreen(
+                  repo: repo,
+                  query: InternetArchiveScraper.daTitoloYoutube(media.title),
+                  sorgente: ia,
+                ),
+              )),
+              icon: const Icon(Icons.album_rounded, size: 18),
+              label: Text(t('detail.yt.search_ia')),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _CensusSection extends StatefulWidget {
   final MediaItem media;
   final MediaRepository repo;

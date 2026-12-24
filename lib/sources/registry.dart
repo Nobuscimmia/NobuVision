@@ -58,14 +58,6 @@ class SourceResult {
   /// Aggiunge alla libreria e ritorna l'id locale creato.
   final Future<int> Function(MediaRepository repo) add;
 
-  /// Copertina da recuperare solo quando il riquadro compare a schermo.
-  ///
-  /// Serve alle sorgenti che l'immagine non ce l'hanno nell'elenco (il
-  /// catalogo di vixsrc ha id e titolo, punto): chiederla per tutte e
-  /// sessantamila le voci sarebbe assurdo, chiederla per le sessanta che
-  /// si stanno guardando no.
-  final Future<String?> Function()? posterLento;
-
   /// Lingua dell'offerta, se la fonte la sa: 'ITA', 'SUB ITA', 'ENG',
   /// 'ENG · SUB ITA'... Serve a «Come lo vuoi?» (idea di TeeJay): lo stesso
   /// titolo da piu' fonti, e si sceglie la lingua.
@@ -84,7 +76,6 @@ class SourceResult {
     required this.subtitle,
     required this.emoji,
     required this.add,
-    this.posterLento,
     this.lingua = '',
     this.qualita = '',
     this.dimensione = 0,
@@ -153,22 +144,28 @@ abstract class MediaSource {
   Future<List<SourceResult>> search(String query);
 
   /// Se la sorgente sa anche ELENCARE il proprio catalogo, non solo cercarlo.
-  /// Serve alla sezione Catalogo: su vixsrc, che si interroga per id TMDB,
-  /// senza un elenco non c'e' modo di scoprire cosa c'e'.
+  /// Serve alla sezione Catalogo.
   bool get browsable => false;
 
   /// Se il catalogo si sa filtrare per anno di uscita.
   ///
-  /// Lo sanno fare in pochi: StreamingCommunity si', l'elenco locale di
-  /// vixsrc no (ha solo id e titolo). Le chip dell'anno compaiono solo dove
+  /// Lo sanno fare in pochi (StreamingCommunity). Le chip dell'anno compaiono solo dove
   /// servono davvero, invece di essere li' a non fare niente.
   bool get filtraPerAnno => false;
+
+  /// Le sezioni in cui si divide il catalogo (le chip sotto la ricerca):
+  /// il valore che arriva a [browse] come `type`, e la chiave del nome. Di
+  /// serie film e serie; una fonte di musica ha le sue.
+  List<(String?, String)> get sezioni => const [
+        (null, 'library.all'),
+        ('movie', 'type.movie'),
+        ('tv', 'type.series'),
+      ];
 
   /// Una pagina del catalogo. [sort] e [type] li interpreta la sorgente.
   ///
   /// Con [query] non vuota si cerca DENTRO il catalogo: ogni sorgente lo fa
-  /// come sa (i siti hanno una pagina di ricerca, vixsrc filtra l'elenco che
-  /// si e' costruito in locale), ma per la schermata e' sempre la stessa
+  /// come sa, ma per la schermata e' sempre la stessa
   /// chiamata.
   Future<List<SourceResult>> browse({
     int page = 1,

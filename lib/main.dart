@@ -19,11 +19,14 @@ import 'sources/nobustream.dart';
 import 'sources/resolver.dart';
 import 'sources/registry.dart';
 import 'cast/cast_device.dart';
+import 'dump/arrivi.dart';
+import 'dump/arrivi_fuori.dart';
 import 'dump/dump.dart';
 import 'dump/rimasti.dart';
 import 'library/vix_addio.dart';
 import 'downloads/download_queue.dart';
 import 'downloads/downloader.dart';
+import 'downloads/sottofondo.dart';
 import 'cast/dlna.dart';
 import 'sources/telegram/telegram_service.dart';
 import 'sources/telegram/uploader.dart';
@@ -32,22 +35,22 @@ import 'sources/catalog.dart';
 import 'sources/episode_refresh.dart';
 import 'sources/catalog_extra.dart';
 import 'sources/scrapers/uhdmovies.dart';
-import 'sources/scrapers/vix_posters.dart';
-import 'sources/scrapers/vixsrc.dart';
 import 'sources/scrapers/annasarchive.dart';
-import 'sources/scrapers/vixcatalog.dart';
 import 'sources/scrapers/animesaturn.dart';
 import 'sources/scrapers/animeunity.dart';
 import 'requests/requests_bot.dart';
 import 'player/session.dart';
 import 'profiles/profiles.dart';
 import 'library/trash.dart';
+import 'libreria/musica_comune.dart';
 import 'remote/remote_client.dart';
 import 'remote/remote_server.dart';
 import 'remote/session_adapter.dart';
 import 'share/share.dart';
 import 'sources/telegram/accounts_pool.dart';
 import 'ui/screens/remote_screen.dart';
+import 'sources/telegram/channel_admin.dart';
+import 'sources/telegram/musica.dart';
 import 'sources/telegram/live.dart';
 import 'profiles/tg_sync.dart';
 import 'vfs/webdav_server.dart';
@@ -55,11 +58,12 @@ import 'requests/requests_repo.dart';
 import 'metadata/tmdb.dart';
 import 'sources/scrapers/mangaworld.dart';
 import 'sources/scrapers/streamingcommunity.dart';
+import 'sources/scrapers/tmdb_titoli.dart';
 import 'sync/lan.dart';
 import 'ui/shell.dart';
 
 /// Serve a mostrare una finestra da codice che non ha un BuildContext:
-/// la verifica anti-bot di vixsrc parte da dentro lo scraper.
+/// il codice del telecomando, per esempio, arriva dal server.
 final chiaveNavigatore = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
@@ -85,15 +89,9 @@ Future<void> main() async {
   AnimeUnityScraper.instance.init(() => state.auDomain);
   MangaWorldScraper.instance.init(() => state.mwDomain);
   AnnaArchiveScraper.instance.init(() => state.aaDomain);
-  VixCatalogSource.instance.init(() => state.tmdbApiKey);
+  TmdbTitoli.instance.chiave = () => state.tmdbApiKey;
   // Un solo posto elenca le sorgenti: ricerca, impostazioni e riproduzione
   // leggono da qui invece di avere un caso ciascuna.
-  // Le copertine del catalogo vixsrc arrivano da TMDB: serve la chiave
-  // dell'utente, la stessa dei metadati.
-  VixPosters.instance.chiaveTmdb = () => state.tmdbApiKey;
-  // vixsrc consegna audio e sottotitoli nella lingua che gli si chiede:
-  // senza questo arrivava sempre l'inglese.
-  VixsrcScraper.instance.lingua = () => state.locale;
 
   // Trasmissione su TV: per ora il solo DLNA, che copre quasi tutte le
   // Smart TV. Il registro esiste perche' il Chromecast possa aggiungersi
@@ -118,6 +116,13 @@ Future<void> main() async {
   unawaited(Downloader.instance.pulisciAvanzi());
   // Il dump (un sito intero su un canale) vive sopra la coda: va avviato dopo
   // di lei, perche' al riavvio ritrova i suoi lavori gia' in fila.
+  // Gli arrivi: cosa mettono sui canali i canali automatici, e l'avviso.
+  Arrivi.instance
+    ..acceso = (() => state.avvisiArrivi)
+    ..fuori = AvvisoFuori.manda
+    ..fuoriVisti = AvvisoFuori.visti
+    ..init();
+  DumpManager.instance.arrivi = Arrivi.instance;
   DumpManager.instance.init(repo);
   // Per riscrivere le schede gia' sul canale servono i dati di TMDB.
   CardRefresh.instance.dettagli = MetadataService.instance.detailsById;
@@ -251,7 +256,14 @@ Future<void> main() async {
         for (final j in DownloadQueue.instance.lavori)
           if (j.ricreato) j.mediaId,
       };
-  TgSync.instance.init(repo.db, acceso: () => state.syncTg);
+  TgSync.instance.init(repo.db,
+      acceso: () => state.syncTg, daProporre: () => state.syncDaProporre);
+  // La sync non aspetta i suoi cinque minuti: parte quando si chiude un
+  // video, e quando l'app va dietro o torna davanti.
+  PlaybackSession.instance.alTermine = TgSync.instance.subito;
+  TgSync.instance.ascoltaApp();
+  // Preferiti e playlist di musica, gli stessi di NobuMusic.
+  await MusicaComune.avvia(repo);
   // I titoli rimasti con l'etichetta di vixsrc (che non e' piu' una fonte)
   // passano a StreamingCommunity. Dopo un po': all'avvio la rete serve ad altro.
   Timer(const Duration(seconds: 25), () => unawaited(VixAddio.sistema(repo)));
@@ -273,7 +285,43 @@ Future<void> main() async {
       if (errore != null) diag('webdav: disco non rimontato all avvio ($errore)');
     }));
   }
+  // Android: finche' c'e' da scaricare o caricare, un servizio in primo
+  // piano (con la notifica) tiene viva l'app anche a schermo spento.
+  Sottofondo.instance.init(
+    ascolta: [
+      DownloadQueue.instance,
+      DumpManager.instance,
+      state,
+      MusicTagger.instance,
+      ChannelAdmin.instance,
+    ],
+    leggi: () => LavoriOra.da(
+      DownloadQueue.instance.lavori,
+      inPausa: DownloadQueue.instance.inPausa,
+      trattenuti: DownloadQueue.instance.trattenuti,
+      senzaRete: DownloadQueue.instance.senzaRete,
+      catalogo: dumpAlLavoro(DumpManager.instance.piani, DateTime.now()),
+      musica: _lavoroMusica(),
+    ),
+    acceso: () => state.sottofondo,
+    notificheChieste: () => state.notificheChieste,
+    segnaNotificheChieste: state.segnaNotificheChieste,
+  );
   runApp(NobuVisionApp(state: state, repo: repo));
+}
+
+/// Cosa si sta facendo alla musica di un canale, per la notifica di Android.
+String _lavoroMusica() {
+  final a = ChannelAdmin.instance;
+  final l = a.corrente;
+  if (l != null && l.tipo == 'musica') {
+    return t('admin.running', {'done': a.fatti, 'total': a.totali});
+  }
+  final mt = MusicTagger.instance;
+  return !mt.inCorso
+      ? ''
+      : t(mt.leggendo ? 'admin.phase.songs' : 'admin.phase.tags',
+          {'n': mt.fatti, 'tot': mt.totali});
 }
 
 class NobuVisionApp extends StatelessWidget {

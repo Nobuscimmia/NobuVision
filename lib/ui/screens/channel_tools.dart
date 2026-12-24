@@ -12,10 +12,13 @@ import 'package:flutter/material.dart';
 
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
+import '../../data/db/database.dart' show TgChannel;
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../library/trash.dart';
+import '../../library/vix_addio.dart';
 import '../../sources/telegram/channel_admin.dart';
+import '../../sources/telegram/live.dart';
 
 /// Cosa ha scelto l'utente nel foglio degli strumenti.
 enum _Azione { riordina, sposta, unisci, cestino }
@@ -113,7 +116,8 @@ String _grandezza(int byte) => byte >= 1 << 30
 
 /// Fa [lavoro] (una lettura del canale) mostrando a che punto e'. null se e'
 /// andato storto (e l'errore e' gia' stato detto).
-Future<T?> _conAttesa<T>(BuildContext context, Future<T> Function() lavoro) async {
+Future<T?> _conAttesa<T>(BuildContext context, Future<T> Function() lavoro,
+    {bool fermabile = false}) async {
   final admin = ChannelAdmin.instance;
   final nav = Navigator.of(context, rootNavigator: true);
   unawaited(showDialog<void>(
@@ -131,6 +135,9 @@ Future<T?> _conAttesa<T>(BuildContext context, Future<T> Function() lavoro) asyn
             Expanded(child: Text(t(admin.fase.isEmpty ? 'admin.reading' : admin.fase, admin.faseArgs))),
           ]),
         ),
+        actions: [
+          if (fermabile) TextButton(onPressed: admin.ferma, child: Text(t('admin.stop'))),
+        ],
       ),
     ),
   ));
@@ -187,7 +194,8 @@ Future<bool> _confermaPiano(BuildContext context, String titolo, List<String> ri
 
 /// Esegue un lavoro lungo con la sua barra e il pulsante Ferma. Il dialogo si
 /// puo' chiudere: il lavoro va avanti, e il foglio degli strumenti lo mostra.
-Future<void> _esegui(BuildContext context, Future<Object?> Function() lavoro) async {
+Future<void> _esegui(BuildContext context, Future<Object?> Function() lavoro,
+    {String riprendi = 'admin.stopped.resume'}) async {
   final admin = ChannelAdmin.instance;
   final nav = Navigator.of(context, rootNavigator: true);
   var aperto = true;
@@ -237,9 +245,10 @@ Future<void> _esegui(BuildContext context, Future<Object?> Function() lavoro) as
     testo = switch (esito) {
       EsitoLavoro.fatto => t('admin.done'),
       EsitoLavoro.niente => t('admin.plan.ok'),
-      EsitoLavoro.interrotto => t('admin.stopped.resume'),
-      EsitoLavoro.errore => '${_messaggioErrore(admin.ultimoErrore ?? '')} — ${t('admin.stopped.resume')}',
+      EsitoLavoro.interrotto => t(riprendi),
+      EsitoLavoro.errore => '${_messaggioErrore(admin.ultimoErrore ?? '')} — ${t(riprendi)}',
       EsitoUnione u => u.nuovoRef == null ? t('admin.join.reindex') : t('admin.join.done'),
+      int n => t('admin.doubles.done', {'n': n}),
       _ => t('admin.done'),
     };
   } catch (e) {
@@ -247,6 +256,176 @@ Future<void> _esegui(BuildContext context, Future<Object?> Function() lavoro) as
   }
   if (aperto) nav.pop();
   if (context.mounted) _avviso(context, testo);
+}
+
+// ------------------------------------------------------------ file doppi
+
+/// «Togli i file doppi» di un canale intero: legge il canale, dice cosa ha
+/// trovato, e solo dopo un si' cancella le copie in piu'. Da chiamare dalla
+/// riga del canale nella schermata Telegram.
+Future<void> mostraDoppiCanale(BuildContext context, MediaRepository repo, int chat) async {
+  final admin = ChannelAdmin.instance;
+  final piano = await _conAttesa(context, () => admin.cercaDoppi(repo, chat));
+  if (piano == null || !context.mounted) return;
+  if (piano.pulito) {
+    _avviso(context, t('admin.doubles.none', {'tot': piano.letti}));
+    return;
+  }
+  const inVista = 6;
+  final righe = <String>[
+    t('admin.doubles.found',
+        {'n': piano.messaggi, 'tot': piano.letti, 'size': _grandezza(piano.byte)}),
+    t('admin.doubles.keep'),
+    for (final g in piano.gruppi.take(inVista)) '• ${g.nome}',
+    if (piano.gruppi.length > inVista)
+      t('admin.doubles.more', {'n': piano.gruppi.length - inVista}),
+  ];
+  final si = await _confermaPiano(
+    context,
+    t('admin.doubles'),
+    righe,
+    distruttivo: false,
+    extra: Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Text(t('admin.doubles.warning'),
+          style: const TextStyle(color: Colors.orangeAccent, fontSize: 13)),
+    ),
+  );
+  if (!si || !context.mounted) return;
+  await _esegui(context, () => admin.togliDoppi(piano, conferma: true));
+}
+
+// ------------------------------------------------------------ la musica
+
+/// «Riorganizza la musica» mentre lavora: con un canale grande ci mette ore, e
+/// la finestra con cui e' partito si puo' chiudere (o l'app e' stata riaperta e
+/// ha ripreso da sola). [chat]: solo se e' di quel canale.
+class RiordinoInCorso extends StatelessWidget {
+  const RiordinoInCorso({super.key, this.chat, this.motore});
+  final int? chat;
+  final ChannelAdmin? motore;
+
+  @override
+  Widget build(BuildContext context) {
+    final admin = motore ?? ChannelAdmin.instance;
+    return ListenableBuilder(
+      listenable: admin,
+      builder: (_, _) {
+        final l = admin.corrente;
+        if (l == null || l.tipo != 'musica' || chat != null && l.sorgente != chat) {
+          return const SizedBox.shrink();
+        }
+        final min = ((admin.totali - admin.fatti) * secondiPerMessaggio / 60).ceil();
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+          child: Row(children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                      t('music.reorg.running',
+                          {'t': l.titolo, 'n': admin.fatti, 'tot': admin.totali, 'min': min}),
+                      style: const TextStyle(color: NobuTheme.gold, fontSize: 13.5)),
+                  if (admin.fase != 'admin.phase.copy')
+                    Text(t(admin.fase, admin.faseArgs),
+                        style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5)),
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(
+                      minHeight: 3, value: admin.totali == 0 ? null : admin.fatti / admin.totali),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            TextButton(onPressed: admin.ferma, child: Text(t('admin.stop'))),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// «Riorganizza la musica» di un canale: di ogni canzone cerca artista e
+/// album, dice cosa farebbe, e solo dopo un si' ripubblica gli album in ordine
+/// con la loro scheda e toglie i doppioni. Un lavoro lasciato a meta' si
+/// riprende da qui.
+Future<void> mostraRiorganizzaMusica(
+    BuildContext context, MediaRepository repo, TgChannel c) async {
+  final admin = ChannelAdmin.instance;
+
+  // Comunque sia andata, la libreria rilegge il canale com'e' adesso.
+  Future<EsitoLavoro> poiRilegge(Future<EsitoLavoro> Function() lavoro) async {
+    final e = await lavoro();
+    if (e != EsitoLavoro.niente) await LiveChannels.instance.letturaCompleta(c);
+    return e;
+  }
+
+  final sospeso = admin.lavoriInSospeso(musicaDi: c.chatId).firstOrNull;
+  if (sospeso != null) {
+    final riprende = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: NobuTheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(t('admin.resume')),
+        content: Text(t('admin.resume.sub', {'done': sospeso.fatti, 'total': sospeso.totali})),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false), child: Text(t('admin.discard'))),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true), child: Text(t('music.reorg.go_on'))),
+        ],
+      ),
+    );
+    if (riprende == null || !context.mounted) return;
+    if (!riprende) {
+      admin.abbandona(sospeso);
+      return;
+    }
+    return _esegui(context, () => poiRilegge(() => admin.riprendi(sospeso, repo: repo)),
+        riprendi: 'music.reorg.resume');
+  }
+
+  final piano =
+      await _conAttesa(context, () => admin.anteprimaMusica(repo, c.chatId), fermabile: true);
+  if (piano == null || !context.mounted) return;
+  if (piano.letti == 0) return _avviso(context, t('music.reorg.nomusic'));
+  if (piano.pulito) {
+    _avviso(
+        context,
+        [
+          t('admin.plan.ok'),
+          if (piano.ignoti > 0) t('music.reorg.unknown', {'n': piano.ignoti}),
+        ].join(' '));
+    // Gli album trovati adesso, in libreria non ci sono ancora.
+    unawaited(LiveChannels.instance.letturaCompleta(c));
+    return;
+  }
+  const inVista = 5;
+  final si = await _confermaPiano(context, t('music.reorg'), [
+    t('music.reorg.found', {'n': piano.letti, 'a': piano.artisti, 'b': piano.album}),
+    if (piano.daRifare.isNotEmpty)
+      t('music.reorg.redo', {'n': piano.daRifare.length, 'ok': piano.aPosto.length}),
+    for (final a in piano.daRifare.take(inVista))
+      '• ${a.artista} — ${a.sciolti ? t('music.loose') : a.titolo} (${a.brani.length})',
+    if (piano.daRifare.length > inVista)
+      t('music.reorg.more', {'n': piano.daRifare.length - inVista}),
+    if (piano.daScrivere.isNotEmpty) t('music.reorg.fill', {'n': piano.daScrivere.length}),
+    if (piano.copieInPiu > 0)
+      t('music.reorg.doubles', {'n': piano.copieInPiu, 'size': _grandezza(piano.byteInPiu)}),
+    for (final d in piano.doppi.take(inVista)) '• ${d.nome.isEmpty ? d.tenuto.media.title : d.nome}',
+    if (piano.doppi.length > inVista)
+      t('admin.doubles.more', {'n': piano.doppi.length - inVista}),
+    if (piano.ignoti > 0) t('music.reorg.unknown', {'n': piano.ignoti}),
+    if (piano.messaggi > 0)
+      t('admin.plan.messages', {'n': piano.messaggi, 'min': _minuti(piano.stima)}),
+    if (piano.stima > const Duration(minutes: 15)) t('music.reorg.long'),
+  ]);
+  if (!si || !context.mounted) return;
+  await _esegui(
+      context,
+      () => poiRilegge(() => admin.riorganizzaMusica(repo, piano, conferma: true, titolo: c.title)),
+      riprendi: 'music.reorg.resume');
 }
 
 // ------------------------------------------------------------ riordina
@@ -550,7 +729,15 @@ class _VoceTileState extends State<_VoceTile> {
                   TextButton.icon(
                     onPressed: v.ripristinabile
                         ? () => _fai(() async {
-                              await TrashStore.instance.ripristina(widget.repo, v);
+                              final id = await TrashStore.instance.ripristina(widget.repo, v);
+                              // Di una fonte che non c'e' piu': si cerca lo
+                              // stesso titolo su StreamingCommunity.
+                              if (v.sourceType == 'vix') {
+                                await VixAddio.sistema(widget.repo, subito: id);
+                                if (TrashStore.instance.isTrashed(v.sourceType, v.sourceRef)) {
+                                  return t('trash.notfound', {'title': v.titolo});
+                                }
+                              }
                               return t('trash.restored');
                             })
                         : null,

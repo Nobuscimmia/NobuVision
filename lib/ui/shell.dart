@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,14 +9,18 @@ import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import '../data/repository.dart';
+import '../dump/arrivi.dart';
+import '../dump/arrivi_fuori.dart';
 import '../player/mini_player.dart';
 import '../player/session.dart';
+import 'screens/arrivals_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/catalog_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/local_screen.dart';
 import '../profiles/profiles.dart';
+import '../profiles/tg_sync.dart';
 import '../vfs/webdav_server.dart';
 import 'screens/profiles_screen.dart';
 import 'screens/channel_tools.dart';
@@ -53,7 +58,135 @@ class _ShellState extends State<Shell> with WindowListener {
   @override
   void dispose() {
     if (_finestraAscoltata) windowManager.removeListener(this);
+    TgSync.instance.proposta.removeListener(_proponiSync);
+    Arrivi.instance.annuncio.removeListener(_diciArrivo);
+    _vita?.dispose();
     super.dispose();
+  }
+
+  // ------------------------------------------------------------- gli arrivi
+
+  AppLifecycleListener? _vita;
+
+  /// Un avviso arrivato mentre l'app era dietro: lo si dice al ritorno.
+  Annuncio? _daDire;
+
+  /// Un canale automatico ha messo qualcosa su un canale.
+  void _diciArrivo() {
+    final a = Arrivi.instance.annuncio.value;
+    if (a == null || !mounted) return;
+    if (!AvvisoFuori.davanti) {
+      // Fuori ci pensa la notifica (o l'icona che lampeggia); qui lo si
+      // ripete quando si torna.
+      _daDire = a;
+      return;
+    }
+    _mostraArrivo(a);
+  }
+
+  void _alRitorno() {
+    final a = _daDire;
+    _daDire = null;
+    if (a == null || !mounted || Arrivi.instance.nuovi == 0) return;
+    _mostraArrivo(a);
+  }
+
+  void _mostraArrivo(Annuncio a) {
+    // Sopra un video o un'altra pagina no: resta il numero sulla campanella.
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        key: const Key('avviso-arrivo'),
+        duration: const Duration(seconds: 8),
+        content: Text('${a.titolo}: ${a.testo}', maxLines: 3, overflow: TextOverflow.ellipsis),
+        action: SnackBarAction(label: t('arr.see'), onPressed: _apriArrivi),
+      ));
+  }
+
+  void _apriArrivi() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ArrivalsScreen(
+        state: widget.state,
+        arrivi: Arrivi.instance,
+        onCanale: (chat) {
+          TelegramScreen.daAprire.value = chat;
+          setState(() => _index = 3);
+        },
+        onCanaliAutomatici: () => setState(() => _index = 6),
+      ),
+    ));
+  }
+
+  bool _proponendo = false;
+
+  /// Su questo account Telegram c'e' gia' una libreria salvata da un altro
+  /// dispositivo, e qui la sincronizzazione non e' mai stata accesa: lo si
+  /// dice, una volta sola, e si chiede se accenderla.
+  Future<void> _proponiSync() async {
+    final p = TgSync.instance.proposta.value;
+    if (p == null || _proponendo || !mounted) return;
+    _proponendo = true;
+    try {
+      // Mai sopra un'altra pagina (le Novità, «Chi guarda?», un video): si
+      // aspetta di essere tornati qui.
+      while (mounted && !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
+      if (!mounted) return;
+      final si = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.cloud_sync_rounded, color: NobuTheme.gold, size: 36),
+          title: Text(t('sync.offer.t')),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(t('sync.offer.d')),
+                const SizedBox(height: 12),
+                Text(
+                  t('sync.offer.count', {'p': p.profili, 't': p.titoli}),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                Text(t('sync.offer.where'),
+                    style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(t('sync.offer.no')),
+            ),
+            FilledButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('sync.offer.yes')),
+            ),
+          ],
+        ),
+      );
+      // Detto una volta: non si richiede piu', qualunque sia la risposta.
+      await widget.state.setSyncProposta();
+      TgSync.instance.proposta.value = null;
+      if (si != true) return;
+      await widget.state.setSyncTg(true);
+      final ok = await TgSync.instance.ciclo();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ok
+            ? t('sync.offer.done', {'n': TgSync.instance.arrivati})
+            : t('profile.sync.err')),
+      ));
+    } finally {
+      _proponendo = false;
+    }
   }
 
   /// La X della finestra. **Si chiude davvero e subito.**
@@ -98,13 +231,18 @@ class _ShellState extends State<Shell> with WindowListener {
       // e poi chiude lei.
       windowManager.setPreventClose(true);
     }
+    TgSync.instance.proposta.addListener(_proponiSync);
+    Arrivi.instance.annuncio.addListener(_diciArrivo);
+    _vita = AppLifecycleListener(onResume: _alRitorno);
     // «Chi guarda?» all'avvio, se in casa i profili sono piu' di uno.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      unawaited(_proponiSync());
       // Per provare le schermate senza cliccare (strumento di sviluppo).
       final apri = Platform.environment['NOBUVISION_APRI'] ?? '';
       if (apri == 'novita') return _apriNovita();
       if (apri == 'profili') return _apriProfili();
+      if (apri == 'arrivi') return _apriArrivi();
       if (int.tryParse(apri) != null) return setState(() => _index = int.parse(apri));
       // Dopo un aggiornamento: cosa c'e' di nuovo e dove si trova.
       if (widget.state.seenVersion != AppState.appVersion) {
@@ -126,6 +264,7 @@ class _ShellState extends State<Shell> with WindowListener {
   /// Dal pulsante «Apri» della pagina Novità alla sezione giusta.
   void _vaiA(NewsTarget dove) {
     if (dove == NewsTarget.profiles) return _apriProfili();
+    if (dove == NewsTarget.arrivals) return _apriArrivi();
     final i = switch (dove) {
       NewsTarget.telegram => 3,
       NewsTarget.requests => 4,
@@ -202,6 +341,15 @@ class _ShellState extends State<Shell> with WindowListener {
               onTap: () => Navigator.pop(ctx, -1),
             ),
             ListTile(
+              key: const Key('altro-arrivi'),
+              leading: const Icon(Icons.notifications_rounded, color: NobuTheme.gold),
+              title: Text(t('arr.title')),
+              subtitle: Text(Arrivi.instance.nuovi > 0
+                  ? t('arr.new', {'n': Arrivi.instance.nuovi})
+                  : t('arr.none')),
+              onTap: () => Navigator.pop(ctx, -3),
+            ),
+            ListTile(
               leading: const Icon(Icons.new_releases_rounded, color: NobuTheme.gold),
               title: Text(t('news.title')),
               onTap: () => Navigator.pop(ctx, -2),
@@ -223,6 +371,7 @@ class _ShellState extends State<Shell> with WindowListener {
     if (scelta == null || !mounted) return;
     if (scelta == -1) return _apriProfili();
     if (scelta == -2) return _apriNovita();
+    if (scelta == -3) return _apriArrivi();
     setState(() => _index = scelta);
   }
 
@@ -284,6 +433,7 @@ class _ShellState extends State<Shell> with WindowListener {
                 onSelect: (i) => setState(() => _index = i),
                 onProfilo: _apriProfili,
                 onNovita: _apriNovita,
+                onArrivi: _apriArrivi,
               ),
               Expanded(child: content),
             ],
@@ -307,8 +457,19 @@ class _ShellState extends State<Shell> with WindowListener {
         destinations: [
           for (final i in _inBasso)
             NavigationDestination(icon: Icon(_icons[i]), label: _labels[i]),
+          // Sul telefono gli arrivi stanno dentro «Altro»: il numero si vede
+          // gia' da qui.
           NavigationDestination(
-              icon: const Icon(Icons.more_horiz_rounded), label: t('nav.more')),
+              icon: ListenableBuilder(
+                listenable: Arrivi.instance,
+                builder: (_, _) => Badge(
+                  key: const Key('altro-numero'),
+                  isLabelVisible: Arrivi.instance.nuovi > 0,
+                  label: Text('${Arrivi.instance.nuovi}'),
+                  child: const Icon(Icons.more_horiz_rounded),
+                ),
+              ),
+              label: t('nav.more')),
         ],
       ),
     );
@@ -323,10 +484,12 @@ class _Sidebar extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final VoidCallback onProfilo;
   final VoidCallback onNovita;
+  final VoidCallback onArrivi;
 
   const _Sidebar({
     required this.onProfilo,
     required this.onNovita,
+    required this.onArrivi,
     required this.index,
     required this.icons,
     required this.labels,
@@ -407,6 +570,61 @@ class _Sidebar extends StatelessWidget {
               ),
             ),
             const Divider(height: 1),
+            // Gli arrivi dai canali automatici: una riga col suo nome e,
+            // quando c'e' qualcosa di nuovo, quanti.
+            ListenableBuilder(
+              listenable: Arrivi.instance,
+              builder: (_, _) {
+                final n = Arrivi.instance.nuovi;
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Material(
+                    color: n > 0
+                        ? NobuTheme.gold.withValues(alpha: 0.14)
+                        : Colors.white.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(13),
+                    child: InkWell(
+                      key: const Key('riga-arrivi'),
+                      borderRadius: BorderRadius.circular(13),
+                      onTap: onArrivi,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        child: Row(children: [
+                          Icon(
+                              n > 0
+                                  ? Icons.notifications_active_rounded
+                                  : Icons.notifications_none_rounded,
+                              size: 20,
+                              color: n > 0 ? NobuTheme.gold : NobuTheme.textDim),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(t('arr.title'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: n > 0 ? FontWeight.w700 : FontWeight.w500,
+                                    color: n > 0 ? Colors.white : NobuTheme.textDim)),
+                          ),
+                          if (n > 0)
+                            Container(
+                              key: const Key('arrivi-numero'),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                  color: Colors.redAccent,
+                                  borderRadius: BorderRadius.circular(10)),
+                              child: Text('$n',
+                                  style: const TextStyle(
+                                      fontSize: 11.5, fontWeight: FontWeight.w800)),
+                            ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
             // Chi sta guardando: una riga intera col nome, non una faccina
             // senza scritta che nessuno capiva di poter toccare.
             AnimatedBuilder(

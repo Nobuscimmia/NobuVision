@@ -25,7 +25,7 @@ import 'resolver.dart';
 
 /// Le fonti in cui le puntate non si "rileggono da un sito": Telegram e i file
 /// locali hanno la loro scansione, un indirizzo diretto non ha un elenco.
-const _nonRileggibili = {'tg', 'file', 'url', 'ytm', 'demo'};
+const _nonRileggibili = {'tg', 'file', 'url', 'ytm', 'demo', 'ia'};
 
 /// Questa serie si puo' rileggere dalla sua fonte?
 bool rileggibile(MediaItem m) =>

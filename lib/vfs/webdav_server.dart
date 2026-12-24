@@ -68,6 +68,10 @@ String _due(int n) => n.toString().padLeft(2, '0');
 List<String> vfsPathFor(MediaItem m, {Episode? episode, required String ext, int? part}) {
   final anno = m.year > 0 ? ' (${m.year})' : '';
   final nome = safeName('${m.title}$anno');
+  if (episode != null && m.isAlbum) {
+    final brano = episode.title.trim().isEmpty ? m.title : episode.title.trim();
+    return ['Musica', nome, '${_due(episode.episode)} ${safeName(brano)}$ext'];
+  }
   if (episode != null && m.hasEpisodes) {
     final cartella = m.type == 'anime' ? 'Anime' : 'Serie';
     return [

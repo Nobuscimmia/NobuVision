@@ -189,6 +189,11 @@ void main() {
     test('sito giu (la rete c e): si ferma dopo pochi file e ci riprova da solo', () async {
       sito.catalogo = [('Serie lunga', 60)];
       dump.attese = const [Duration(milliseconds: 300)];
+      // Dalla 0.4.11 un file che il sito non da' si riprova due volte prima
+      // di darlo per fallito: qui in millisecondi invece che in minuti.
+      coda
+        ..rinviiSito = const [Duration(milliseconds: 15), Duration(milliseconds: 30)]
+        ..riposoSito = const Duration(milliseconds: 3);
       final d = dump.crea(sorgente: sito, chatId: -1001, chatName: 'Anime');
       await finche(() => caricati.length >= 2);
       sito.giu = true;

@@ -29,6 +29,7 @@ import 'package:path/path.dart' as p;
 import '../core/diag.dart';
 import '../core/paths.dart';
 import '../data/models.dart';
+import 'arrivi.dart';
 import '../data/repository.dart';
 import '../downloads/download_queue.dart';
 import '../downloads/downloader.dart';
@@ -798,6 +799,11 @@ class DumpManager extends ChangeNotifier {
   /// Che ora e'. Sostituibile nei test.
   DateTime Function() orologio = DateTime.now;
 
+  /// Dove un canale automatico segna quello che ha messo sul canale, per
+  /// avvisare (vedi `arrivi.dart`). Un dump lanciato a mano no: chi l'ha
+  /// lanciato sa gia' cosa sta arrivando.
+  Arrivi? arrivi;
+
   /// Ogni quanto si riguarda se c'e' da fare, quando non c'e' niente da fare.
   Duration attesaFerma = const Duration(seconds: 20);
 
@@ -1220,7 +1226,10 @@ class DumpManager extends ChangeNotifier {
       }
 
       // Locandina, trama, anno, id TMDB: e' quello che finisce nella scheda.
-      if (media.tmdbId == null || (media.posterUrl ?? '').isEmpty) {
+      // (La musica no: la sua scheda la da' la fonte, col disco giusto; cercarla
+      // altrove per nome metterebbe la copertina di un altro.)
+      if (!media.isAudio &&
+          (media.tmdbId == null || (media.posterUrl ?? '').isEmpty)) {
         try {
           await arricchisci(media).timeout(const Duration(seconds: 25));
         } catch (_) {}
@@ -1248,10 +1257,13 @@ class DumpManager extends ChangeNotifier {
             voce.totali++;
           }
         }
-        if (voce.totali == 0) voce.nota = 'nessuna puntata trovata';
+        if (voce.totali == 0) {
+          voce.nota = media.isAudio ? 'nessun brano trovato' : 'nessuna puntata trovata';
+        }
         // Un canale automatico la tiene d'occhio: le puntate che usciranno
         // andranno sul canale anche loro.
-        if (d.continuo) {
+        // (Un album no: i suoi brani sono quelli, non ne escono di nuovi.)
+        if (d.continuo && !media.isAudio) {
           d.serie.remove(chiave); // in fondo: le piu' recenti per ultime
           d.serie[chiave] = SerieSeguita(
               titolo: media.title, tipo: media.type, anno: media.year);
@@ -1371,6 +1383,17 @@ class DumpManager extends ChangeNotifier {
         if (j.stagione > 0 || j.puntata > 0) {
           d.serie[j.gruppo]?.fatte.add('${j.stagione}x${j.puntata}');
         }
+        if (d.continuo) {
+          arrivi?.segna(
+            chat: d.chatId,
+            canale: d.chatName,
+            chiave: t.chiave,
+            titolo: t.titolo,
+            tipo: j.tipo,
+            stagione: j.stagione,
+            puntata: j.puntata,
+          );
+        }
       case DownloadStato.fallito || DownloadStato.uploadFallito:
         final primo = t.ko.isEmpty;
         t.fallito(j.id);
@@ -1405,7 +1428,11 @@ class DumpManager extends ChangeNotifier {
         return;
     }
 
-    if (t.chiuso) unawaited(_titoloChiuso(d, t));
+    if (t.chiuso) {
+      unawaited(_titoloChiuso(d, t));
+      // Finiti i file del titolo: e' il momento di dire che e' arrivato.
+      if (d.continuo) arrivi?.chiuso(d.chatId, t.chiave);
+    }
     _salva();
     _desta();
     notifyListeners();

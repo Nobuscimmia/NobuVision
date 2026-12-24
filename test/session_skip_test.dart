@@ -235,4 +235,38 @@ void main() {
     await pompa();
     expect(s.episode!.episode, 2);
   });
+
+  test('una playlist passa da un album all altro, poi finisce; aprire altro la dimentica', () async {
+    final id = await repo.upsertRemote(
+        sourceType: 'finta', sourceRef: 'altro', libraryId: serie.libraryId, title: 'Altro album', type: 'music');
+    await repo.upsertRemoteEpisode(mediaId: id, sourceRef: 'b1', season: 1, episode: 1);
+    final altro = (await repo.itemById(id))!;
+    final b1 = (await repo.episodesOf(id)).single;
+    final lista = [
+      (media: serie, brano: puntate[2]),
+      (media: altro, brano: b1),
+      (media: serie, brano: puntate[0]),
+    ];
+    s.preparaLista(lista);
+    await s.start(repo, serie, episode: puntate[2]);
+    await motore.parte(200);
+    motore.fine.add(null);
+    await pompa();
+    expect(s.media?.id, id);
+    expect(motore.aperti, ['http://finta/e3', 'http://finta/b1']);
+    // Riaprire dal mini-lettore lo stesso brano non la perde.
+    await s.start(repo, altro, episode: b1);
+    expect(s.hasNextEpisode, isTrue);
+    await s.playNext();
+    expect(motore.aperti.last, 'http://finta/e1');
+    expect(s.hasNextEpisode, isFalse, reason: 'dopo la terza la playlist e finita, non parte e2');
+    motore.fine.add(null);
+    await pompa();
+    expect(s.active, isFalse);
+
+    s.preparaLista(lista);
+    await s.start(repo, serie, episode: puntate[2]);
+    await s.start(repo, serie, episode: puntate[1]);
+    expect(s.inLista, isFalse);
+  });
 }

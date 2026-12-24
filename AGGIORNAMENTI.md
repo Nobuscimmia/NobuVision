@@ -5,6 +5,221 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.16 — 24 dicembre 2026
+
+### La musica dei canali grandi arriva in fondo
+Con più di duemila canzoni il controllo sembrava bloccato e «Riorganizza la musica» si fermava.
+- **Le copertine non aspettano più i film.** Telegram manda un file alla volta: se stava salendo un
+  film, la copertina di un album restava in fila, e dopo tre minuti si fermava tutto il lavoro. Ora
+  in quel caso la copertina si mette come anteprima sopra la scheda, senza caricare niente.
+- **Se Telegram non risponde si riprova**, invece di fermarsi. Se la connessione non torna il
+  lavoro resta salvato e **riprende da solo**, anche dopo aver chiuso l’app. Quello che si ferma
+  con «Ferma» no.
+- **Il controllo dice a che punto è** canzone per canzone, prima «Leggo le canzoni» poi «Cerco
+  artista e album», e chi chiude l’app a metà non ricomincia da capo.
+- Con centinaia di canzoni dello stesso artista l’app restava ferma per minuti: adesso è immediato.
+- Un canale letto a metà per un errore di rete non fa più sparire titoli dalla libreria.
+- **Quanto ci vuole:** Telegram accetta circa un messaggio ogni 3-4 secondi, quindi 2500 canzoni da
+  ripubblicare sono quasi tre ore. Intanto l’app si usa.
+- **Dove:** «Telegram» → il canale: in alto la riga con i passi fatti e il tempo che manca.
+
+---
+
+## 0.4.15 — 23 dicembre 2026
+
+### vixsrc tolto del tutto
+Era già fuori dalle fonti e dalla libreria, ma restava un ripiego nascosto: quando
+StreamingCommunity non dava un film, l'app provava vixsrc e si apriva la finestra «Verifica del
+sito». Con un film così in coda succedeva a ogni avvio.
+- Via il ripiego, la finestra, il vecchio catalogo e gli elenchi che l'app si era scaricata.
+- **I film ancora al cinema** hanno la pagina su StreamingCommunity ma non il video: l'app riprova
+  dopo 10 minuti e dopo un'ora, e se il video non c'è lo segna in «Scaricati».
+- I vecchi titoli vixsrc nel **Cestino**: rimettendone uno, l'app lo cerca su StreamingCommunity;
+  se non c'è, resta nel Cestino e lo dice.
+
+---
+
+## 0.4.14 — 23 dicembre 2026
+
+### Canzoni preferite e playlist, in comune con NobuMusic
+**NobuMusic** è l'app nuova per Android che fa ascoltare solo la musica dei canali, anche a
+schermo spento. Preferiti e playlist sono gli stessi nelle due app.
+- Accanto a ogni brano di un canale: il **cuore** e **«Aggiungi a una playlist»**. Il cuore di un
+  album, quello di sempre, compare anche in NobuMusic, e viceversa.
+- Una playlist si ascolta di fila anche se le canzoni stanno in album diversi, in ordine o
+  mescolate; si riordina trascinando.
+- **Come viaggiano:** nel file «NobuMusicSync» dei propri Messaggi salvati. Non va cancellato.
+- **Dove:** «Telegram» → in alto, «Playlist musica».
+
+---
+
+## 0.4.13 — 23 dicembre 2026
+
+### La musica dei canali, per artista e album
+Di un file audio Telegram dice chi suona e il titolo, l'album mai: un canale di musica
+diventava un mucchio per artista. Adesso di ogni canzone si cercano **artista, album, numero,
+anno, genere e copertina**.
+- **Da dove:** la didascalia o la scheda dell'album, se ci sono; i tag scritti dentro il file
+  (se ne legge solo l'inizio, un centinaio di KB); il nome del file; e infine due cataloghi
+  pubblici, **Deezer** e **iTunes**. A loro va solo artista e titolo, niente altro.
+- **L'album giusto, non il primo:** una canzone sta anche nelle raccolte e nei singoli. Si
+  guardano insieme tutte le canzoni di un artista e si sceglie il disco che ne spiega di più.
+- Il canale si apre subito; gli album si cercano dietro, e arrivano man mano. Vale anche per i
+  canali già aggiunti e per le canzoni nuove.
+- **Dove:** «Telegram» → apri il canale: gli artisti in ordine alfabetico, i loro album sotto.
+
+### «Riorganizza la musica»
+Per la musica che nel canale c'è già: ripubblica gli album fuori posto in ordine, ognuno con la
+sua scheda (copertina, artista, anno, genere) e i brani sotto con numero e album scritti;
+completa sul posto quelli già in ordine; toglie le **canzoni doppie**, tenendo la copia migliore.
+- Prima dice cosa farebbe, e parte solo dopo la conferma. Si può fermare e riprendere.
+- Una copia in più si cancella solo se quella da tenere c'è davvero.
+- Le canzoni di cui non si capisce nemmeno l'artista restano dove sono.
+- Nel lettore di Telegram il nome della canzone resta quello del file: per cambiarlo
+  bisognerebbe ricaricarla. I dati giusti stanno nella didascalia.
+- **Dove:** «Telegram» → apri il canale → in alto, accanto a «Aggiorna».
+
+## 0.4.12 — 20 dicembre 2026
+
+### L'avviso degli arrivi
+Un canale automatico lavora da solo per giorni: carica il film appena uscito, la puntata
+nuova. Finora non lo diceva a nessuno — per sapere se era arrivato qualcosa bisognava andare
+a guardare l'elenco in «Scaricati». Adesso **lo dice**.
+- **Se stai guardando l'app:** una riga in basso — «Nuovo su Film nobuvision: Dune» — con
+  «Vedi». Mai sopra un video o un'altra pagina: lì resta solo il numero sulla campanella.
+- **Android, app dietro o schermo spento:** una notifica, su un canale suo («Arrivi sui
+  canali») che dalle impostazioni di Android si può zittire senza toccare quella dei lavori
+  in corso. È una sola e si aggiorna: se non hai ancora guardato dice il conto di tutti.
+- **Windows, finestra dietro o ridotta:** l'icona sulla barra delle applicazioni lampeggia
+  finché non torni sull'app, e al ritorno trovi la riga in basso.
+- **Un avviso per titolo, non uno per puntata:** si aspetta che il titolo abbia finito i suoi
+  file («Naruto Shippuden · 3 puntate nuove (S1E85–87)»), e due film che finiscono insieme
+  fanno un avviso solo. Una serie lunga che non finisce mai si dice comunque dopo 15 minuti
+  di silenzio.
+- Un dump lanciato a mano **non** avvisa: chi l'ha lanciato sa già cosa sta arrivando.
+
+### La pagina «Arrivi»
+Tutto quello che i canali automatici hanno messo sui canali, dal più recente: cosa, su
+quale canale, quando. Quello arrivato dall'ultima volta che hai guardato ha il pallino rosso.
+- Toccando un arrivo si apre **il suo canale** nella sezione Telegram.
+- L'interruttore **«Avvisami degli arrivi»** sta lì (e in Impostazioni → scaricamenti).
+  Spento, l'elenco si riempie lo stesso: semplicemente non disturba.
+- «Svuota» toglie l'elenco (sui canali non cambia niente).
+- **Dove:** «Arrivi» nella barra laterale, sopra il profilo, col numero dei nuovi; sul
+  telefono in «Altro» (il numero si vede già sull'icona di «Altro»).
+
+## 0.4.11 — 20 dicembre 2026
+
+### Un sito che non dà subito un file non lo brucia più
+Il 20 dicembre AnimeSaturn e MangaWorld hanno risposto a vuoto per tre minuti e mezzo: in
+quei minuti la coda ha dato per **falliti** 7 puntate di «Naruto Shippuden» e 12 capitoli di
+«A Couple of Cuckoos», uno dopo l'altro. Un'ora dopo i siti li davano benissimo.
+- Adesso un file che il sito non dà (niente video, niente pagine, sito che non risponde)
+  **non è fallito: torna in coda** e si riprova da solo **dopo 10 minuti**, e se serve
+  **dopo un'ora**. Solo al terzo «no» è fallito davvero. Intanto gli altri vanno avanti.
+- Dopo una risposta a vuoto quel sito viene lasciato in pace **due minuti**, così non gli si
+  chiedono a raffica tutti gli altri file proprio mentre non ce la fa.
+- La riga dice a che ora riprova e perché; **«Riprova ora»** salta l'attesa.
+- Un capitolo senza pagine ora dice «il sito non ha dato le pagine» (prima: nessun motivo).
+- Il registro (`player.log`) scrive a quale passo il sito ha detto di no — pagina, player o
+  playlist, con la risposta ricevuta.
+- **Dove:** «Scaricamenti», nel gruppo «In coda».
+
+### «Togli i file doppi»
+Fra il 15 e il 17 dicembre un caricamento interrotto ripartiva da capo, e sul canale dei
+manga sono finiti **320 capitoli due volte** (la causa è corretta dalla 0.4.3–0.4.5: da allora
+nessun doppio nuovo). In libreria non si vedono, ma sul canale occupano posto.
+- Lo strumento **legge tutto il canale**, trova i file con **lo stesso nome e la stessa
+  grandezza al byte**, dice quanti sono e quanto pesano, e **solo dopo la conferma** cancella
+  le copie in più.
+- Di ogni file resta una copia: quella che la libreria conosce, altrimenti la più vecchia.
+  Niente di quello che si apre dall'app smette di aprirsi.
+- Stesso nome ma grandezza diversa (una versione rifatta) **non** è un doppio e non si tocca.
+- La cancellazione vale per tutti gli iscritti e non si recupera: per questo chiede sempre.
+- **Dove:** «Telegram» → sulla riga del canale, l'icona dei due fogli.
+
+## 0.4.10 — 20 dicembre 2026
+
+### Sincronizzazione più pronta
+La sincronizzazione nei Messaggi salvati girava ogni cinque minuti: chiudevi un film sul PC,
+prendevi il telefono, e il punto non c'era ancora. Adesso **parte da sola nei momenti giusti**:
+- **appena chiudi un video** (dopo due secondi, a punto salvato) o **il lettore dei manga**;
+- **quando l'app va dietro** — telefono bloccato, altra app, finestra ridotta — se c'era
+  qualcosa che aspettava di partire;
+- **quando torni sull'app**, per leggere subito cosa è successo sugli altri dispositivi;
+- un «visto» o un preferito messi a mano partono entro venti secondi.
+Il giro ogni cinque minuti resta, come rete di sicurezza.
+- Chiudendo NobuVision con la X su Windows l'app si spegne subito, senza aspettare l'invio:
+  l'ultimo punto parte alla prossima apertura.
+
+### «Ritrovare la tua libreria?»
+Se la sincronizzazione non è mai stata accesa su questo dispositivo, e nei Messaggi salvati
+dell'account Telegram collegato c'è già una libreria di NobuVision salvata da un altro
+dispositivo, l'app **lo dice** — quanti profili e quanti titoli — e chiede se accenderla.
+- Lo chiede **una volta sola**, e mai sopra un video o un'altra pagina. Chi ha già acceso o
+  spento la sincronizzazione di sua mano non viene disturbato.
+- Per guardare legge soltanto: non scrive niente finché non si dice «Accendi».
+- **Dove:** l'interruttore resta in «Profili» → «Sincronizza con Telegram».
+
+---
+
+## 0.4.9 — 20 dicembre 2026
+
+### Android: continua a schermo spento
+Sul telefono e sulla TV, Android ferma le app che non si vedono: bastava bloccare lo schermo
+o aprire un'altra app, e lo scarico restava a metà. Adesso, finché c'è lavoro, NobuVision
+tiene acceso un **servizio in primo piano** con la sua notifica, e va avanti.
+- **Cosa continua:** scarichi, caricamenti su Telegram, dump (e con loro tutto quello che
+  gira nell'app: la sincronizzazione, i canali che si aggiornano).
+- **La notifica** dice quanti file sono in corso e quanti in coda, quale sta scendendo o
+  salendo e a che punto è. Toccandola si torna nell'app. La prima volta Android chiede il
+  permesso di mostrare le notifiche; anche col no il lavoro continua.
+- **Dove:** si accende da solo quando c'è lavoro e si spegne venti secondi dopo che è finito.
+  L'interruttore è in «Impostazioni» → «Scaricamenti» → **«Continua a schermo spento»**
+  (compare solo su Android; acceso per difetto).
+- **«Indietro» dalla prima schermata**, mentre c'è lavoro, manda l'app dietro invece di
+  chiuderla.
+- **I limiti, che sono di Android:** da Android 15 il sistema concede **sei ore al giorno**
+  di lavoro a schermo spento; quando finiscono lascia una notifica che lo dice, e riaprendo
+  l'app si riparte. Se si **toglie l'app dalle recenti** il lavoro si ferma e riprende alla
+  prossima apertura. Un canale automatico che trova puntate nuove mentre l'app è dietro e
+  ferma da un pezzo non può riaccendere il servizio: le prende alla prossima apertura.
+- Su Windows non cambia niente: lì l'app non viene fermata.
+
+---
+
+## 0.4.8 — 20 dicembre 2026
+
+### Album interi da Internet Archive
+Una fonte di musica nuova, che risponde ai programmi in modo aperto (niente blocchi «non sei
+un bot»): **Internet Archive**. Lì ogni voce è un **disco intero** — un album di una netlabel,
+un concerto, un vecchio 78 giri, una raccolta — coi brani in ordine.
+- **Dove:** «Cerca» → sotto «Ascoltare» → **Internet Archive**; oppure «Catalogo» → fonte
+  **Internet Archive**, con le sezioni «Netlabel», «Concerti dal vivo», «78 giri», «Raccolte».
+- In libreria un disco è un **album**: la scheda mostra i **Brani** (e i dischi, se sono più
+  d'uno), si ascoltano di fila, si mescolano, si scaricano tutti o solo alcuni.
+- Non è Spotify: c'è molta musica libera, dal vivo e d'epoca, poca di quella in classifica.
+
+### Dump della musica, diviso per artista e album
+«Dump su Telegram» (dal Catalogo o da «Scaricati») ora vale anche per Internet Archive. Sul
+canale ogni album ha la **sua scheda** — copertina, artista, anno, genere, l'indirizzo da cui
+viene — e sotto, in risposta, **i brani numerati** («03 Titolo»).
+
+### La musica dei canali Telegram, raggruppata
+Come per i capitoli dei manga: i file audio di un canale non restano più uno per voce.
+- I brani che **rispondono a una scheda** diventano un album con quel titolo.
+- Gli altri vanno sotto il loro **artista** (quello scritto nel file), se ne ha almeno due.
+- Un brano di cui non si sa niente resta una voce da sola.
+- I canali già letti si rileggono **da soli, una volta**, al prossimo avvio.
+
+### YouTube Music: l'avviso prima del play
+Quando YouTube rifiuta l'app («accedi per confermare che non sei un bot»), per tre giorni la
+scheda dei titoli di YouTube lo dice **prima** di premere play, e per la musica offre «Cerca su
+Internet Archive». Appena un brano riparte, l'avviso sparisce. Il blocco di YouTube non si
+aggira: per questo il dump della musica passa da Internet Archive.
+
+---
+
 ## 0.4.7 — 19 dicembre 2026
 
 ### La stessa libreria su PC e telefono

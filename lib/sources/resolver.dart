@@ -9,7 +9,6 @@ import '../data/repository.dart';
 import 'nobustream.dart';
 import 'registry.dart';
 import 'scrapers/mangaworld.dart';
-import 'scrapers/vixsrc.dart';
 import '../downloads/manga_downloader.dart';
 import 'telegram/indexer.dart';
 import 'telegram/telegram_service.dart';
@@ -58,6 +57,10 @@ Future<PlayTarget?> resolvePlayback(MediaItem media, Episode? episode,
     diag('file scaricato sparito ($locale): torno alla rete');
   }
 
+  // Un titolo di una fonte tolta (rimesso dal Cestino, o arrivato da un
+  // telefono non aggiornato): non c'e' niente da aprire.
+  if (media.sourceType == 'vix') return null;
+
   final sorgente = SourceRegistry.handlerFor(media.sourceType);
   if (sorgente != null) {
     final target = await sorgente.resolve(media, episode);
@@ -72,25 +75,6 @@ Future<PlayTarget?> resolvePlayback(MediaItem media, Episode? episode,
   if (sorgente != null) return null; // la sorgente c'è ma non ha risolto
   final ref = episode?.sourceRef ?? media.sourceRef;
   return ref.isEmpty ? null : PlayTarget(ref);
-}
-
-/// Ripiego su vixsrc: stessa infrastruttura vixcloud di StreamingCommunity, ma
-/// indirizzata per id TMDB. L'id c'è solo se i metadati sono stati recuperati
-/// da TMDB (serve la chiave API nelle Impostazioni): senza, non c'è ripiego.
-Future<PlayTarget?> viaVixsrcFallback(MediaItem media, Episode? episode) async {
-  final tmdb = media.tmdbId;
-  if (tmdb == null) return null;
-  final vx = VixsrcScraper.instance;
-  final stream = episode == null
-      ? await vx.resolveMovie(tmdb)
-      : await vx.resolveEpisode(tmdb, episode.season, episode.episode);
-  if (stream == null) return null;
-  final headers = {
-    'User-Agent': VixsrcScraper.ua,
-    'Referer': stream.referer,
-  };
-  return PlayTarget(
-      stream.url, headers, await vx.fetchTracks(stream.url, stream.referer));
 }
 
 /// Carica gli episodi (o capitoli) mancanti dalla sorgente del titolo.

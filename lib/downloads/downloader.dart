@@ -6,7 +6,7 @@
 ///
 ///  - **file unico** (YouTube, un URL diretto, un file di Telegram): una GET
 ///    sola, che se si interrompe riprende da dove era con `Range`;
-///  - **HLS** (StreamingCommunity, vixsrc, AnimeSaturn): un elenco di
+///  - **HLS** (StreamingCommunity, AnimeSaturn): un elenco di
 ///    segmenti, spesso cifrati AES-128, da scaricare e incollare in fila.
 ///
 /// **Il risultato e' un solo `.mp4`.** Se sul computer c'e' ffmpeg, l'HLS lo
@@ -1056,7 +1056,7 @@ class Downloader {
 
   static String _estensioneDa(String url) {
     final pulito = url.split('?').first.toLowerCase();
-    for (final e in ['mp4', 'mkv', 'webm', 'mp3', 'm4a', 'flac', 'pdf', 'epub']) {
+    for (final e in ['mp4', 'mkv', 'webm', 'mp3', 'm4a', 'flac', 'ogg', 'opus', 'wav', 'pdf', 'epub']) {
       if (pulito.endsWith('.$e')) return e;
     }
     return 'mp4';

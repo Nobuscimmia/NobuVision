@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:nobuvision/data/db/database.dart';
 import 'package:nobuvision/data/models.dart';
 import 'package:nobuvision/data/repository.dart';
@@ -18,7 +20,9 @@ import 'package:nobuvision/downloads/ffmpeg.dart';
 import 'package:nobuvision/downloads/formato.dart';
 import 'package:nobuvision/dump/dump.dart';
 import 'package:nobuvision/metadata/details.dart';
+import 'package:nobuvision/sources/catalog.dart';
 import 'package:nobuvision/sources/registry.dart';
+import 'package:nobuvision/sources/scrapers/internetarchive.dart';
 import 'package:nobuvision/sources/telegram/card_refresh.dart';
 import 'package:nobuvision/sources/telegram/naming.dart';
 import 'package:nobuvision/sources/telegram/channel_context.dart';
@@ -1219,6 +1223,72 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
         await finche(() => d3.stato == DumpStato.finito);
         expect(caricati.length, prima + 1, reason: 'il limite: un titolo solo');
         expect(caricati.last, containsPair('chat', -100300));
+      });
+
+      test('un album di Internet Archive: una scheda con l artista, e sotto i brani numerati',
+          () async {
+        final domande = <String>[];
+        final vecchio = InternetArchiveScraper.instance.client;
+        addTearDown(() => InternetArchiveScraper.instance.client = vecchio);
+        InternetArchiveScraper.instance.client = MockClient((req) async {
+          if (req.url.path.startsWith('/metadata/')) {
+            return http.Response.bytes(
+                utf8.encode(jsonEncode({
+                  'metadata': {
+                    'title': 'Kind of Blue',
+                    'creator': 'Miles Davis',
+                    'year': '1959',
+                    'subject': ['jazz'],
+                  },
+                  'files': [
+                    {'name': '02 Freddie Freeloader.mp3', 'title': 'Freddie Freeloader', 'track': '2'},
+                    {'name': '01 So What.mp3', 'title': 'So What', 'track': '1'},
+                    {'name': '01 So What.flac', 'title': 'So What', 'track': '1'},
+                    {'name': 'cover.jpg'},
+                  ],
+                })),
+                200);
+          }
+          domande.add(req.url.queryParameters['q']!);
+          final prima = req.url.queryParameters['page'] == '1';
+          return http.Response.bytes(
+              utf8.encode(jsonEncode({
+                'response': {
+                  'docs': [
+                    if (prima)
+                      {'identifier': 'kob', 'title': 'Kind of Blue', 'creator': 'Miles Davis', 'year': 1959},
+                  ]
+                }
+              })),
+              200);
+        });
+        final ia = InternetArchiveSource();
+        final dumpIa = DumpManager.perTest(coda)
+          ..fonte = ((id) => id == 'ia' ? ia : null)
+          // La scheda di un disco la da' la fonte: cercarla altrove per nome
+          // metterebbe la copertina di un altro.
+          ..arricchisci = ((m) async => fail('la musica non si cerca altrove'))
+          ..pausaFraPagine = Duration.zero
+          ..leggiEpisodi = ((repo, m) => ia.loadEpisodes(repo, m))
+          ..init(repo, file: '${dir.path}/dump_ia.json');
+        final d = dumpIa.crea(
+            sorgente: ia, chatId: -100400, chatName: 'Musica', tipo: 'netlabels', continuo: true, partenza: 1);
+        await finche(() => d.fileFatti == 2);
+
+        expect(domande.first, 'collection:netlabels AND mediatype:audio', reason: 'la sezione scelta nel Catalogo');
+        expect(caricati.map((c) => c['nome']), ['01 So What', '02 Freddie Freeloader'],
+            reason: 'i brani in ordine, una forma sola per brano');
+        expect(caricati.map((c) => c['scheda']).toSet().length, 1, reason: 'una scheda per album');
+        final testo = caricati.first['testo'] as String;
+        expect(testo, startsWith('🎵 Kind of Blue (1959)'));
+        expect(testo, contains('🎤 Artista: Miles Davis'));
+        expect(testo, contains('https://archive.org/details/kob'));
+        final c = parseCard(1, testo)!;
+        expect((c.title, c.year, c.music, c.artist), ('Kind of Blue', 1959, true, 'Miles Davis'),
+            reason: 'rileggendo il canale NobuVision ritrova l album e l artista');
+        expect(d.serie, isEmpty,
+            reason: 'un canale automatico non tiene d occhio un album: i brani sono quelli');
+        dumpIa.ferma(d);
       });
 
       test('se va male di fila si ferma da solo; ripreso, riparte da dov era', () async {

@@ -9,7 +9,7 @@ import 'package:nobuvision/sources/catalog_extra.dart';
 import 'package:nobuvision/sources/scrapers/megaplay.dart';
 import 'package:nobuvision/sources/scrapers/uhdmovies.dart';
 import 'package:nobuvision/sources/scrapers/vidmoly.dart';
-import 'package:nobuvision/sources/scrapers/vixcatalog.dart';
+import 'package:nobuvision/sources/scrapers/tmdb_titoli.dart';
 
 void main() {
   group('megaplay', () {
@@ -116,7 +116,7 @@ void main() {
     });
 
     test('lingua e qualita\' dell\'offerta; riferimenti', () {
-      const i = VixItem(tmdbId: 157336, title: 'Interstellar', isTv: false);
+      const i = TitoloTmdb(tmdbId: 157336, title: 'Interstellar', isTv: false);
       const o = VmOffer(item: i, imdb: 'tt0816692', height: 720, subLangs: {'eng', 'ita'});
       expect(o.lingua, 'ENG · SUB ITA');
       expect(o.qualita, '720p');

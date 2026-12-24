@@ -117,13 +117,15 @@ class MediaRepository {
     ));
   }
 
-  Future<void> setEpisodeWatched(int id, bool value) =>
-      (db.update(db.episodes)..where((e) => e.id.equals(id))).write(
-        EpisodesCompanion(
-          watched: Value(value),
-          positionSeconds: value ? const Value(0) : const Value.absent(),
-        ),
-      );
+  Future<void> setEpisodeWatched(int id, bool value) async {
+    await (db.update(db.episodes)..where((e) => e.id.equals(id))).write(
+      EpisodesCompanion(
+        watched: Value(value),
+        positionSeconds: value ? const Value(0) : const Value.absent(),
+      ),
+    );
+    onStato?.call();
+  }
 
   // ---------- Query reattive ----------
 
@@ -319,17 +321,29 @@ class MediaRepository {
 
   // ---------- Comandi ----------
 
-  Future<void> setFavorite(int id, bool value) =>
-      (db.update(db.mediaItems)..where((m) => m.id.equals(id)))
-          .write(MediaItemsCompanion(favorite: Value(value)));
+  /// Chi vuole sapere che un «visto» o un preferito e' cambiato (la sync).
+  /// Non scatta per la posizione, che si salva ogni pochi secondi.
+  static void Function()? onStato;
 
-  Future<void> setWatched(int id, bool value) =>
-      (db.update(db.mediaItems)..where((m) => m.id.equals(id))).write(
-        MediaItemsCompanion(
-          watched: Value(value),
-          positionSeconds: value ? const Value(0) : const Value.absent(),
-        ),
-      );
+  /// Un cuore toccato dall'utente (non quelli mossi dal cambio di profilo).
+  static void Function(int id, bool value)? suPreferito;
+
+  Future<void> setFavorite(int id, bool value) async {
+    await (db.update(db.mediaItems)..where((m) => m.id.equals(id)))
+        .write(MediaItemsCompanion(favorite: Value(value)));
+    onStato?.call();
+    suPreferito?.call(id, value);
+  }
+
+  Future<void> setWatched(int id, bool value) async {
+    await (db.update(db.mediaItems)..where((m) => m.id.equals(id))).write(
+      MediaItemsCompanion(
+        watched: Value(value),
+        positionSeconds: value ? const Value(0) : const Value.absent(),
+      ),
+    );
+    onStato?.call();
+  }
 
   Future<void> setPosition(int id, int seconds, {int? durationSeconds}) =>
       (db.update(db.mediaItems)..where((m) => m.id.equals(id))).write(
@@ -634,6 +648,75 @@ class MediaRepository {
     return r.read<int>('n');
   }
 
+  /// Quanti file audio di una libreria stanno ognuno per conto suo (uno per
+  /// messaggio), come li metteva la lettura dei canali fino alla 0.4.7.
+  Future<int> braniSciolti(int libraryId) async {
+    final r = await db.customSelect(
+        "SELECT COUNT(*) AS n FROM media_items WHERE library_id = ? AND type = 'music' "
+        "AND seasons = 0 AND source_type = 'tg' AND source_ref LIKE '%\"msg\"%'",
+        variables: [Variable.withInt(libraryId)]).getSingle();
+    return r.read<int>('n');
+  }
+
+  /// Un brano sta in un album solo. Quando di una canzone si scopre l'album
+  /// (o cambia), la riga che aveva altrove se ne va, e l'album nuovo prende
+  /// ascolti e file scaricato. [posto]: file → titolo in cui sta adesso. Un
+  /// raccoglitore rimasto vuoto si toglie.
+  Future<void> traslocaBrani(int libraryId, String sourceType, Map<String, int> posto) =>
+      db.transaction(() async {
+        final album = {
+          for (final m in await (db.select(db.mediaItems)
+                ..where((m) =>
+                    m.libraryId.equals(libraryId) &
+                    m.sourceType.equals(sourceType) &
+                    m.type.equals('music')))
+              .get())
+            m.id,
+        };
+        final righe = [
+          for (final e in await (db.select(db.episodes).join([
+            innerJoin(db.mediaItems, db.mediaItems.id.equalsExp(db.episodes.mediaId)),
+          ])..where(db.mediaItems.libraryId.equals(libraryId) &
+                  db.mediaItems.sourceType.equals(sourceType) &
+                  db.mediaItems.type.equals('music')))
+              .get())
+            e.readTable(db.episodes),
+        ];
+        final nuove = {
+          for (final e in righe)
+            if (posto[e.sourceRef] == e.mediaId) e.sourceRef: e,
+        };
+        final svuotati = <int>{};
+        for (final e in righe) {
+          final n = nuove[e.sourceRef];
+          if (n == null || n.id == e.id || e.mediaId == n.mediaId) continue;
+          if (e.watched || e.positionSeconds > 0 || e.localPath.isNotEmpty) {
+            await (db.update(db.episodes)..where((x) => x.id.equals(n.id))).write(EpisodesCompanion(
+              watched: Value(n.watched || e.watched),
+              positionSeconds: Value(n.positionSeconds > 0 ? n.positionSeconds : e.positionSeconds),
+              durationSeconds: Value(n.durationSeconds > 0 ? n.durationSeconds : e.durationSeconds),
+              lastPlayedAt: Value(n.lastPlayedAt ?? e.lastPlayedAt),
+              localPath: Value(n.localPath.isNotEmpty ? n.localPath : e.localPath),
+            ));
+          }
+          await (db.delete(db.episodes)..where((x) => x.id.equals(e.id))).go();
+          svuotati.add(e.mediaId);
+        }
+        final pieni = posto.values.toSet();
+        for (final id in svuotati) {
+          if (!album.contains(id) || pieni.contains(id) || await hasEpisodesFor(id)) continue;
+          await (db.delete(db.mediaItems)..where((x) => x.id.equals(id))).go();
+        }
+      });
+
+  /// Quante voci di musica (album o brani) ha una libreria.
+  Future<int> quantaMusica(int libraryId) async {
+    final r = await db.customSelect(
+        "SELECT COUNT(*) AS n FROM media_items WHERE library_id = ? AND type = 'music'",
+        variables: [Variable.withInt(libraryId)]).getSingle();
+    return r.read<int>('n');
+  }
+
   Future<int> pruneLibrary(int libraryId, Set<String> tenere) async {
     final tutti = await (db.select(db.mediaItems)
           ..where((m) => m.libraryId.equals(libraryId)))
@@ -726,10 +809,8 @@ class MediaRepository {
     //
     // Prima qui si riscriveva `metadataJson` da zero, e cosi' si perdevano
     // `provider_id`, `people` e `links` — contro quello che dice il commento qui
-    // sopra. Il danno peggiore era su `provider_id`: e' l'id TMDB, ed e' quello
-    // che permette al risolutore di ripiegare su vixsrc quando
-    // StreamingCommunity e' bloccato. Bastava correggere a mano un titolo per
-    // perdere quel ripiego, senza nessun segnale.
+    // sopra. Il danno peggiore era su `provider_id`: e' l'id TMDB, che serve
+    // alla scheda e ai link. Bastava correggere a mano un titolo per perderlo.
     final vecchio = await itemById(id);
     var dati = <String, dynamic>{};
     if (vecchio != null && vecchio.metadataJson.isNotEmpty) {
@@ -745,7 +826,7 @@ class MediaRepository {
     // **Il provider originale si tiene.** `MediaItem.tmdbId` legge
     // `provider_id` solo se `provider == 'tmdb'`: scrivendoci sopra 'manuale' —
     // come si faceva prima — l'id TMDB diventava irraggiungibile anche restando
-    // nel JSON, e il ripiego su vixsrc smetteva di funzionare. La mano
+    // nel JSON. La mano
     // dell'utente la registra `manual`, che e' il campo fatto per quello;
     // nessuno si regola su `provider == 'manuale'` (il ri-recupero automatico
     // guarda `fetched`).
@@ -845,8 +926,7 @@ class MediaRepository {
       ..remove('runtime')
       ..remove('collection')
       ..addAll(d.extra);
-    // Id presso il provider: per TMDB permette di riprodurre da vixsrc quando
-    // la sorgente principale non risponde.
+    // Id presso il provider (TMDB, AniList...).
     if (d.providerId != null) dati['provider_id'] = d.providerId;
     final c = d.confidence;
     if (c != null && c < sogliaVerifica) {

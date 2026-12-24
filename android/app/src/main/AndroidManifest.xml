@@ -3,6 +3,15 @@
          mette INTERNET solo nei manifest di debug/profile). -->
     <uses-permission android:name="android.permission.INTERNET"/>
 
+    <!-- Lavori in sottofondo (scarichi, caricamenti su Telegram, dump): un
+         servizio in primo piano con la sua notifica tiene viva l'app a schermo
+         spento. Il tipo e' dataSync: e' quello che Android prevede per chi
+         scarica e carica file. Da Android 15 concede sei ore al giorno. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+
     <!-- Android TV: si dichiara il supporto leanback SENZA richiederlo, così
          lo stesso APK gira anche su telefoni e tablet. Il touchscreen va
          dichiarato non necessario, altrimenti le TV non vedono l'app. -->
@@ -43,6 +52,13 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Vedi LavoroService.kt. stopWithTask: tolta l'app dalle recenti,
+             il servizio se ne va con lei (Dart non c'e' piu'). -->
+        <service
+            android:name=".LavoroService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="true"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

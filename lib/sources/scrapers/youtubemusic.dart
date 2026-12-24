@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 
 import '../../core/diag.dart';
+import '../../core/paths.dart';
 import '../../data/repository.dart';
 
 /// Sorgente musicale nativa: YouTube (catalogo praticamente completo, gratis).
@@ -29,6 +33,58 @@ class YoutubeMusicScraper {
   /// consegna che viene negata. Serve al player per dirlo, invece di un
   /// generico «il server non risponde».
   bool rifiutato = false;
+
+  /// YouTube ha rifiutato l'app NEGLI ULTIMI GIORNI, e da allora nessun brano
+  /// e' piu' partito. Si ricorda fra un avvio e l'altro: serve a dirlo sulla
+  /// scheda dei titoli di YouTube PRIMA che si prema play, invece di farlo
+  /// scoprire con un errore. Non si va a chiedere a YouTube come sta (sarebbe
+  /// altro traffico verso chi ci sta gia' rifiutando): si guarda solo com'e'
+  /// andata l'ultima volta che l'utente ha provato.
+  bool get rifiutatoDiRecente {
+    final quando = _rifiutatoIl ??= _leggiRifiuto();
+    if (quando == 0) return false;
+    final eta = DateTime.now().millisecondsSinceEpoch - quando;
+    return eta >= 0 && eta < const Duration(days: 3).inMilliseconds;
+  }
+
+  int? _rifiutatoIl;
+
+  static File? get _fileRifiuto =>
+      appDir == null ? null : File(p.join(appDir!, 'youtube_rifiuto.txt'));
+
+  int _leggiRifiuto() {
+    try {
+      final f = _fileRifiuto;
+      if (f == null || !f.existsSync()) return 0;
+      return int.tryParse(f.readAsStringSync().trim()) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// [quando] 0 = YouTube ha ripreso a rispondere.
+  void segnaRifiuto(int quando) {
+    if ((_rifiutatoIl ??= _leggiRifiuto()) == 0 && quando == 0) return;
+    _rifiutatoIl = quando;
+    try {
+      final f = _fileRifiuto;
+      if (f == null) return;
+      if (quando == 0) {
+        if (f.existsSync()) f.deleteSync();
+      } else {
+        f.writeAsStringSync('$quando');
+      }
+    } catch (_) {}
+  }
+
+  /// Un rifiuto di YouTube, e non la rete che manca: senza linea non e'
+  /// YouTube a dire di no, e non va scritto che lo e'. Pura.
+  static bool eUnRifiuto(Object errore) =>
+      errore is! SocketException &&
+      errore is! TimeoutException &&
+      errore is! HandshakeException &&
+      !'$errore'.contains('SocketException') &&
+      !'$errore'.contains('Failed host lookup');
 
   // ---------- Ricerca ----------
 
@@ -90,6 +146,7 @@ class YoutubeMusicScraper {
       // sortByBitrate() mette per primo il più pesante: per un video è quello
       // che serve, per la musica si prende l'ultimo (il più leggero).
       rifiutato = false;
+      segnaRifiuto(0);
       final muxed = manifest.muxed.sortByBitrate();
       if (muxed.isNotEmpty) {
         return (video ? muxed.first : muxed.last).url.toString();
@@ -108,6 +165,7 @@ class YoutubeMusicScraper {
     } catch (e) {
       diag('YTM risoluzione fallita per $videoId: $e');
       rifiutato = true;
+      if (eUnRifiuto(e)) segnaRifiuto(DateTime.now().millisecondsSinceEpoch);
       _reset();
       return null;
     }

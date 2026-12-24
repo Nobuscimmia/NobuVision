@@ -98,7 +98,7 @@ class MegaplayScraper {
 
   /// Cerca su AniList e tiene SOLO quello che megaplay ha davvero.
   ///
-  /// Il filtro e' indispensabile come per vixsrc: AniList conosce ogni anime
+  /// Il filtro e' indispensabile: AniList conosce ogni anime
   /// esistente, megaplay no. Ogni titolo diventa fino a due offerte, la copia
   /// sottotitolata (audio giapponese) e quella doppiata in inglese, ciascuna
   /// solo se il suo primo episodio c'e'.

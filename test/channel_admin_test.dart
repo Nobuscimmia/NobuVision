@@ -56,7 +56,7 @@ class FakeTg implements TelegramCanale {
   List<FakeMsg> _c(int c) => chat.putIfAbsent(c, () => []);
 
   @override
-  Future<int> copia({required int da, required int msg, required int verso, int rispondiA = 0, bool silenzioso = true}) async {
+  Future<int> copia({required int da, required int msg, required int verso, int rispondiA = 0, bool silenzioso = true, String? testo}) async {
     final m = _c(da).where((x) => x.id == msg).firstOrNull;
     if (m == null) throw const MessaggioSparito('Message not found');
     final id = prossimo++;
@@ -82,11 +82,20 @@ class FakeTg implements TelegramCanale {
   }
 
   @override
+  Future<int?> schedaGiaFatta({required int verso, required String testo, required DateTime dopo}) async => null;
+
+  @override
   Future<int?> copiaGiaFatta({required int da, required int msg, required int verso, required DateTime dopo}) async {
     final m = _c(da).where((x) => x.id == msg).firstOrNull;
     if (m == null) return null;
     return _c(verso).where((x) => x.doc == m.doc && x.id > msg).lastOrNull?.id;
   }
+
+  @override
+  Future<void> scrivi(int c, int msg, String testo) async {}
+
+  @override
+  Future<bool> esiste(int c, int msg) async => _c(c).any((m) => m.id == msg);
 
   @override
   Future<void> pausa(Duration d) async {}

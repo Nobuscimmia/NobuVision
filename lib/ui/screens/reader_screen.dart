@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/diag.dart';
 import '../../core/i18n.dart';
+import '../../profiles/tg_sync.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
@@ -61,6 +62,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
   @override
   void dispose() {
     _scroll.dispose();
+    // Chiuso il lettore: i capitoli letti partono subito verso gli altri
+    // dispositivi (se la sync e' accesa).
+    TgSync.instance.subito();
     super.dispose();
   }
 

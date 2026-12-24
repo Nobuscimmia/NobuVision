@@ -150,6 +150,15 @@ class _DumpDialogState extends State<_DumpDialog> {
     });
   }
 
+  /// La fonte scelta e' quella del Catalogo, ed e' una di quelle con sezioni
+  /// loro: il dump prende quella sezione.
+  bool _tieneSezione(MediaSource? f) =>
+      f != null &&
+      f.id != 'sc' &&
+      widget.tipo != null &&
+      identical(f, widget.sorgente) &&
+      f.sezioni.any((x) => x.$1 == widget.tipo);
+
   void _avvia() {
     final f = _fonte;
     if (f == null || _manca != null) return;
@@ -158,8 +167,9 @@ class _DumpDialogState extends State<_DumpDialog> {
       chatId: _chat,
       chatName: _chatNome,
       query: _auto ? '' : _cerca.text,
-      // Il genere lo sa dividere solo StreamingCommunity.
-      tipo: f.id == 'sc' ? _tipo : null,
+      // Il genere lo sa dividere StreamingCommunity; le altre fonti tengono
+      // la sezione con cui si e' arrivati dal Catalogo.
+      tipo: f.id == 'sc' ? _tipo : (_tieneSezione(f) ? widget.tipo : null),
       ordine: widget.ordine,
       anno: _auto ? null : widget.anno,
       limite: _limite,
@@ -178,6 +188,9 @@ class _DumpDialogState extends State<_DumpDialog> {
     final manca = _manca;
     final filtri = [
       if (!_auto && widget.anno != null) '${widget.anno}',
+      // La sezione scelta nel Catalogo (i concerti, le netlabel...).
+      if (!_auto && _tieneSezione(f))
+        t(f!.sezioni.firstWhere((x) => x.$1 == widget.tipo).$2),
     ].join(' · ');
     return AlertDialog(
       backgroundColor: NobuTheme.surface,

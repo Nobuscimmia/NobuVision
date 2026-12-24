@@ -20,7 +20,7 @@ import 'resolver.dart';
 import 'scrapers/megaplay.dart';
 import 'scrapers/uhdmovies.dart';
 import 'scrapers/vidmoly.dart';
-import 'scrapers/vixcatalog.dart';
+import 'scrapers/tmdb_titoli.dart';
 import 'tracks.dart';
 
 /// Costruisce le tre sorgenti. [uhd] e' il dominio di UHDMovies nelle
@@ -175,7 +175,7 @@ class VidmolySource extends MediaSource {
   @override
   SourceCategory get category => SourceCategory.guardare;
 
-  /// Senza chiave TMDB non si puo' cercare (come vixsrc).
+  /// Senza chiave TMDB non si puo' cercare.
   @override
   bool get ready => _hasKey();
 
@@ -215,7 +215,7 @@ class VidmolySource extends MediaSource {
       tv: tv,
       tmdb: tmdb,
       imdb: imdb,
-      // Serie senza episodio scelto: si parte dal primo, come vixsrc.
+      // Serie senza episodio scelto: si parte dal primo.
       s: (epRef?['s'] as num?)?.toInt() ?? episode?.season ?? 1,
       e: (epRef?['e'] as num?)?.toInt() ?? episode?.episode ?? 1,
     );
@@ -227,7 +227,7 @@ class VidmolySource extends MediaSource {
     );
   }
 
-  /// Le puntate le dice TMDB (lo stesso elenco di vixsrc): il lettore non ha
+  /// Le puntate le dice TMDB: il lettore non ha
   /// un indice, si chiede un episodio alla volta.
   @override
   Future<void> loadEpisodes(MediaRepository repo, MediaItem media) async {
@@ -235,7 +235,7 @@ class VidmolySource extends MediaSource {
     final ref = VidmolyScraper.decodeRef(media.sourceRef);
     final tmdb = (ref?['vm'] as num?)?.toInt();
     if (tmdb == null || ref?['tv'] != true) return;
-    for (final e in await VixCatalogSource.instance.episodes(tmdb)) {
+    for (final e in await TmdbTitoli.instance.episodes(tmdb)) {
       await repo.upsertRemoteEpisode(
         mediaId: media.id,
         sourceRef: VidmolyScraper.refForEpisode(e.season, e.episode),

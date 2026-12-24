@@ -168,6 +168,28 @@ NameInfo parseName(String grezzo) {
   return (title: titolo, chapter: int.parse(m.group(2)!));
 }
 
+/// «03 Titolo», «2-03 Titolo», «03 - Titolo», «03. Titolo»: il brano di un
+/// album. E' il nome che l'app da' ai brani che carica su un canale. Senza
+/// numero davanti torna il nome ripulito e basta.
+({int? disc, int? number, String title}) parseTrack(String grezzo) {
+  var base = grezzo.trim();
+  final punto = base.lastIndexOf('.');
+  if (punto > 0 && RegExp(r'^\.[a-zA-Z0-9]{2,4}$').hasMatch(base.substring(punto))) {
+    base = base.substring(0, punto);
+  }
+  base = base.replaceAll('_', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  // Fino a tre cifre e poi un separatore: «1999 Canzone» resta un titolo.
+  final m = RegExp(r'^(?:(\d)-)?(\d{1,3})[\s.)\-]+(\S.*)$').firstMatch(base);
+  if (m == null) return (disc: null, number: null, title: base);
+  final n = int.parse(m.group(2)!);
+  if (n == 0) return (disc: null, number: null, title: base);
+  return (
+    disc: int.tryParse(m.group(1) ?? ''),
+    number: n,
+    title: m.group(3)!.trim(),
+  );
+}
+
 /// Chiave con cui si riconoscono due file della stessa serie: minuscolo,
 /// senza spazi ne' punteggiatura. Cosi' "Breaking.Bad" e "breaking bad"
 /// finiscono nella stessa scheda invece di fare due serie diverse.

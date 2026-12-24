@@ -280,19 +280,28 @@ class AnimeSaturnScraper {
   Future<AsStream?> resolveWatch(String watchPath) async {
     final watchUrl = watchPath.startsWith('http') ? watchPath : '$base$watchPath';
     final serie = watchUrl.replaceFirst(RegExp(r'/ep-\d+/?$'), '');
+    // Ogni «niente» qui sotto lascia scritto PERCHE': il 20 dicembre 2026 il
+    // sito ha risposto a vuoto per tre minuti e dal registro non si capiva a
+    // quale passo (pagina, player o playlist).
+    Null no(String passo, http.Response r) {
+      diag('AnimeSaturn: niente video per $watchPath — $passo '
+          '(HTTP ${r.statusCode}, ${r.body.length} caratteri)');
+      return null;
+    }
+
     final page = await _get(watchUrl, referer: serie);
-    if (page.statusCode != 200) return null;
+    if (page.statusCode != 200) return no('la pagina della puntata non si apre', page);
 
     final embM = RegExp(r'''(?:https?:)?//play\.[a-z0-9]+\.[a-z]+/embed/[^\s"'<>]+''')
         .firstMatch(page.body);
-    if (embM == null) return null;
+    if (embM == null) return no('nella pagina non c e il player', page);
     var emb = _unescape(embM.group(0)!);
     if (emb.startsWith('//')) emb = 'https:$emb';
 
     final eh = await _get(emb, referer: watchUrl);
     final info =
         RegExp(r'window\.__E=\{i:(\d+),k:"([^"]+)",e:(\d+)\}').firstMatch(eh.body);
-    if (info == null) return null;
+    if (info == null) return no('il player non da la chiave', eh);
     final vid = info.group(1)!;
     final key = info.group(2)!;
     final exp = info.group(3)!;
@@ -304,11 +313,13 @@ class AnimeSaturnScraper {
     try {
       d = (jsonDecode(pl.body) as Map)['d'] as String?;
     } catch (_) {
-      return null;
+      return no('la playlist non e leggibile', pl);
     }
-    if (d == null || d.isEmpty) return null;
+    if (d == null || d.isEmpty) return no('la playlist e vuota', pl);
     final url = xorDecode(d, key);
-    if (!url.contains('.mp4') && !url.contains('.m3u8')) return null;
+    if (!url.contains('.mp4') && !url.contains('.m3u8')) {
+      return no('la playlist non porta a un video', pl);
+    }
     return AsStream(url: url, referer: emb);
   }
 

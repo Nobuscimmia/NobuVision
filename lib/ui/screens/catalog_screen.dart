@@ -1,9 +1,7 @@
 /// Catalogo: sfogliare quello che una sorgente HA, senza doverlo cercare.
 ///
-/// Serve soprattutto a vixsrc, che si interroga per id TMDB: senza un elenco
-/// dei titoli non c'e' modo di scoprire cosa contiene. Per StreamingCommunity
-/// e' comodo lo stesso — vedere le novita' e i piu' visti invece di dover
-/// sempre sapere in anticipo cosa si vuole.
+/// Vedere le novita' e i piu' visti invece di dover sempre sapere in anticipo
+/// cosa si vuole.
 library;
 
 import 'dart:async';
@@ -15,8 +13,6 @@ import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/repository.dart';
 import '../../sources/registry.dart';
-import '../../sources/scrapers/vix_index.dart';
-import '../../sources/scrapers/vix_posters.dart';
 import 'dump_dialog.dart';
 import '../widgets/screen_header.dart';
 import 'detail_screen.dart';
@@ -48,10 +44,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
   String _query = '';
   Timer? _attesaDigitazione;
 
-  /// Le copertine gia' chieste in questa pagina: senza, ogni scorrimento
-  /// rifarebbe la stessa domanda a TMDB.
-  final Map<String, Future<String?>> _copertine = {};
-
   @override
   void initState() {
     super.initState();
@@ -68,8 +60,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
     _cerca.dispose();
     super.dispose();
   }
-
-  bool get _eVixsrc => _sorgente?.id == 'vix';
 
   /// Quale richiesta e' l'ultima chiesta. Vince sempre quella, e le risposte
   /// delle precedenti si buttano.
@@ -89,32 +79,14 @@ class _CatalogScreenState extends State<CatalogScreen> {
       _messaggio = '';
     });
 
-    // vixsrc sfoglia un elenco costruito in locale: se non c'e' ancora, lo si
-    // dice invece di mostrare una pagina vuota senza spiegazione.
-    if (_eVixsrc && !VixIndex.instance.pronto) {
-      await VixIndex.instance.carica();
-      if (!mounted || mia != _generazione) return;
-      if (!VixIndex.instance.pronto) {
-        setState(() {
-          _caricando = false;
-          _risultati = const [];
-          _messaggio = t('catalog.build.needed');
-        });
-        return;
-      }
-    }
-
     final r = await s.browse(
         page: _pagina, sort: _ordine, type: _tipo, query: _query, anno: _anno);
     // Sorpassati da una richiesta piu' recente: la sua risposta e' quella
     // giusta, questa mostrerebbe i risultati del filtro vecchio.
     if (!mounted || mia != _generazione) return;
-    await VixPosters.instance.salva();
-    if (!mounted || mia != _generazione) return;
     setState(() {
       _caricando = false;
       _risultati = r;
-      _copertine.clear();
       if (r.isEmpty) _messaggio = t('catalog.empty');
     });
   }
@@ -126,29 +98,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
       _pagina = 1;
     });
     _carica();
-  }
-
-  Future<void> _costruisciIndice() async {
-    setState(() {
-      _caricando = true;
-      _messaggio = t('catalog.build.running', {'n': 0});
-    });
-    final quanti = await VixIndex.instance.costruisci(
-      onProgress: (fase, fatti) {
-        if (mounted) {
-          setState(() =>
-              _messaggio = t('catalog.build.running', {'n': fatti}));
-        }
-      },
-    );
-    if (!mounted) return;
-    setState(() {
-      _caricando = false;
-      _messaggio = quanti > 0
-          ? t('catalog.build.done', {'n': quanti})
-          : t('catalog.build.failed');
-    });
-    if (quanti > 0) await _carica();
   }
 
   @override
@@ -177,12 +126,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     child: Text(_messaggio,
                         style: const TextStyle(color: NobuTheme.gold)),
                   ),
-                  if (_eVixsrc && !_caricando)
-                    FilledButton.icon(
-                      onPressed: _costruisciIndice,
-                      icon: const Icon(Icons.download_rounded, size: 18),
-                      label: Text(t('catalog.build.go')),
-                    ),
                 ],
               ),
             ),
@@ -206,7 +149,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 childAspectRatio: 2 / 3.4,
               ),
               delegate: SliverChildBuilderDelegate(
-                (_, i) => _card(_risultati[i], i),
+                (_, i) => _card(_risultati[i]),
                 childCount: _risultati.length,
               ),
             ),
@@ -223,9 +166,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
       children: [
         ScreenHeader(
           title: t('nav.catalog'),
-          subtitle: _eVixsrc && VixIndex.instance.pronto
-              ? t('catalog.local', {'n': VixIndex.instance.quante})
-              : t('catalog.page', {'n': _pagina}),
+          subtitle: t('catalog.page', {'n': _pagina}),
           actions: [
             // Quello che si sta guardando — questo sito, con questi filtri —
             // mandato su un canale Telegram.
@@ -250,12 +191,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 icon: const Icon(Icons.cloud_upload_rounded, size: 18),
                 label: Text(t('dump.title')),
               ),
-            if (_eVixsrc)
-              TextButton.icon(
-                onPressed: _caricando ? null : _costruisciIndice,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(t('catalog.build.go')),
-              ),
           ],
         ),
         const SizedBox(height: 14),
@@ -275,6 +210,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     _sorgente = s;
                     _pagina = 1;
                     _risultati = const [];
+                    // Ogni fonte ha le sue sezioni: «Solo film» non vuol dire
+                    // niente su una fonte di musica.
+                    if (!s.sezioni.any((x) => x.$1 == _tipo)) _tipo = null;
                   });
                   _carica();
                 },
@@ -318,11 +256,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final (valore, chiave) in const [
-              (null, 'library.all'),
-              ('movie', 'type.movie'),
-              ('tv', 'type.series'),
-            ])
+            for (final (valore, chiave) in _sorgente?.sezioni ??
+                const <(String?, String)>[(null, 'library.all')])
               _chipFiltro(t(chiave), _tipo == valore, () {
                 setState(() {
                   _tipo = valore;
@@ -330,22 +265,18 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 });
                 _carica();
               }),
-            // L'ordinamento lo decide il sito: in locale il catalogo di
-            // vixsrc e' gia' per popolarita'.
-            if (!_eVixsrc) ...[
-              const SizedBox(width: 8),
-              for (final (valore, chiave) in const [
-                ('views', 'catalog.sort.views'),
-                ('created_at', 'catalog.sort.recent'),
-              ])
-                _chipFiltro(t(chiave), _ordine == valore, () {
-                  setState(() {
-                    _ordine = valore;
-                    _pagina = 1;
-                  });
-                  _carica();
-                }),
-            ],
+            const SizedBox(width: 8),
+            for (final (valore, chiave) in const [
+              ('views', 'catalog.sort.views'),
+              ('created_at', 'catalog.sort.recent'),
+            ])
+              _chipFiltro(t(chiave), _ordine == valore, () {
+                setState(() {
+                  _ordine = valore;
+                  _pagina = 1;
+                });
+                _carica();
+              }),
           ],
         ),
         // Anni: solo dove il sito sa filtrarli davvero. L'elenco copre gli
@@ -405,7 +336,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
   }
 
-  Widget _card(SourceResult r, int indice) {
+  Widget _card(SourceResult r) {
     return Material(
       color: NobuTheme.surface,
       borderRadius: BorderRadius.circular(14),
@@ -415,7 +346,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: _copertina(r, indice)),
+            Expanded(child: _copertina(r)),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
               child: Column(
@@ -441,25 +372,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
   }
 
-  /// La copertina: se la sorgente ce l'ha subito si mostra, se la sa
-  /// recuperare la si chiede mentre il riquadro e' a schermo, altrimenti
-  /// resta il segnaposto.
-  Widget _copertina(SourceResult r, int indice) {
-    if (r.posterUrl != null) return _immagine(r, r.posterUrl!);
-    if (r.posterLento == null) return _segnaposto(r);
-    return FutureBuilder<String?>(
-      // Chiave = POSIZIONE nella pagina, non titolo: `SourceResult` non ha un
-      // id, e con il solo titolo due voci omonime nella stessa pagina
-      // mostravano la stessa immagine (quella della prima). La cache si svuota
-      // a ogni caricamento, quindi la posizione basta e resta stabile.
-      future: _copertine.putIfAbsent('$indice', () => r.posterLento!()),
-      builder: (_, snap) {
-        final url = snap.data;
-        if (url == null) return _segnaposto(r);
-        return _immagine(r, url);
-      },
-    );
-  }
+  Widget _copertina(SourceResult r) =>
+      r.posterUrl == null ? _segnaposto(r) : _immagine(r, r.posterUrl!);
 
   Widget _immagine(SourceResult r, String url) => ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),

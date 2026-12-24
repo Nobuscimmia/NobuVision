@@ -249,9 +249,26 @@ void main() {
     e = await VixAddio.sistema(d.repo, cerca: cerca, cestino: d.cestino, cartella: d.cartella);
     expect((e.cestino, e.rimasti), (1, 0));
     expect(await d.titoli(), ['sc:Il Trono di Spade', 'sc:Pinocchio']);
-    // Fatto: uno rimesso a mano dal cestino non viene piu' toccato.
-    await d.cestino.ripristina(d.repo, d.cestino.voci.first);
-    e = await VixAddio.sistema(d.repo, cerca: cerca, cestino: d.cestino, cartella: d.cartella);
-    expect((e.passati, e.cestino, e.rimasti), (0, 0, 0));
+    // Rimesso a mano dal cestino: se il sito non ce l'ha ci torna subito...
+    var voce = d.cestino.voci.firstWhere((v) => v.titolo == 'Sito Giu');
+    var id = await d.cestino.ripristina(d.repo, voce);
+    e = await VixAddio.sistema(d.repo,
+        cerca: cerca, cestino: d.cestino, cartella: d.cartella, subito: id);
+    expect((e.passati, e.cestino, e.rimasti), (0, 1, 0));
+    expect(d.cestino.isTrashed('vix', voce.sourceRef), isTrue);
+    // ...e se nel frattempo e' arrivato, passa a StreamingCommunity.
+    voce = d.cestino.voci.firstWhere((v) => v.titolo == 'Sito Giu');
+    id = await d.cestino.ripristina(d.repo, voce);
+    // Nel frattempo i vecchi elenchi scaricati si tolgono da soli.
+    final elenco = File('${d.cartella}/vixsrc_movie.json')..writeAsStringSync('[]');
+    e = await VixAddio.sistema(d.repo,
+        cerca: (q) async =>
+            const [ScTitle(id: 9, slug: 'sito-giu', name: 'Sito Giu', kind: 'movie', year: 2020)],
+        cestino: d.cestino,
+        cartella: d.cartella,
+        subito: id);
+    expect((e.passati, e.cestino, e.rimasti), (1, 0, 0));
+    expect(await d.titoli(), ['sc:Il Trono di Spade', 'sc:Pinocchio', 'sc:Sito Giu']);
+    expect(elenco.existsSync(), isFalse);
   });
 }
