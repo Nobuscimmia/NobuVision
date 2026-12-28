@@ -41,6 +41,7 @@ class NewsItem {
 /// `news.<id>.t` e `news.<id>.d` (il testo dice sempre anche DOVE si trova).
 const newsItems = <NewsItem>[
   NewsItem('total', Icons.auto_fix_high_rounded, NewsTarget.telegram),
+  NewsItem('leave', Icons.logout_rounded, NewsTarget.bot),
   NewsItem('botauto', Icons.autorenew_rounded, NewsTarget.bot),
   NewsItem('mbot', Icons.queue_music_rounded, NewsTarget.bot),
   NewsItem('bots', Icons.smart_toy_rounded, NewsTarget.bot),

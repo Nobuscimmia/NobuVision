@@ -45,17 +45,23 @@ class CanaleLetto {
 
   /// Gli .zip e i .rar: chi copia film e serie non li guarda.
   final List<TgMedia> archivi;
-  const CanaleLetto(this.file, this.schede,
-      {this.intero = true, this.protetto = false, this.archivi = const []});
+  const CanaleLetto(this.file, this.schede, {this.intero = true, this.protetto = false, this.archivi = const []});
 }
 
-typedef LeggiCanale = Future<CanaleLetto> Function(int chat,
-    {void Function(int letti, int trovati)? onProgress, bool Function()? interrotto});
+typedef LeggiCanale =
+    Future<CanaleLetto> Function(
+      int chat, {
+      void Function(int letti, int trovati)? onProgress,
+      bool Function()? interrotto,
+    });
 
 /// [LeggiCanale] vero. Un canale protetto non lo si legge nemmeno: Telegram
 /// rifiuterebbe ogni copia.
-Future<CanaleLetto> leggiCanale(int chat,
-    {void Function(int letti, int trovati)? onProgress, bool Function()? interrotto}) async {
+Future<CanaleLetto> leggiCanale(
+  int chat, {
+  void Function(int letti, int trovati)? onProgress,
+  bool Function()? interrotto,
+}) async {
   final tg = TelegramService.instance;
   if (!tg.connesso) throw const AdminError('admin.err.notg');
   final c = await TdCanale().chiedi({'@type': 'getChat', 'chat_id': chat});
@@ -64,15 +70,20 @@ Future<CanaleLetto> leggiCanale(int chat,
   }
   final schede = <TgCard>[];
   final archivi = <TgMedia>[];
-  final file = await tg.leggiCronologia(chat,
-      schede: schede, archivi: archivi, onProgress: onProgress, interrotto: interrotto);
+  final file = await tg.leggiCronologia(
+    chat,
+    schede: schede,
+    archivi: archivi,
+    onProgress: onProgress,
+    interrotto: interrotto,
+  );
   return CanaleLetto(file, schede, intero: tg.letturaIntera, archivi: archivi);
 }
 
 /// Un film o una puntata del canale di partenza.
 class FileDelCanale extends FileDisco {
   FileDelCanale(this.parti, {super.ep, this.scheda = 0})
-      : super(parti.first.first.fileName, [for (final x in parti) ...x].fold(0, (s, m) => s + m.size));
+    : super(parti.first.first.fileName, [for (final x in parti) ...x].fold(0, (s, m) => s + m.size));
 
   /// I tempi (quasi sempre uno solo), ognuno coi suoi pezzi `.001`, `.002`.
   final List<List<TgMedia>> parti;
@@ -119,21 +130,34 @@ String didascaliaCopia(MediaItem m, FileDelCanale f, int parte) {
 /// Quello che c'e' DAVVERO sul canale di arrivo, per non copiarci un doppio.
 class ArrivoLetto {
   ArrivoLetto(CanaleLetto c)
-      : _doc = {for (final m in c.file) if (m.docId.isNotEmpty) m.docId},
-        _pesi = {for (final m in c.file) '${m.fileName.toLowerCase()}|${m.size}'},
-        _nomi = {
-          for (final m in c.file) ...[
-            _nudo(m.fileName.replaceFirst(RegExp(r'(\.\w{2,4})?(\.\d{3})?$'), '')),
-            _nudo(m.caption.split('\n').first),
-          ],
-        },
-        _schede = c.schede;
+    : _doc = {
+        for (final m in c.file)
+          if (m.docId.isNotEmpty) m.docId,
+      },
+      _pesi = {for (final m in c.file) '${m.fileName.toLowerCase()}|${m.size}'},
+      _nomi = {
+        for (final m in c.file) ...[
+          _nudo(m.fileName.replaceFirst(RegExp(r'(\.\w{2,4})?(\.\d{3})?$'), '')),
+          _nudo(m.caption.split('\n').first),
+        ],
+      },
+      _schede = c.schede;
 
   final Set<String> _doc, _pesi, _nomi;
   final List<TgCard> _schede;
 
-  static String _nudo(String s) =>
-      s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ').trim();
+  /// Anche quello che sta per arrivarci: i file delle copie in fila verso
+  /// questo canale (il documento, e il nome scritto nella didascalia).
+  void conLaFila(Iterable<Map<String, dynamic>> passi) {
+    for (final x in passi) {
+      final d = '${x['doc'] ?? ''}';
+      if (d.isNotEmpty) _doc.add(d);
+      final t = '${x['testo'] ?? ''}'.split('\n').first;
+      if (t.isNotEmpty) _nomi.add(_nudo(t));
+    }
+  }
+
+  static String _nudo(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ').trim();
 
   /// Lo stesso documento (gia' copiato da li'), lo stesso nome con lo stesso
   /// peso, o un file col nome che gli da' l'app.
@@ -165,8 +189,8 @@ class CopiaCanali {
     required String Function() chiaveTmdb,
     this.leggi = leggiCanale,
     ChannelAdmin? admin,
-  })  : admin = admin ?? ChannelAdmin.instance,
-        repo = _provvisoria() {
+  }) : admin = admin ?? ChannelAdmin.instance,
+       repo = _provvisoria() {
     metadati = MetadataService.di(repo, chiaveTmdb);
   }
 
@@ -199,11 +223,12 @@ class CopiaCanali {
     if (!c.intero) throw const AdminError('copy.err.unread');
     if (interrotto?.call() ?? false) return const [];
     final canale = await principale.tgChannelByChatId(chat);
-    final video = [for (final m in c.file) if (m.type == 'movie') m];
+    final video = [
+      for (final m in c.file)
+        if (m.type == 'movie') m,
+    ];
     final trovati = [
-      for (final s in scannedFromChannel(
-          trovati: video, schede: c.schede, kind: channelKindFromName(canale?.kind)))
-        s,
+      for (final s in scannedFromChannel(trovati: video, schede: c.schede, kind: channelKindFromName(canale?.kind))) s,
     ];
     final perId = {for (final m in video) m.messageId: m};
     final schede = {for (final s in c.schede) s.msgId};
@@ -220,9 +245,7 @@ class CopiaCanali {
       sourceType: 'tg',
       enrich: false,
       seriesRef: (k) => tgSeriesRef(chat, k),
-      trovati: [
-        for (final s in trovati) !s.certain && s.isEpisode && scritta(s) ? s.certo() : s,
-      ],
+      trovati: [for (final s in trovati) !s.certain && s.isEpisode && scritta(s) ? s.certo() : s],
     );
     final id = {
       for (final s in trovati)
@@ -233,8 +256,7 @@ class CopiaCanali {
     };
     await _riconosci(id, onRiconosciuti, interrotto);
 
-    List<TgMedia> pezzi(String ref) =>
-        [for (final p in parseTgRef(ref)?.pieces ?? const <int>[]) ?perId[p]];
+    List<TgMedia> pezzi(String ref) => [for (final p in parseTgRef(ref)?.pieces ?? const <int>[]) ?perId[p]];
     int scheda(List<TgMedia> x) => schede.contains(x.first.replyTo) ? x.first.replyTo : 0;
 
     final out = <TitoloDisco>[];
@@ -254,20 +276,23 @@ class CopiaCanali {
       }
       if (file.isNotEmpty) out.add(TitoloDisco(m, file));
     }
-    out.sort((a, b) => a.film != b.film
-        ? (a.film ? -1 : 1)
-        : a.media.title.toLowerCase().compareTo(b.media.title.toLowerCase()));
+    out.sort(
+      (a, b) =>
+          a.film != b.film ? (a.film ? -1 : 1) : a.media.title.toLowerCase().compareTo(b.media.title.toLowerCase()),
+    );
     return out;
   }
 
-  Future<List<MediaItem>> _media() => (repo.db.select(repo.db.mediaItems)
-        ..where((m) => m.type.isIn(const ['movie', 'series'])))
-      .get();
+  Future<List<MediaItem>> _media() =>
+      (repo.db.select(repo.db.mediaItems)..where((m) => m.type.isIn(const ['movie', 'series']))).get();
 
   /// Poster, trama e dati veri. Se il canale e' gia' fra quelli dell'app i
   /// dati ci sono gia'; per gli altri si chiede a TMDB, quattro alla volta.
-  Future<void> _riconosci(Map<String, (int, bool)> id, void Function(int, int)? onProgress,
-      bool Function()? interrotto) async {
+  Future<void> _riconosci(
+    Map<String, (int, bool)> id,
+    void Function(int, int)? onProgress,
+    bool Function()? interrotto,
+  ) async {
     final db = principale.db;
     final noti = {
       for (final m in await (db.select(db.mediaItems)..where((m) => m.sourceType.equals('tg'))).get())
@@ -281,16 +306,17 @@ class CopiaCanali {
         mancano.add(m);
         continue;
       }
-      await (repo.db.update(repo.db.mediaItems)..where((x) => x.id.equals(m.id)))
-          .write(MediaItemsCompanion(
-        title: Value(n.title),
-        year: Value(n.year),
-        overview: Value(n.overview),
-        posterUrl: Value(n.posterUrl),
-        rating: Value(n.rating),
-        genres: Value(n.genres),
-        metadataJson: Value(n.metadataJson),
-      ));
+      await (repo.db.update(repo.db.mediaItems)..where((x) => x.id.equals(m.id))).write(
+        MediaItemsCompanion(
+          title: Value(n.title),
+          year: Value(n.year),
+          overview: Value(n.overview),
+          posterUrl: Value(n.posterUrl),
+          rating: Value(n.rating),
+          genres: Value(n.genres),
+          metadataJson: Value(n.metadataJson),
+        ),
+      );
     }
     var fatti = tutti.length - mancano.length;
     for (var i = 0; i < mancano.length; i += 4) {
@@ -311,11 +337,15 @@ class CopiaCanali {
   /// arrivo ([verso]: 0 = non ancora scelto). Quelli che stanno solo su un
   /// ALTRO canale dell'app (magari non dell'utente) non si saltano: lo si
   /// dice, e decide lui.
-  void segna(List<TitoloDisco> titoli,
-      {required int da, required GiaSuTelegram gia, required int Function(TitoloDisco) verso}) {
+  void segna(
+    List<TitoloDisco> titoli, {
+    required int da,
+    required GiaSuTelegram gia,
+    required int Function(TitoloDisco) verso,
+  }) {
     final occupati = admin.inCopiaDa(da);
-    Trovato? cerca(TitoloDisco x, bool Function(int) dove) => gia.cerca(x.media.title,
-        tipo: x.media.type, anno: x.media.year, dove: (c) => c != da && dove(c));
+    Trovato? cerca(TitoloDisco x, bool Function(int) dove) =>
+        gia.cerca(x.media.title, tipo: x.media.type, anno: x.media.year, dove: (c) => c != da && dove(c));
     segnaPresenti(
       titoli,
       trova: (x) {
@@ -327,9 +357,7 @@ class CopiaCanali {
     for (final x in titoli) {
       final v = verso(x);
       final t = v == 0 || x.trovato != null ? null : cerca(x, (c) => c != v);
-      x.altrove = t != null &&
-              t.certo &&
-              (x.film || x.daCaricare.any((f) => t.haPuntata(f.ep!.season, f.ep!.episode)))
+      x.altrove = t != null && t.certo && (x.film || x.daCaricare.any((f) => t.haPuntata(f.ep!.season, f.ep!.episode)))
           ? t.titolo.canale
           : '';
     }
@@ -347,6 +375,7 @@ class CopiaCanali {
   }) async {
     final lavori = <int, LavoroCanale>{};
     final arrivi = <int, ArrivoLetto>{};
+    final occupati = admin.inCopiaDa(da);
     var file = 0, giaLi = 0;
     for (final (i, x) in scelti.indexed) {
       onProgress?.call(i, scelti.length);
@@ -359,7 +388,7 @@ class CopiaCanali {
         // Senza l'elenco si rischierebbe di riempirlo di doppi. (Un canale
         // con le copie vietate non si e' letto, ma ci si puo' scrivere.)
         if (!letto.intero || letto.protetto) throw const AdminError('copy.err.unread');
-        su = arrivi[v] = ArrivoLetto(letto);
+        su = arrivi[v] = ArrivoLetto(letto)..conLaFila(admin.inCopiaVerso(v));
       }
       final m = x.media;
       if (!x.film) {
@@ -368,12 +397,15 @@ class CopiaCanali {
         } catch (_) {}
       }
       final episodi = {for (final e in await repo.episodesOf(m.id)) e.id: e};
-      final prendi = [
-        for (final f in x.daCaricare.whereType<FileDelCanale>())
-          FileDelCanale(f.parti, ep: f.ep == null ? null : episodi[f.ep!.id] ?? f.ep, scheda: f.scheda),
-      ]..sort((a, b) => a.ep == null || b.ep == null
-          ? 0
-          : (a.ep!.season * 10000 + a.ep!.episode).compareTo(b.ep!.season * 10000 + b.ep!.episode));
+      final prendi =
+          [
+            for (final f in x.daCaricare.whereType<FileDelCanale>())
+              FileDelCanale(f.parti, ep: f.ep == null ? null : episodi[f.ep!.id] ?? f.ep, scheda: f.scheda),
+          ]..sort(
+            (a, b) => a.ep == null || b.ep == null
+                ? 0
+                : (a.ep!.season * 10000 + a.ep!.episode).compareTo(b.ep!.season * 10000 + b.ep!.episode),
+          );
       final l = lavori[v] ??= LavoroCanale(
         id: 'copia_${DateTime.now().microsecondsSinceEpoch}_${lavori.length}',
         tipo: 'copia',
@@ -386,7 +418,9 @@ class CopiaCanali {
       );
       final gruppi = <String>{};
       for (final f in prendi) {
-        if (su.ha(m, f)) {
+        // Gia' sul canale, o gia' in una copia in fila (da questo canale o da
+        // un altro): niente doppioni.
+        if (su.ha(m, f) || f.parti.every((p) => p.every((x) => occupati.contains(x.messageId)))) {
           giaLi++;
           continue;
         }
@@ -410,14 +444,20 @@ class CopiaCanali {
               'op': 'inoltra',
               'gruppo': carta.key,
               'da': pezzo.messageId,
+              if (pezzo.docId.isNotEmpty) 'doc': pezzo.docId,
               'testo': n == 0 ? didascaliaCopia(m, f, p) : '',
               'stato': 'da_fare',
             });
           }
         }
+        // Lo stesso episodio due volte nel canale di partenza: uno basta.
+        su.conLaFila(l.passi.skip(l.passi.length - f.parti.fold(0, (s, p) => s + p.length)));
       }
     }
-    final pieni = [for (final l in lavori.values) if (l.passi.isNotEmpty) l];
+    final pieni = [
+      for (final l in lavori.values)
+        if (l.passi.isNotEmpty) l,
+    ];
     diag('copia: $file file da «$nome», $giaLi gia sul canale');
     return PianoCopia(pieni, file, giaLi);
   }

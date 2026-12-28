@@ -72,8 +72,8 @@ void main() {
     // In cima, le novita' piu' recenti (la lista e' lunga: quelle sotto si
     // costruiscono solo scorrendo, quindi qui si guardano le prime).
     expect(find.text('Controllo totale dei canali'), findsOneWidget);
+    expect(find.text('SeriAndo esce dai canali delle serie copiate'), findsOneWidget);
     expect(find.text('Bot: uscite nuove e inoltro automatico'), findsOneWidget);
-    expect(find.text('Musica dal bot DeezLoad'), findsOneWidget);
     expect(state.seenVersion, AppState.appVersion);
 
     // Quelle di prima restano, piu' giu'.

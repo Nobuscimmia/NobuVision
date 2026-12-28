@@ -2242,6 +2242,17 @@ class ChannelAdmin extends ChangeNotifier {
   }
 
   /// I messaggi di [chat] che si stanno copiando, o che aspettano di farlo.
+  /// I file non ancora copiati delle copie verso [verso] (tutte, da
+  /// qualunque canale): per chi prepara una copia nuova sono come gia' li'.
+  /// Senza, una serie chiesta due volte mentre la prima copia aspettava il
+  /// suo turno arrivava due volte.
+  List<Map<String, dynamic>> inCopiaVerso(int verso) => [
+    for (final l in [?_corrente, ...lavoriInSospeso()])
+      if (l.tipo == 'copia' && l.destinazione == verso && !l.finito)
+        for (final x in l.passi)
+          if (x['op'] == 'inoltra' && x['stato'] != 'fatto' && x['stato'] != 'saltato') x,
+  ];
+
   Set<int> inCopiaDa(int chat) => {
     for (final l in [?_corrente, ...lavoriInSospeso()])
       if (l.tipo == 'copia' && l.sorgente == chat)
@@ -2391,11 +2402,83 @@ class ChannelAdmin extends ChangeNotifier {
 
   // ---------- esecuzione
 
+  /// Due copie in fila dallo stesso canale allo stesso canale, con gli
+  /// stessi file (una serie chiesta di nuovo mentre la prima copia aspettava,
+  /// prima che l'app lo impedisse): ogni file passa una volta sola. Quello che
+  /// un'altra ha gia' copiato qui si salta; quello che resta lo prende questa,
+  /// e nelle altre diventa «saltato». Le schede rimaste senza file non escono.
+  void _nienteDueVolte(LavoroCanale l) {
+    bool inoltra(Map<String, dynamic> x) => x['op'] == 'inoltra' && x['da'] is num;
+    int da(Map<String, dynamic> x) => (x['da'] as num).toInt();
+    // Lo stato scritto sul disco: un'altra copia puo' averle gia' tolto dei file.
+    try {
+      final f = _file(l.id);
+      if (f.existsSync()) {
+        final d = LavoroCanale.fromJson(jsonDecode(f.readAsStringSync()) as Map<String, dynamic>);
+        _rileggiDiario(d);
+        if (d.passi.length == l.passi.length) {
+          for (final (i, x) in d.passi.indexed) {
+            if (x['stato'] == 'saltato' && l.passi[i]['stato'] == 'da_fare') l.passi[i]['stato'] = 'saltato';
+          }
+        }
+      }
+    } catch (_) {}
+    final altre = [
+      for (final a in lavoriInSospeso())
+        if (a.id != l.id && a.tipo == 'copia' && a.sorgente == l.sorgente && a.destinazione == l.destinazione) a,
+    ];
+    if (altre.isEmpty) return;
+    final fatti = {
+      for (final a in altre)
+        for (final x in a.passi)
+          if (inoltra(x) && x['stato'] == 'fatto') da(x),
+    };
+    var tolti = 0;
+    for (final x in l.passi) {
+      if (inoltra(x) && x['stato'] == 'da_fare' && fatti.contains(da(x))) {
+        x['stato'] = 'saltato';
+        tolti++;
+      }
+    }
+    _schedeVuote(l);
+    final miei = {
+      for (final x in l.passi)
+        if (inoltra(x) && x['stato'] != 'saltato') da(x),
+    };
+    for (final a in altre) {
+      var cambiata = false;
+      for (final x in a.passi) {
+        if (inoltra(x) && x['stato'] == 'da_fare' && miei.contains(da(x))) {
+          x['stato'] = 'saltato';
+          cambiata = true;
+          tolti++;
+        }
+      }
+      if (cambiata) {
+        _schedeVuote(a);
+        salva(a);
+      }
+    }
+    if (tolti > 0) diag('canali: «${l.titolo}», $tolti file che erano in due copie: passano una volta sola');
+  }
+
+  /// Le schede di [l] i cui file sono stati tutti saltati non si pubblicano.
+  static void _schedeVuote(LavoroCanale l) {
+    final pieni = {
+      for (final x in l.passi)
+        if (x['op'] == 'inoltra' && x['stato'] != 'saltato') x['gruppo'],
+    };
+    for (final x in l.passi) {
+      if (x['op'] == 'scheda' && x['stato'] == 'da_fare' && !pieni.contains(x['gruppo'])) x['stato'] = 'saltato';
+    }
+  }
+
   /// Esegue (o continua) [l] un passo alla volta, salvando dopo ognuno.
   Future<EsitoLavoro> esegui(LavoroCanale l, {MediaRepository? repo}) async {
     _occupa();
     _corrente = l;
     _aperteMemo = null;
+    if (l.tipo == 'copia') _nienteDueVolte(l);
     salva(l);
     _avanza('admin.phase.copy', fatti: l.fatti, totali: l.totali);
     try {

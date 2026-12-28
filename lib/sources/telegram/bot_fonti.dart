@@ -82,8 +82,15 @@ class FileBot {
   final bool audio;
   final String titolo;
   final String artista;
-  const FileBot(this.nome, this.byte,
-      {this.video = false, this.secondi = 0, this.audio = false, this.titolo = '', this.artista = ''});
+  const FileBot(
+    this.nome,
+    this.byte, {
+    this.video = false,
+    this.secondi = 0,
+    this.audio = false,
+    this.titolo = '',
+    this.artista = '',
+  });
 }
 
 class MessaggioBot {
@@ -126,6 +133,15 @@ String? invitoDa(String s) {
   final m = _invito.firstMatch(s);
   return m == null ? null : 'https://t.me/+${m.group(1)}';
 }
+
+/// Lo stato di un'iscrizione come lo da' TDLib (chatMemberStatus…). Pura.
+String statoIscrizione(Map<String, dynamic>? s) => switch (s?['@type']) {
+  'chatMemberStatusCreator' || 'chatMemberStatusAdministrator' => 'mio',
+  'chatMemberStatusMember' => 'dentro',
+  'chatMemberStatusRestricted' => s?['is_member'] == true ? 'dentro' : 'fuori',
+  'chatMemberStatusLeft' || 'chatMemberStatusBanned' => 'fuori',
+  _ => '',
+};
 
 final _linkNudo = RegExp(r'(?:https?://|(?:t|telegram)\.me/)[^\s<>()"]+', caseSensitive: false);
 
@@ -692,17 +708,25 @@ class ChatBot extends ChangeNotifier {
 
   /// Come [entra]; [nuovo] = non c'era gia' (uscirne dopo non toglie niente
   /// all'utente).
-  Future<({int id, String name, bool nuovo})> entraNuovo(String invito) async {
+  ///
+  /// [entrato] si chiama appena Telegram dice di si', prima di qualunque
+  /// altra cosa: se dopo qualcosa va storto, chi chiama sa lo stesso che nel
+  /// canale ci e' entrata l'app (e non la persona), e ne potra' uscire.
+  Future<({int id, String name, bool nuovo})> entraNuovo(String invito, {void Function(int chat)? entrato}) async {
     final info = await _chiedi({'@type': 'checkChatInviteLink', 'invite_link': invito});
     if (isTdError(info)) throw BotError('bot.err.invite', tdErrorMessage(info));
     final nome = '${info['title'] ?? ''}';
     final gia = (info['chat_id'] as num?)?.toInt() ?? 0;
     if (gia != 0) {
       final c = await _chiedi({'@type': 'getChat', 'chat_id': gia});
-      // In un elenco delle chat = gia' dentro (chi esce ne sparisce).
-      if (!isTdError(c) && ((c['positions'] as List?) ?? const []).isNotEmpty) {
-        return (id: gia, name: '${c['title'] ?? nome}', nuovo: false);
-      }
+      final stato = await iscrizione(gia);
+      // Lo stato vero dell'iscrizione. (Prima si guardava se il canale era fra
+      // le chat: ci sta anche quando non ci si e' iscritti, e l'app credeva di
+      // trovarti gia' dentro, e poi non ne usciva piu'.)
+      final dentro = stato.isEmpty
+          ? !isTdError(c) && ((c['positions'] as List?) ?? const []).isNotEmpty
+          : stato != 'fuori';
+      if (dentro) return (id: gia, name: '${isTdError(c) ? nome : c['title'] ?? nome}', nuovo: false);
     }
     final r = await _chiedi({'@type': 'joinChatByInviteLink', 'invite_link': invito});
     if (isTdError(r)) {
@@ -720,7 +744,48 @@ class ChatBot extends ChangeNotifier {
       id = (dopo['chat_id'] as num?)?.toInt() ?? 0;
     }
     if (id == 0) throw BotError('bot.err.invite', '${r['@type']}');
+    entrato?.call(id);
     return (id: id, name: '${r['title'] ?? nome}', nuovo: true);
+  }
+
+  /// Sei iscritto a [chat]? 'dentro', 'mio' (lo amministri: e' uno dei tuoi),
+  /// 'fuori', o '' se Telegram non lo dice.
+  Future<String> iscrizione(int chat) async {
+    final c = await _chiedi({'@type': 'getChat', 'chat_id': chat});
+    final tipo = (c['type'] as Map?)?.cast<String, dynamic>();
+    if (isTdError(c) || tipo?['@type'] != 'chatTypeSupergroup') return '';
+    final sg = await _chiedi({'@type': 'getSupergroup', 'supergroup_id': tipo?['supergroup_id']});
+    if (isTdError(sg)) return '';
+    return statoIscrizione((sg['status'] as Map?)?.cast<String, dynamic>());
+  }
+
+  /// Gli inviti ai canali che il bot ha mandato in questa chat, dal piu'
+  /// nuovo: anche quelli di tanto tempo fa (fino a [quanti] messaggi).
+  Future<List<String>> invitiMandati({int quanti = 3000}) async {
+    final visti = <String>{};
+    var da = 0, letti = 0;
+    while (letti < quanti && chatId != 0) {
+      final r = await _chiedi({
+        '@type': 'getChatHistory',
+        'chat_id': chatId,
+        'from_message_id': da,
+        'offset': 0,
+        'limit': 100,
+        'only_local': false,
+      });
+      if (isTdError(r)) break;
+      final pagina = [for (final m in (r['messages'] as List?) ?? const []) (m as Map).cast<String, dynamic>()];
+      if (pagina.isEmpty) break;
+      for (final m in pagina) {
+        if (m['is_outgoing'] == true) continue;
+        visti.addAll(messaggioBot(m).inviti);
+      }
+      letti += pagina.length;
+      final ultimo = (pagina.last['id'] as num).toInt();
+      if (ultimo == da) break;
+      da = ultimo;
+    }
+    return visti.toList();
   }
 
   @override

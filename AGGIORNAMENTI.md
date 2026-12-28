@@ -5,6 +5,30 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.25 — 28 dicembre 2026
+
+### Corretto: serie copiate due volte (due episodi 1, due episodi 2…)
+- Le copie nei canali si fanno una alla volta e aspettano il loro turno. Se una serie veniva chiesta di nuovo
+  mentre la sua prima copia era ancora in fila (per esempio rifacendo «Scarica tutto il catalogo»), il canale non
+  aveva ancora quegli episodi e la copia si preparava una seconda volta: è successo a 29 serie, fra cui Daredevil,
+  Euphoria e The Mandalorian. Ora gli episodi già in fila per lo stesso canale contano come già arrivati, anche se
+  vengono da un altro canale. Vale per i bot, «Entra e copia», l'inoltro automatico e «Copia da un altro canale».
+- Le copie doppie **già in fila** (preparate prima di questa versione) non escono due volte: quando una parte,
+  gli stessi file nelle altre copie verso lo stesso canale vengono saltati, e le loro schede pure.
+- Per togliere i doppioni già arrivati: in **Telegram**, sulla riga del canale, l'icona **«Togli i file doppi»**
+  (oppure **«Controllo totale»** per tutti i canali). Mostra prima cosa toglie e chiede conferma; resta la copia
+  che l'app usa.
+
+### SeriAndo esce davvero dai canali delle serie copiate
+- Copiata una serie, l'app **esce da sola** dal canale di SeriAndo in cui era entrata. Prima credeva spesso che
+  fossi già iscritto (il canale si vede fra le chat anche senza esserci, oppure un tentativo era andato a metà) e
+  non ne usciva; con **«Entra e copia»** premuto a mano, chiudendo l'app se ne dimenticava. Ora guarda
+  l'iscrizione vera e si segna il canale nel momento in cui ci entra.
+- Per i canali rimasti da prima, sulla pagina di **SeriAndo** (sezione **Bot**) c'è **«Esci dai canali delle
+  serie già copiate»**: cerca i canali dei link che il bot ti ha mandato e quelli della fila, e mostra solo quelli
+  in cui sei iscritto, con la copia finita e che non amministri. Togli la spunta a quelli da tenere: esce dagli
+  altri solo dopo la conferma. Uscire non cancella niente nei tuoi canali.
+
 ## 0.4.24 — 28 dicembre 2026
 
 ### Corretto: l'app si bloccava (cursore che gira, niente clic)

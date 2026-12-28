@@ -25,6 +25,7 @@ import '../../sources/telegram/telegram_service.dart';
 import '../widgets/carica_disco.dart' show Canale;
 import '../widgets/channel_picker.dart';
 import '../widgets/copia_canale.dart';
+import '../widgets/esci_canali.dart';
 import '../widgets/musica_bot.dart';
 
 /// «1,4 GB», «350 MB». Pura.
@@ -480,7 +481,7 @@ class _BotPaginaState extends State<BotPagina> {
                     inoltro: widget.inoltro ?? InoltroBot.instance,
                   ),
                   if ((widget.file ?? FilaBot.di)(widget.username) case final fila? when noto.aiuto != AiutoBot.musica)
-                    PannelloFila(fila: fila, state: widget.state),
+                    PannelloFila(fila: fila, state: widget.state, chat: _chat),
                   if (noto.aiuto == AiutoBot.musica)
                     PannelloMusica(fila: widget.musica ?? FilaMusica.instance, state: widget.state),
                   if (noto.aiuto == AiutoBot.filmTmdb) _ChiediFilm(chat: _chat, state: widget.state, onDetto: _di),
@@ -914,7 +915,10 @@ class _ChiediSerieState extends State<_ChiediSerie> {
 class PannelloFila extends StatelessWidget {
   final FilaBot fila;
   final AppState state;
-  const PannelloFila({super.key, required this.fila, required this.state});
+
+  /// La chat col bot: serve a «Esci dai canali delle serie gia' copiate».
+  final ChatBot? chat;
+  const PannelloFila({super.key, required this.fila, required this.state, this.chat});
 
   String _ora(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
@@ -1020,6 +1024,13 @@ class PannelloFila extends StatelessWidget {
                     icon: const Icon(Icons.playlist_play_rounded, size: 18),
                     label: Text(t('bot.all.$g')),
                   ),
+                  if (g == 'serie' && chat != null)
+                    OutlinedButton.icon(
+                      key: const Key('bot-esci-copiati'),
+                      onPressed: () => esciDaiCanaliCopiati(context, fila: fila, chat: chat!),
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                      label: Text(t('bot.leave.btn')),
+                    ),
                   if (fila.attiva)
                     TextButton(key: const Key('bot-fila-ferma'), onPressed: fila.ferma, child: Text(t('bot.stop')))
                   else if (fila.voci.any((v) => v.stato == 'da_fare' || v.stato == 'in_corso') ||

@@ -59,6 +59,16 @@ class BotFinti implements TdPorta {
   var entraSoloOk = false;
   var entrato = false;
 
+  /// Il canale della serie si vede da fuori (sta fra le chat anche senza
+  /// esserci iscritti): l'app non deve crederti gia' dentro.
+  var visibile = false;
+
+  /// Altri canali: id → (nome, stato dell'iscrizione: dentro | mio | fuori).
+  final altri = <int, ({String nome, String stato})>{};
+
+  /// Gli inviti di [altri]: link → id.
+  final invitiAltri = <String, int>{};
+
   /// Il bot risponde col disco a questo link.
   void _disco(String s) {
     final id = int.tryParse(RegExp(r'deezer\.com/(?:\w+/)?album/(\d+)').firstMatch(s)?.group(1) ?? '');
@@ -310,7 +320,48 @@ class BotFinti implements TdPorta {
         Timer(const Duration(milliseconds: 15), () => _risponde(deez, 'via: https://www.deezer.com/album/$id'));
         return {'@type': 'message', 'id': _id * 1048576};
       case 'checkChatInviteLink':
-        return {'@type': 'chatInviteLinkInfo', 'chat_id': entrato ? -1009 : 0, 'title': 'Tokyo Revengers ITA'};
+        final altro = invitiAltri['${r['invite_link']}'];
+        if (altro != null) {
+          return {
+            '@type': 'chatInviteLinkInfo',
+            'chat_id': altri[altro]!.stato == 'fuori' ? 0 : altro,
+            'title': altri[altro]!.nome,
+          };
+        }
+        return {
+          '@type': 'chatInviteLinkInfo',
+          'chat_id': entrato || visibile ? -1009 : 0,
+          'title': 'Tokyo Revengers ITA',
+        };
+      case 'getChat' when r['chat_id'] == -1009 || altri.containsKey(r['chat_id']):
+        final id = r['chat_id'] as int;
+        return {
+          '@type': 'chat',
+          'id': id,
+          'title': id == -1009 ? 'Tokyo Revengers ITA' : altri[id]!.nome,
+          'type': {'@type': 'chatTypeSupergroup', 'supergroup_id': -id},
+          'positions': [
+            if (id != -1009 || entrato || visibile) {'@type': 'chatPosition'},
+          ],
+        };
+      case 'getSupergroup':
+        final id = -(r['supergroup_id'] as int);
+        final stato = id == -1009 ? (entrato ? 'dentro' : 'fuori') : altri[id]?.stato ?? 'fuori';
+        return {
+          '@type': 'supergroup',
+          'status': {
+            '@type': switch (stato) {
+              'dentro' => 'chatMemberStatusMember',
+              'mio' => 'chatMemberStatusCreator',
+              _ => 'chatMemberStatusLeft',
+            },
+          },
+        };
+      case 'leaveChat':
+        final id = r['chat_id'] as int;
+        if (id == -1009) entrato = false;
+        if (altri[id] case final a?) altri[id] = (nome: a.nome, stato: 'fuori');
+        return {'@type': 'ok'};
       case 'joinChatByInviteLink':
         entrato = true;
         // Telegram a volte risponde solo «ok».

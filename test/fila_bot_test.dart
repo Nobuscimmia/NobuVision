@@ -337,6 +337,127 @@ void main() {
     });
   });
 
+  // «Ti posso assicurare che non esce perché dentro il mio Telegram ho ancora
+  // tutti i canali delle vecchie serie» (28 dicembre 2026).
+  group('SeriAndo: uscire dai canali', () {
+    final serie = [TmdbHit(id: 1, tv: true, title: 'Tokyo Revengers', year: 2021)];
+
+    test('lo stato vero dell iscrizione, come lo da TDLib', () {
+      expect(statoIscrizione({'@type': 'chatMemberStatusMember'}), 'dentro');
+      expect(statoIscrizione({'@type': 'chatMemberStatusCreator'}), 'mio');
+      expect(statoIscrizione({'@type': 'chatMemberStatusAdministrator'}), 'mio');
+      expect(statoIscrizione({'@type': 'chatMemberStatusLeft'}), 'fuori');
+      expect(statoIscrizione({'@type': 'chatMemberStatusRestricted', 'is_member': true}), 'dentro');
+      expect(statoIscrizione({'@type': 'chatMemberStatusRestricted', 'is_member': false}), 'fuori');
+      expect(statoIscrizione(null), '');
+    });
+
+    test('il canale si vede fra le chat anche senza esserci: ci entra l app, e a copia finita ne esce', () async {
+      tg.visibile = true;
+      var aperte = true;
+      final f = fila('SeriAndoTv_Elenco_bot', elenco(serie), [], copia: (c, n, v) async => 5, aperte: (c) => aperte);
+      await f.avvia(verso: canale, pausaSecondi: 0);
+      await f.giro;
+      expect(f.voci.single.nuovo, isTrue, reason: 'prima l app ti credeva gia dentro');
+      expect(f.daLasciare, [-1009]);
+      aperte = false;
+      await f.controllaUscite();
+      expect(tg.richieste.where((r) => r['@type'] == 'leaveChat').single['chat_id'], -1009);
+      expect(f.daLasciare, isEmpty);
+    });
+
+    test('entrata e poi qualcosa va storto: al tentativo dopo sa che ci era entrata lei', () async {
+      var aperte = true;
+      var prima = true;
+      final f = fila(
+        'SeriAndoTv_Elenco_bot',
+        elenco(serie),
+        [],
+        copia: (c, n, v) async {
+          if (prima) {
+            prima = false;
+            throw StateError('la copia non parte');
+          }
+          return 5;
+        },
+        aperte: (c) => aperte,
+      );
+      await f.avvia(verso: canale, pausaSecondi: 0);
+      await f.giro;
+      final v = f.voci.single;
+      expect(v.stato, 'in_copia');
+      expect(tg.entrato, isTrue);
+      expect(v.nuovo, isTrue, reason: 'al secondo giro risulta iscritta, ma il canale non e tuo');
+      // Mentre la copia si preparava non e' uscita.
+      expect(tg.richieste.where((r) => r['@type'] == 'leaveChat'), isEmpty);
+      aperte = false;
+      f.riprendi();
+      await f.giro;
+      expect(tg.richieste.where((r) => r['@type'] == 'leaveChat').single['chat_id'], -1009);
+    });
+
+    test('«Entra e copia» a mano: i canali da lasciare restano anche chiudendo l app', () async {
+      var aperte = true;
+      final f = fila('SeriAndoTv_Elenco_bot', elenco(const []), [], copia: (c, n, v) async => 7, aperte: (c) => aperte);
+      final chat = ChatBot(tg, 'SeriAndoTv_Elenco_bot');
+      await chat.apri();
+      final r = await f.entraECopia(chat, 'https://t.me/+AbCdEfGh1234', canale.id);
+      expect(r.file, 7);
+      f.dispose();
+      chat.dispose();
+      // L'app si riapre: la fila nuova legge il file.
+      final dopo = fila('SeriAndoTv_Elenco_bot', elenco(const []), [], aperte: (c) => aperte);
+      await dopo.riprendiDaSoli();
+      expect(dopo.daLasciare, [-1009]);
+      aperte = false;
+      await dopo.controllaUscite();
+      expect(tg.richieste.where((r) => r['@type'] == 'leaveChat').single['chat_id'], -1009);
+      dopo.dispose();
+    });
+
+    test('«Esci dai canali delle serie gia copiate»: solo quelli in cui sei, copiati, e non tuoi', () async {
+      tg.altri.addAll({
+        -2001: (nome: 'Dark ITA', stato: 'dentro'),
+        -2002: (nome: 'Il mio canale', stato: 'mio'),
+        -2003: (nome: 'Fargo', stato: 'fuori'),
+        -2004: (nome: 'Ozark', stato: 'dentro'),
+        -2005: (nome: 'Lost ITA', stato: 'dentro'),
+      });
+      tg.invitiAltri.addAll({
+        'https://t.me/+DarkDark1111': -2001,
+        'https://t.me/+MioMioMio111': -2002,
+        'https://t.me/+FargoFargo11': -2003,
+      });
+      // Gli inviti mandati dal bot tanto tempo fa.
+      for (final (nome, codice) in [('Dark', 'DarkDark1111'), ('Mio', 'MioMioMio111'), ('Fargo', 'FargoFargo11')]) {
+        tg.scrive(BotFinti.seriando, tg.invitoSerie(nome, codice));
+      }
+      final f = fila(
+        'SeriAndoTv_Elenco_bot',
+        elenco(const []),
+        [],
+        // Di Ozark la copia non e' finita.
+        aperte: (c) => c == -2004,
+      )..pausaControllo = Duration.zero;
+      // Lost e Ozark stanno nella fila.
+      f.voci.addAll([
+        VoceFila(5, 'Lost', 2004, stato: 'arrivato', chat: -2005),
+        VoceFila(6, 'Ozark', 2017, stato: 'in_copia', chat: -2004),
+      ]);
+      final chat = ChatBot(tg, 'SeriAndoTv_Elenco_bot');
+      await chat.apri();
+      final r = await f.canaliCopiati(chat);
+      expect(r.canali.map((c) => c.nome), ['Dark ITA', 'Lost ITA']);
+      expect(r.parziale, isFalse);
+      expect(tg.richieste.where((r) => r['@type'] == 'leaveChat'), isEmpty, reason: 'prima si chiede');
+      final usciti = await f.esciDa(chat, [-2001]);
+      expect(usciti, 1);
+      expect(tg.richieste.where((r) => r['@type'] == 'leaveChat').map((r) => r['chat_id']), [-2001]);
+      expect(tg.altri[-2005]!.stato, 'dentro', reason: 'tolta la spunta: resta');
+      chat.dispose();
+    });
+  });
+
   group('Wicked', () {
     test('episodio per episodio, doppiato, saltando quelli gia\' nel canale', () async {
       final chieste = <Uri>[];

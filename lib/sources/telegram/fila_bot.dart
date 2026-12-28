@@ -336,6 +336,9 @@ class FilaBot extends ChangeNotifier {
           if (novita) 'novita': true,
           if (ultimaNovita != null) 'ultimaNovita': ultimaNovita!.toIso8601String(),
           'voci': [for (final v in voci) v.toJson()],
+          // I canali da cui uscire a copia finita. (Prima non si salvavano: a
+          // riaprire l'app se ne dimenticava, e non ne usciva piu'.)
+          if (daLasciare.isNotEmpty) 'lascia': daLasciare,
         }),
       );
     } catch (e) {
@@ -366,6 +369,10 @@ class FilaBot extends ChangeNotifier {
       ultimaNovita = DateTime.tryParse('${j['ultimaNovita'] ?? ''}');
       voci = [for (final x in (j['voci'] as List?) ?? const []) VoceFila.fromJson((x as Map).cast<String, dynamic>())];
       daLasciare = [for (final x in (j['lascia'] as List?) ?? const []) (x as num).toInt()];
+      // Le serie entrate da una versione di prima: il segno stava solo nella voce.
+      for (final v in voci) {
+        if (v.nuovo && v.chat != 0 && v.stato == 'in_copia' && !daLasciare.contains(v.chat)) daLasciare.add(v.chat);
+      }
     } catch (e) {
       diag('fila $bot: non letta ($e)');
     }
@@ -378,21 +385,42 @@ class FilaBot extends ChangeNotifier {
   List<int> daLasciare = [];
   Timer? _uscite;
 
+  /// I canali in cui si e' appena entrati e la cui copia si sta ancora
+  /// preparando: non se ne esce (la copia non risulta ancora aperta).
+  final _entrando = <int>{};
+
+  /// Appena Telegram fa entrare l'app in un canale: lo si segna e si salva
+  /// SUBITO, cosi' anche se dopo qualcosa va storto se ne uscira'.
+  void _entrato(int chat) {
+    _entrando.add(chat);
+    if (!daLasciare.contains(chat)) daLasciare.add(chat);
+    _salva();
+  }
+
+  /// Esce subito da [chat] (non c'era niente da copiare), se ci era entrata l'app.
+  Future<void> _esciSubito(ChatBot chat, int id) async {
+    if (!daLasciare.contains(id)) return;
+    await chat.esci(id);
+    daLasciare.remove(id);
+    _salva();
+  }
+
   /// Entra nel canale dell'invito, copia in [verso] le puntate che mancano
   /// (con le schede, senza doppi) e, se prima non c'eri, ne esce a copia
   /// finita. Ritorna il nome del canale e quanti file sono in copia.
   Future<({String nome, int file})> entraECopia(ChatBot chat, String invito, int verso) async {
     _leggi();
-    final c = await chat.entraNuovo(invito);
-    final n = await _copia(c.id, c.name, verso);
-    if (c.nuovo) {
-      if (n == 0) {
-        await chat.esci(c.id);
-      } else if (!daLasciare.contains(c.id)) {
-        daLasciare.add(c.id);
-        _salva();
-        _guardaUscite();
-      }
+    final c = await chat.entraNuovo(invito, entrato: _entrato);
+    final int n;
+    try {
+      n = await _copia(c.id, c.name, verso);
+    } finally {
+      _entrando.remove(c.id);
+    }
+    if (n == 0) {
+      await _esciSubito(chat, c.id);
+    } else {
+      _guardaUscite();
     }
     return (nome: c.name, file: n);
   }
@@ -406,7 +434,7 @@ class FilaBot extends ChangeNotifier {
   Future<void> controllaUscite() async {
     final porta = _porta();
     if (porta == null) return;
-    for (final id in daLasciare.where((id) => !_copieAperte(id)).toList()) {
+    for (final id in daLasciare.where((id) => !_entrando.contains(id) && !_copieAperte(id)).toList()) {
       final r = await porta.chiedi({'@type': 'leaveChat', 'chat_id': id});
       // Gia' fuori (o canale sparito): non c'e' altro da fare.
       if (r['@type'] == 'error' && '${r['message']}'.contains('retry after')) continue;
@@ -426,6 +454,79 @@ class FilaBot extends ChangeNotifier {
     _sveglia?.cancel();
     _ferma = true;
     super.dispose();
+  }
+
+  // ---------- «Esci dai canali delle serie gia' copiate»
+
+  /// Fra una domanda a Telegram e l'altra (gli inviti si controllano piano).
+  Duration pausaControllo = const Duration(milliseconds: 400);
+
+  /// I canali di questo bot in cui sei ancora iscritto e la cui copia e'
+  /// finita: quelli delle serie della fila e quelli degli inviti mandati dal
+  /// bot in chat (anche le serie di tanto tempo fa). Non ci sono i canali che
+  /// amministri, quelli con una copia ancora aperta e quello di arrivo.
+  /// [parziale]: Telegram ha chiesto di rallentare prima della fine.
+  Future<({List<({int id, String nome})> canali, bool parziale})> canaliCopiati(
+    ChatBot chat, {
+    void Function(int fatti, int tutti)? avanza,
+  }) async {
+    _leggi();
+    final porta = chat.porta;
+    final ids = <int>{
+      for (final v in voci)
+        if (v.chat != 0) v.chat,
+      ...daLasciare,
+    };
+    final inviti = await chat.invitiMandati();
+    var parziale = false;
+    final tutti = inviti.length + ids.length;
+    var fatti = 0;
+    for (final invito in inviti) {
+      avanza?.call(fatti++, tutti);
+      final info = await porta.chiedi({'@type': 'checkChatInviteLink', 'invite_link': invito});
+      if (isTdError(info)) {
+        final e = tdErrorMessage(info);
+        if (info['code'] == 429 || e.contains('retry after') || e.contains('FLOOD')) {
+          parziale = true;
+          break;
+        }
+        continue;
+      }
+      // 0 = non ci sei iscritto (Telegram non lo fa vedere da fuori).
+      final id = (info['chat_id'] as num?)?.toInt() ?? 0;
+      if (id != 0) ids.add(id);
+      await Future<void>.delayed(pausaControllo);
+    }
+    final dentro = <({int id, String nome})>[];
+    for (final id in ids) {
+      avanza?.call(fatti++, tutti);
+      if (id == verso?.id || _entrando.contains(id) || _copieAperte(id)) continue;
+      if (await chat.iscrizione(id) != 'dentro') continue;
+      final c = await porta.chiedi({'@type': 'getChat', 'chat_id': id});
+      dentro.add((id: id, nome: isTdError(c) ? '$id' : '${c['title'] ?? id}'));
+    }
+    dentro.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
+    return (canali: dentro, parziale: parziale);
+  }
+
+  /// Esce da [canali] (scelti dalla persona), uno alla volta. Ritorna da
+  /// quanti e' uscita.
+  Future<int> esciDa(ChatBot chat, List<int> canali, {void Function(int fatti, int tutti)? avanza}) async {
+    _leggi();
+    var usciti = 0;
+    for (final (i, id) in canali.indexed) {
+      avanza?.call(i, canali.length);
+      if (_entrando.contains(id) || _copieAperte(id)) continue;
+      final r = await chat.porta.chiedi({'@type': 'leaveChat', 'chat_id': id});
+      if (isTdError(r) && tdErrorMessage(r).contains('retry after')) break;
+      usciti++;
+      daLasciare.remove(id);
+      await Future<void>.delayed(pausaControllo);
+    }
+    _salva();
+    diag('fila $bot: uscita da $usciti canali di serie gia copiate');
+    notifyListeners();
+    return usciti;
   }
 
   // ---------- comandi
@@ -622,11 +723,16 @@ class FilaBot extends ChangeNotifier {
       try {
         // Serie: chiuse le copie finite, si esce dai canali in cui si era
         // entrati.
+        var finite = false;
         for (final v in voci.where((v) => v.stato == 'in_copia' && !_copieAperte(v.chat)).toList()) {
-          if (v.nuovo) await (await _laChat(porta)).esci(v.chat);
+          if (v.nuovo && !daLasciare.contains(v.chat)) daLasciare.add(v.chat);
           v.stato = 'arrivato';
+          finite = true;
+        }
+        if (finite) {
           _salva();
           notifyListeners();
+          await controllaUscite();
         }
       } catch (e) {
         diag('fila $bot: uscita da un canale non riuscita ($e)');
@@ -732,16 +838,26 @@ class FilaBot extends ChangeNotifier {
     final e = await chat.chiediSerie(v.titolo);
     if (e.stato == 'altro') return 'assente';
     if (!e.ok) return e.stato;
-    final c = await chat.entraNuovo(e.invito);
+    final c = await chat.entraNuovo(e.invito, entrato: _entrato);
     v
       ..chat = c.id
-      ..nuovo = c.nuovo;
+      // Anche se al tentativo di prima ci era entrata l'app e qualcosa e'
+      // andato storto: ora risulta iscritta, ma il canale non e' della persona.
+      ..nuovo = c.nuovo || daLasciare.contains(c.id);
     _salva();
     _fase('bot.queue.copy', v.titolo);
-    final n = await _copia(c.id, c.name, verso!.id);
-    if (n > 0) return 'in_copia';
+    final int n;
+    try {
+      n = await _copia(c.id, c.name, verso!.id);
+    } finally {
+      _entrando.remove(c.id);
+    }
+    if (n > 0) {
+      _guardaUscite();
+      return 'in_copia';
+    }
     // Niente da copiare: c'era gia' tutto.
-    if (c.nuovo) await chat.esci(c.id);
+    await _esciSubito(chat, c.id);
     return 'saltato';
   }
 

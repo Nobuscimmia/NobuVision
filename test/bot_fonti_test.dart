@@ -378,6 +378,16 @@ void main() {
       copiaAperta = false;
       await tester.runAsync(() => file['seriandotv_elenco_bot']!.controllaUscite());
       expect(tg.richieste.where((r) => r['@type'] == 'leaveChat').single['chat_id'], -1009);
+      // «Esci dai canali delle serie gia' copiate»: si trova, chiede prima, e
+      // qui non resta niente da lasciare (da quello copiato e' gia' uscita).
+      file['seriandotv_elenco_bot']!.pausaControllo = Duration.zero;
+      await tester.ensureVisible(find.byKey(const Key('bot-esci-copiati')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('bot-esci-copiati')));
+      await finche(find.byKey(const Key('esci-nessuno')));
+      await scatta('seriando-esci');
+      await tester.tap(find.text('Chiudi'));
+      await tester.pump(const Duration(milliseconds: 300));
 
       if (dove == 'telefono') {
         await tester.pageBack();

@@ -57,58 +57,74 @@ class TgFinto implements TelegramCanale {
       '@type': 'message',
       'id': id,
       'chat_id': c,
-      if (replyTo != 0)
-        'reply_to': {'@type': 'messageReplyToMessage', 'chat_id': c, 'message_id': replyTo},
+      if (replyTo != 0) 'reply_to': {'@type': 'messageReplyToMessage', 'chat_id': c, 'message_id': replyTo},
       'content': content,
     });
     return id;
   }
 
-  int video(int c, String nome, {String testo = '', int byte = 5000000, int replyTo = 0, String? doc}) =>
-      metti(c, {
-        '@type': 'messageVideo',
-        'caption': {'text': testo},
-        'video': {
-          'file_name': nome,
-          'mime_type': 'video/x-matroska',
-          'duration': 5400,
-          'video': {'id': 1, 'size': byte, 'remote': {'unique_id': doc ?? 'doc$nome$byte'}},
-        },
-      }, replyTo: replyTo);
+  int video(int c, String nome, {String testo = '', int byte = 5000000, int replyTo = 0, String? doc}) => metti(c, {
+    '@type': 'messageVideo',
+    'caption': {'text': testo},
+    'video': {
+      'file_name': nome,
+      'mime_type': 'video/x-matroska',
+      'duration': 5400,
+      'video': {
+        'id': 1,
+        'size': byte,
+        'remote': {'unique_id': doc ?? 'doc$nome$byte'},
+      },
+    },
+  }, replyTo: replyTo);
 
-  int canzone(int c, String artista, String titolo,
-          {String nome = '', int secondi = 200, String testo = '', int replyTo = 0, String? doc}) =>
-      metti(c, {
-        '@type': 'messageAudio',
-        'caption': {'text': testo},
-        'audio': {
-          'file_name': nome.isEmpty ? '$titolo.mp3' : nome,
-          'mime_type': 'audio/mpeg',
-          'title': titolo,
-          'performer': artista,
-          'duration': secondi,
-          'audio': {'id': 2, 'size': secondi * 40000, 'remote': {'unique_id': doc ?? 'doc$artista$titolo$secondi'}},
-        },
-      }, replyTo: replyTo);
+  int canzone(
+    int c,
+    String artista,
+    String titolo, {
+    String nome = '',
+    int secondi = 200,
+    String testo = '',
+    int replyTo = 0,
+    String? doc,
+  }) => metti(c, {
+    '@type': 'messageAudio',
+    'caption': {'text': testo},
+    'audio': {
+      'file_name': nome.isEmpty ? '$titolo.mp3' : nome,
+      'mime_type': 'audio/mpeg',
+      'title': titolo,
+      'performer': artista,
+      'duration': secondi,
+      'audio': {
+        'id': 2,
+        'size': secondi * 40000,
+        'remote': {'unique_id': doc ?? 'doc$artista$titolo$secondi'},
+      },
+    },
+  }, replyTo: replyTo);
 
   int archivio(int c, String nome, {String testo = '', int byte = 1000}) => metti(c, {
-        '@type': 'messageDocument',
-        'caption': {'text': testo},
-        'document': {
-          'file_name': nome,
-          'mime_type': 'application/octet-stream',
-          'document': {'id': 3, 'size': byte, 'remote': {'unique_id': 'doc$nome'}},
-        },
-      });
+    '@type': 'messageDocument',
+    'caption': {'text': testo},
+    'document': {
+      'file_name': nome,
+      'mime_type': 'application/octet-stream',
+      'document': {
+        'id': 3,
+        'size': byte,
+        'remote': {'unique_id': 'doc$nome'},
+      },
+    },
+  });
 
   int scheda(int c, String testo) => metti(c, {
-        '@type': 'messagePhoto',
-        'caption': {'text': testo},
-        'photo': {'sizes': const []},
-      });
+    '@type': 'messagePhoto',
+    'caption': {'text': testo},
+    'photo': {'sizes': const []},
+  });
 
-  Future<CanaleLetto> leggi(int c,
-      {void Function(int, int)? onProgress, bool Function()? interrotto}) async {
+  Future<CanaleLetto> leggi(int c, {void Function(int, int)? onProgress, bool Function()? interrotto}) async {
     if (protetti.contains(c)) return const CanaleLetto([], [], protetto: true);
     final f = <TgMedia>[], s = <TgCard>[], a = <TgMedia>[];
     for (final m in (chat[c] ?? const []).reversed) {
@@ -128,8 +144,14 @@ class TgFinto implements TelegramCanale {
   String testo(Map<String, dynamic> m) => ((m['content'] as Map)['caption'] as Map)['text'] as String;
 
   @override
-  Future<int> copia({required int da, required int msg, required int verso, int rispondiA = 0,
-      bool silenzioso = true, String? testo}) async {
+  Future<int> copia({
+    required int da,
+    required int msg,
+    required int verso,
+    int rispondiA = 0,
+    bool silenzioso = true,
+    String? testo,
+  }) async {
     final m = (chat[da] ?? const []).where((x) => x['id'] == msg).firstOrNull;
     if (m == null) throw const MessaggioSparito('Message not found');
     final c = (jsonDecode(jsonEncode(m['content'])) as Map).cast<String, dynamic>();
@@ -173,38 +195,37 @@ const _tmdb = <(int, bool, String, String, int, String)>[
 ];
 
 http.Client tmdbFinto() => MockClient((r) async {
-      http.Response j(Object o) =>
-          http.Response.bytes(utf8.encode(jsonEncode(o)), 200,
-              headers: {'content-type': 'application/json;charset=utf-8'});
-      final s = r.url.pathSegments; // 3, search|movie|tv, ...
-      Map<String, dynamic> voce((int, bool, String, String, int, String) x) => {
-            'id': x.$1,
-            x.$2 ? 'name' : 'title': x.$3,
-            x.$2 ? 'original_name' : 'original_title': x.$4,
-            x.$2 ? 'first_air_date' : 'release_date': '${x.$5}-05-05',
-            'overview': 'Trama di ${x.$3}.',
-            'genres': [
-              {'id': 1, 'name': x.$6}
-            ],
-          };
-      if (s[1] == 'search') {
-        final q = r.url.queryParameters['query']!.toLowerCase();
-        return j({
-          'results': [
-            for (final x in _tmdb)
-              if (x.$2 == (s[2] == 'tv') && q.contains(x.$3.toLowerCase().split(' ').last)) voce(x)
-          ]
-        });
-      }
-      if (s.length > 3 && s[3] == 'season') {
-        return j({
-          'episodes': [
-            for (var i = 1; i < 9; i++) {'episode_number': i, 'name': 'Titolo $i'}
-          ]
-        });
-      }
-      return j(voce(_tmdb.firstWhere((x) => '${x.$1}' == s[2])));
+  http.Response j(Object o) =>
+      http.Response.bytes(utf8.encode(jsonEncode(o)), 200, headers: {'content-type': 'application/json;charset=utf-8'});
+  final s = r.url.pathSegments; // 3, search|movie|tv, ...
+  Map<String, dynamic> voce((int, bool, String, String, int, String) x) => {
+    'id': x.$1,
+    x.$2 ? 'name' : 'title': x.$3,
+    x.$2 ? 'original_name' : 'original_title': x.$4,
+    x.$2 ? 'first_air_date' : 'release_date': '${x.$5}-05-05',
+    'overview': 'Trama di ${x.$3}.',
+    'genres': [
+      {'id': 1, 'name': x.$6},
+    ],
+  };
+  if (s[1] == 'search') {
+    final q = r.url.queryParameters['query']!.toLowerCase();
+    return j({
+      'results': [
+        for (final x in _tmdb)
+          if (x.$2 == (s[2] == 'tv') && q.contains(x.$3.toLowerCase().split(' ').last)) voce(x),
+      ],
     });
+  }
+  if (s.length > 3 && s[3] == 'season') {
+    return j({
+      'episodes': [
+        for (var i = 1; i < 9; i++) {'episode_number': i, 'name': 'Titolo $i'},
+      ],
+    });
+  }
+  return j(voce(_tmdb.firstWhere((x) => '${x.$1}' == s[2])));
+});
 
 void main() {
   if (Platform.isWindows) {
@@ -217,10 +238,9 @@ void main() {
   late ChannelAdmin admin;
   late CopiaCanali copia;
 
-  ChannelAdmin motore() => ChannelAdmin(
-      cartella: p.join(dir.path, 'lavori'), tg: tg, passo: Duration.zero, attese: const [0]);
-  CopiaCanali nuova() =>
-      CopiaCanali(principale: repo, chiaveTmdb: () => 'k', leggi: tg.leggi, admin: admin);
+  ChannelAdmin motore() =>
+      ChannelAdmin(cartella: p.join(dir.path, 'lavori'), tg: tg, passo: Duration.zero, attese: const [0]);
+  CopiaCanali nuova() => CopiaCanali(principale: repo, chiaveTmdb: () => 'k', leggi: tg.leggi, admin: admin);
 
   setUp(() async {
     await I18n.instance.load('it');
@@ -246,7 +266,11 @@ void main() {
     } catch (_) {}
   });
 
-  int verso(TitoloDisco x) => x.film ? film : tipoTitolo(x.media) == 'anime' ? anime : serie;
+  int verso(TitoloDisco x) => x.film
+      ? film
+      : tipoTitolo(x.media) == 'anime'
+      ? anime
+      : serie;
 
   Future<List<TitoloDisco>> elenco() async {
     await gia.rileggi();
@@ -256,14 +280,21 @@ void main() {
   }
 
   Future<PianoCopia> piano(Iterable<TitoloDisco> t) => copia.prepara(
-      [for (final x in t) if (x.quanti > 0) x], da: altro, nome: 'Altro', verso: verso);
+    [
+      for (final x in t)
+        if (x.quanti > 0) x,
+    ],
+    da: altro,
+    nome: 'Altro',
+    verso: verso,
+  );
 
   /// Il canale di arrivo riletto come fa l'app: «Titolo S1E2» o «Titolo».
   Future<Set<String>> riletto(int c) async {
     final l = await tg.leggi(c);
     return {
       for (final s in scannedFromChannel(trovati: l.file, schede: l.schede))
-        '${s.title}${s.isEpisode ? ' S${s.season}E${s.episode}' : ''}${s.parts.length > 1 ? ' x${s.parts.length}' : ''}'
+        '${s.title}${s.isEpisode ? ' S${s.season}E${s.episode}' : ''}${s.parts.length > 1 ? ' x${s.parts.length}' : ''}',
     };
   }
 
@@ -284,17 +315,22 @@ void main() {
     riempi();
     final prima = jsonEncode(tg.chat[altro]);
     final t = await elenco();
-    expect({for (final x in t) '${x.media.title} ${x.quanti}/${x.file.length} ${x.sicuro}'}, {
-      'Barbie 1/1 true', 'Oceania 1/1 true', 'Oceania 0/1 true', 'Titanic 1/1 true', //
-      'Dark 3/3 true', "L'attacco dei giganti 3/3 true",
-    });
+    expect(
+      {for (final x in t) '${x.media.title} ${x.quanti}/${x.file.length} ${x.sicuro}'},
+      {
+        'Barbie 1/1 true', 'Oceania 1/1 true', 'Oceania 0/1 true', 'Titanic 1/1 true', //
+        'Dark 3/3 true', "L'attacco dei giganti 3/3 true",
+      },
+    );
     final pi = await piano(t);
     expect((pi.file, pi.giaLi, pi.lavori.length), (9, 0, 3));
     expect(await admin.copiaDaCanale(pi.lavori), EsitoLavoro.fatto);
 
     expect(await riletto(film), {'Barbie', 'Oceania', 'Titanic x2'});
     expect(await riletto(serie), {'Dark S1E1', 'Dark S1E2', 'Dark S1E3'});
-    expect(await riletto(anime), {for (final i in [1, 2, 3]) "L'attacco dei giganti S1E$i"});
+    expect(await riletto(anime), {
+      for (final i in [1, 2, 3]) "L'attacco dei giganti S1E$i",
+    });
 
     // Una scheda sola per titolo, e ogni file le risponde.
     final s = await tg.leggi(serie);
@@ -316,7 +352,9 @@ void main() {
   test('rifacendolo non copia niente due volte, e le puntate nuove vanno sotto la stessa scheda', () async {
     riempi();
     await admin.copiaDaCanale((await piano(await elenco())).lavori);
-    final quanti = {for (final c in [film, serie, anime]) c: tg.chat[c]!.length};
+    final quanti = {
+      for (final c in [film, serie, anime]) c: tg.chat[c]!.length,
+    };
 
     // L'indice dell'app non sa ancora niente: ci pensa la lettura del canale.
     await copia.chiudi();
@@ -339,14 +377,80 @@ void main() {
     expect(await riletto(serie), contains('Dark S1E4'));
   });
 
+  // «Sta caricando di nuovo i file che aveva gia' caricato: Daredevil,
+  // Euphoria, Mandalorian… avevamo detto niente doppioni» (28 dicembre 2026).
+  test(
+    'chiesta due volte mentre la prima copia aspetta il turno: niente doppioni, neanche da un altro canale',
+    () async {
+      for (var i = 1; i <= 3; i++) {
+        tg.video(altro, 'Dark.S01E0$i.1080p.mkv', byte: 2000000 + i);
+      }
+      final uno = await piano(await elenco());
+      expect(uno.file, 3);
+      // In fila dietro a un'altra copia: non ancora fatta.
+      uno.lavori.forEach(admin.salva);
+      await copia.chiudi();
+      copia = nuova();
+      // Come la fila di SeriAndo: i titoli del canale, senza la finestra che li segna.
+      final serieSole = [
+        for (final x in await copia.titoli(altro))
+          if (!x.film && x.sicuro) x,
+      ];
+      final due = await copia.prepara(serieSole, da: altro, nome: 'Altro', verso: verso);
+      expect((due.file, due.giaLi), (0, 3));
+      expect(due.lavori, isEmpty);
+
+      // La stessa serie da un altro canale (altri file): solo la puntata che manca.
+      const terzo = -100424242;
+      tg
+        ..video(terzo, 'Dark.S01E02.720p.mkv', byte: 999)
+        ..video(terzo, 'Dark.S01E04.720p.mkv', byte: 998);
+      await copia.chiudi();
+      copia = nuova();
+      await gia.rileggi();
+      final t = [
+        for (final x in await copia.titoli(terzo))
+          if (!x.film && x.sicuro) x,
+      ];
+      final tre = await copia.prepara(t, da: terzo, nome: 'Terzo', verso: verso);
+      expect((tre.file, tre.giaLi), (1, 1));
+
+      await admin.copiaDaCanale([...uno.lavori, ...tre.lavori]);
+      expect(await riletto(serie), {'Dark S1E1', 'Dark S1E2', 'Dark S1E3', 'Dark S1E4'});
+      expect(tg.chat[serie]!.where((m) => tg.testo(m).startsWith('Dark S01E02')).length, 1);
+    },
+  );
+
+  test(
+    'due copie uguali gia in fila (da prima della correzione): ogni file passa una volta, una scheda sola',
+    () async {
+      for (var i = 1; i <= 3; i++) {
+        tg.video(altro, 'Dark.S01E0$i.1080p.mkv', byte: 2000000 + i);
+      }
+      final uno = (await piano(await elenco())).lavori.single;
+      // La stessa copia preparata una seconda volta, come faceva la 0.4.24.
+      final due = LavoroCanale.fromJson(
+        (jsonDecode(jsonEncode(uno.toJson())) as Map<String, dynamic>)..['id'] = '${uno.id}_bis',
+      );
+      expect(await admin.copiaDaCanale([uno, due]), EsitoLavoro.fatto);
+      expect(await riletto(serie), {'Dark S1E1', 'Dark S1E2', 'Dark S1E3'});
+      expect(tg.chat[serie]!.length, 4, reason: 'una scheda e tre puntate');
+      expect(admin.lavoriInSospeso(), isEmpty);
+    },
+  );
+
   test('salta quello che l app sa; di un altro canale lo dice e basta', () async {
     Future<int> suCanale(int c, String titolo, String tipo, int anno, [List<int> puntate = const []]) async {
       final id = await repo.upsertRemote(
-          sourceType: 'tg', sourceRef: jsonEncode({'chat': c, puntate.isEmpty ? 'msg' : 'serie': puntate.isEmpty ? 5 : titolo}),
-          libraryId: await repo.ensureLibrary('x$c', 'mixed'), title: titolo, type: tipo, year: anno);
+        sourceType: 'tg',
+        sourceRef: jsonEncode({'chat': c, puntate.isEmpty ? 'msg' : 'serie': puntate.isEmpty ? 5 : titolo}),
+        libraryId: await repo.ensureLibrary('x$c', 'mixed'),
+        title: titolo,
+        type: tipo,
+        year: anno,
+      );
       for (final n in puntate) {
-        await repo.upsertRemoteEpisode(
-            mediaId: id, sourceRef: '{"chat":$c,"msg":${900 + n}}', season: 1, episode: n);
+        await repo.upsertRemoteEpisode(mediaId: id, sourceRef: '{"chat":$c,"msg":${900 + n}}', season: 1, episode: n);
       }
       return id;
     }
@@ -370,7 +474,11 @@ void main() {
     final l = await tg.leggi(altro);
     MetadataService.instance.init(repo, () => 'k');
     await indicizzaCanale(
-        repo: repo, libraryId: await repo.ensureLibrary('altro', 'mixed'), trovati: l.file, schede: l.schede);
+      repo: repo,
+      libraryId: await repo.ensureLibrary('altro', 'mixed'),
+      trovati: l.file,
+      schede: l.schede,
+    );
     var chieste = 0;
     copia.metadati.client = MockClient((_) async {
       chieste++;
@@ -437,7 +545,10 @@ void main() {
   });
 
   test('un film sconosciuto tiene la scheda del suo canale; una puntata sola e una puntata', () async {
-    final s = tg.scheda(altro, 'Il mio corto (2019)\n\nUna trama abbastanza lunga da essere davvero presa come una trama vera.');
+    final s = tg.scheda(
+      altro,
+      'Il mio corto (2019)\n\nUna trama abbastanza lunga da essere davvero presa come una trama vera.',
+    );
     tg.video(altro, 'xx_corto.mkv', replyTo: s);
     tg.video(altro, 'Dark.S01E02.mkv');
     final t = await elenco();
@@ -476,9 +587,14 @@ void main() {
 
       // Il pulsante si vede davvero, dentro un canale.
       TelegramScreen.daAprire.value = film;
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(
+        MaterialApp(
           theme: NobuTheme.dark(),
-          home: Scaffold(body: TelegramScreen(repo: repo, state: AppState()))));
+          home: Scaffold(
+            body: TelegramScreen(repo: repo, state: AppState()),
+          ),
+        ),
+      );
       await aspetta(() => find.byKey(const Key('copia-canale')).evaluate().isNotEmpty);
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('copia-canale')).hitTestable(), findsOneWidget);
@@ -489,8 +605,10 @@ void main() {
         if (foto != null) {
           for (final (fam, f) in [
             ('Roboto', r'C:\Windows\Fonts\segoeui.ttf'),
-            ('MaterialIcons',
-                '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'),
+            (
+              'MaterialIcons',
+              '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+            ),
           ]) {
             if (File(f).existsSync()) {
               await (FontLoader(fam)..addFont(File(f).readAsBytes().then(ByteData.sublistView))).load();
@@ -501,33 +619,37 @@ void main() {
         tg.video(altro, 'video_2023.mp4');
       });
       EsitoDisco? e;
-      await tester.pumpWidget(RepaintBoundary(
-        key: chiave,
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: NobuTheme.dark(),
-          home: Scaffold(
-            body: Builder(
-              builder: (c) => Column(children: [
-                TextButton(
-                  onPressed: () async => e = await showDialog<EsitoDisco>(
-                    context: c,
-                    builder: (_) => CaricaDisco(
-                      repo: repo,
-                      state: AppState(),
-                      canale: (id: film, name: 'I film'),
-                      scegliCanale: (_) async => (id: serie, name: 'Le serie'),
-                      origine: OrigineCanale(nuova(), (id: altro, name: 'Altro'), gia: gia),
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: chiave,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: NobuTheme.dark(),
+            home: Scaffold(
+              body: Builder(
+                builder: (c) => Column(
+                  children: [
+                    TextButton(
+                      onPressed: () async => e = await showDialog<EsitoDisco>(
+                        context: c,
+                        builder: (_) => CaricaDisco(
+                          repo: repo,
+                          state: AppState(),
+                          canale: (id: film, name: 'I film'),
+                          scegliCanale: (_) async => (id: serie, name: 'Le serie'),
+                          origine: OrigineCanale(nuova(), (id: altro, name: 'Altro'), gia: gia),
+                        ),
+                      ),
+                      child: const Text('apri'),
                     ),
-                  ),
-                  child: const Text('apri'),
+                    CopieInCorso(motore: admin),
+                  ],
                 ),
-                CopieInCorso(motore: admin),
-              ]),
+              ),
             ),
           ),
         ),
-      ));
+      );
       await tester.tap(find.text('apri'));
       await aspetta(() => find.byKey(const Key('disco-vai')).evaluate().isNotEmpty);
       await tester.pumpAndSettle();
@@ -559,7 +681,9 @@ void main() {
       expect(find.textContaining('Altro'), findsNothing);
       await tester.runAsync(() async {
         expect(await riletto(film), hasLength(6), reason: 'gli anime erano rimasti sul canale aperto');
-        expect(await riletto(serie), {for (final i in [1, 2, 3]) 'Dark S1E$i'});
+        expect(await riletto(serie), {
+          for (final i in [1, 2, 3]) 'Dark S1E$i',
+        });
       });
     });
   }
