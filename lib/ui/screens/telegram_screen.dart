@@ -18,6 +18,8 @@ import 'cerca_canali.dart';
 import 'channel_tools.dart';
 import 'library_screen.dart';
 import 'musica_liste.dart';
+import '../widgets/carica_disco.dart';
+import '../widgets/copia_canale.dart';
 import '../widgets/musica_per_artista.dart';
 import '../widgets/poster_card.dart';
 import '../widgets/screen_header.dart';
@@ -435,7 +437,10 @@ class _TelegramScreenState extends State<TelegramScreen> {
                   title: t('nav.telegram'),
                   subtitle: t('tg.channels', {'n': canali.length}),
                   actions: [
-                    if (canali.isNotEmpty) _tastoCerca(canali),
+                    if (canali.isNotEmpty) ...[
+                      _tastoCerca(canali),
+                      _tastoCopia(),
+                    ],
                     TextButton.icon(
                       onPressed: _scegliDaIscritti,
                       icon: const Icon(Icons.list_rounded, size: 18),
@@ -453,6 +458,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
             if (_messaggio.isNotEmpty)
               SliverToBoxAdapter(child: _statoLavoro()),
             const SliverToBoxAdapter(child: RiordinoInCorso()),
+            const SliverToBoxAdapter(child: CopieInCorso()),
             if (canali.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -633,6 +639,14 @@ class _TelegramScreenState extends State<TelegramScreen> {
         label: Text(t('nav.search')),
       );
 
+  Widget _tastoCopia([Canale? verso]) => OutlinedButton.icon(
+        key: const Key('copia-canale'),
+        onPressed: () =>
+            copiaDaCanale(context, repo: widget.repo, state: widget.state, canale: verso),
+        icon: const Icon(Icons.forward_to_inbox_rounded, size: 18),
+        label: Text(t('copy.btn')),
+      );
+
   Widget _vistaCanale(TgChannel c) {
     return StreamBuilder<List<MediaItem>>(
       stream: widget.repo.watchMedia(libraryId: c.libraryId),
@@ -663,6 +677,16 @@ class _TelegramScreenState extends State<TelegramScreen> {
                         icon: const Icon(Icons.album_rounded, size: 18),
                         label: Text(t('music.reorg')),
                       ),
+                    OutlinedButton.icon(
+                      key: const Key('carica-disco'),
+                      onPressed: () => caricaDalDisco(context,
+                          repo: widget.repo,
+                          state: widget.state,
+                          canale: (id: c.chatId, name: c.title)),
+                      icon: const Icon(Icons.drive_folder_upload_rounded, size: 18),
+                      label: Text(t('disk.btn.channel')),
+                    ),
+                    _tastoCopia((id: c.chatId, name: c.title)),
                     FilledButton.icon(
                       onPressed: _occupato ? null : () => _indicizza(c),
                       icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -675,6 +699,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
             if (_messaggio.isNotEmpty)
               SliverToBoxAdapter(child: _statoLavoro()),
             if (musica) SliverToBoxAdapter(child: RiordinoInCorso(chat: c.chatId)),
+            SliverToBoxAdapter(child: CopieInCorso(chat: c.chatId)),
             if (musica) SliverToBoxAdapter(child: _cercaAlbum(c)),
             if (items.isEmpty)
               SliverFillRemaining(
@@ -696,13 +721,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
               SliverPadding(
                 padding: const EdgeInsets.all(24),
                 sliver: SliverGrid(
-                  gridDelegate:
-                      const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 170,
-                    mainAxisSpacing: 18,
-                    crossAxisSpacing: 14,
-                    childAspectRatio: 2 / 3.8,
-                  ),
+                  gridDelegate: const GrigliaCopertine(),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) => PosterCard(
                         media: items[i], repo: widget.repo, width: 170),

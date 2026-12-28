@@ -13,8 +13,12 @@ library;
 import 'dart:io';
 
 import '../../core/diag.dart';
+import '../../core/i18n.dart';
+import '../../data/repository.dart';
+import '../../downloads/ffmpeg.dart';
 import '../scanned.dart';
 import '../telegram/naming.dart';
+import 'riconosci.dart';
 
 /// Estensioni riconosciute, per tipo di contenuto.
 const estensioniLocali = <String, String>{
@@ -43,6 +47,19 @@ bool daIgnorare(String nomeFile) {
   return RegExp(r'\b(sample|trailer|proof|rarbg|screens?)\b').hasMatch(n);
 }
 
+/// Cartelle in cui non si entra: il cestino di Windows (ci sono dentro i film
+/// CANCELLATI, coi nomi a caso), quelle di sistema, e gli extra dei film.
+bool cartellaDaSaltare(String nome) {
+  final n = nome.trim().toLowerCase();
+  return n.startsWith(r'$') ||
+      n.startsWith('.') ||
+      const {
+        'system volume information', 'lost+found', 'recycler', 'found.000', //
+        'extra', 'extras', 'featurettes', 'bonus', 'contenuti speciali', 'behind the scenes',
+        'deleted scenes', 'sample', 'samples', 'trailer', 'trailers',
+      }.contains(n);
+}
+
 class LocalScanner {
   LocalScanner._();
   static final instance = LocalScanner._();
@@ -57,11 +74,25 @@ class LocalScanner {
     int profondita = 6,
     void Function(int trovati)? onProgress,
     bool Function()? interrotto,
+
+    /// Quanto dura un video: distingue una saga di film numerati da una serie.
+    Future<Duration?> Function(String percorso)? durata,
   }) async {
     final out = <ScannedItem>[];
+    final video = <VideoTrovato>[];
+    final visti = <String>{}; // una cartella scelta due volte, o dentro l'altra
     for (final c in cartelle) {
-      await _scendi(Directory(c), profondita, out, onProgress, interrotto);
+      await _scendi(Directory(c), profondita, interrotto, (percorso) {
+        if (!visti.add(percorso)) return;
+        final item = leggiFile(percorso);
+        if (item == null) return;
+        // I video si riconoscono tutti insieme, guardando anche le cartelle.
+        item.type == 'movie' ? video.add((percorso: percorso, radice: c)) : out.add(item);
+        final n = out.length + video.length;
+        if (n % 25 == 0) onProgress?.call(n);
+      });
     }
+    out.addAll(await riconosciVideo(video, durata: durata, interrotto: interrotto));
     diag('file locali: ${out.length} file riconosciuti');
     return out;
   }
@@ -69,9 +100,8 @@ class LocalScanner {
   Future<void> _scendi(
     Directory dir,
     int restano,
-    List<ScannedItem> out,
-    void Function(int)? onProgress,
     bool Function()? interrotto,
+    void Function(String percorso) trovato,
   ) async {
     if (restano < 0 || !dir.existsSync()) return;
     if (interrotto?.call() ?? false) return;
@@ -79,14 +109,11 @@ class LocalScanner {
       await for (final e in dir.list(followLinks: false)) {
         if (interrotto?.call() ?? false) return;
         if (e is Directory) {
-          await _scendi(e, restano - 1, out, onProgress, interrotto);
+          final nome = e.path.split(RegExp(r'[\\/]')).last;
+          if (!cartellaDaSaltare(nome)) await _scendi(e, restano - 1, interrotto, trovato);
           continue;
         }
-        if (e is! File) continue;
-        final item = leggiFile(e.path);
-        if (item == null) continue;
-        out.add(item);
-        if (out.length % 25 == 0) onProgress?.call(out.length);
+        if (e is File) trovato(e.path);
       }
     } on FileSystemException catch (err) {
       // Cartelle di sistema senza permessi: si saltano, non si fallisce.
@@ -116,4 +143,34 @@ class LocalScanner {
       langs: langsOf(percorso.split(RegExp(r'[\\/]')).last),
     );
   }
+}
+
+/// Legge le [cartelle] e mette in libreria quello che trova, con poster e
+/// trame. Ritorna il conto e i percorsi trovati. [onTesto]: a che punto e'.
+Future<({IndexResult esito, Set<String> percorsi})> leggiCartelle(
+  MediaRepository repo,
+  List<String> cartelle, {
+  required void Function(String testo) onTesto,
+  bool Function()? interrotto,
+}) async {
+  onTesto(t('local.scanning', {'n': 0}));
+  final trovati = await LocalScanner.instance.scansiona(
+    cartelle,
+    interrotto: interrotto,
+    onProgress: (n) => onTesto(t('local.scanning', {'n': n})),
+    durata: (f) async => (await Ffmpeg.instance.info(f))?.duration,
+  );
+  onTesto(t('tg.organizing', {'n': trovati.length}));
+  final esito = await indicizzaTrovati(
+    repo: repo,
+    libraryId: await repo.ensureLibrary(t('nav.local'), 'local'),
+    sourceType: 'file',
+    trovati: trovati,
+    // Una serie sul disco si riconosce dal nome, non da un id: la chiave
+    // del gruppo e' gia' univoca fra i file locali.
+    seriesRef: (chiave) => 'serie:$chiave',
+    onProgress: (fatti, totale) =>
+        onTesto(t('tg.organizing.n', {'n': fatti, 'tot': totale})),
+  );
+  return (esito: esito, percorsi: {for (final x in trovati) x.ref});
 }

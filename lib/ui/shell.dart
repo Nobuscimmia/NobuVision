@@ -272,6 +272,7 @@ class _ShellState extends State<Shell> with WindowListener {
       NewsTarget.catalog => 2,
       NewsTarget.telegram => 3,
       NewsTarget.requests => 4,
+      NewsTarget.local => 5,
       NewsTarget.verify => 8,
       NewsTarget.remote => 9,
       NewsTarget.trash => 10,

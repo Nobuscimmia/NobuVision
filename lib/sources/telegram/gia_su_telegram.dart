@@ -239,12 +239,14 @@ class GiaSuTelegram extends ChangeNotifier {
   /// fonte non lo dice, e va bene un film o una serie. [anno] 0 = non si sa.
   /// [ultimoAnno]: di una serie si sa solo quando e' andata in onda l'ULTIMA
   /// volta. [dueLingue]: la fonte tiene il doppiato in una scheda a parte.
+  /// [dove]: solo in questi canali.
   Trovato? cerca(
     String titolo, {
     String? tipo,
     int anno = 0,
     int ultimoAnno = 0,
     bool dueLingue = false,
+    bool Function(int chat)? dove,
   }) {
     final voci = _perNome[nomeDaConfrontare(titolo)];
     if (voci == null) return null;
@@ -253,6 +255,7 @@ class GiaSuTelegram extends ChangeNotifier {
     final ita = eInItaliano(titolo);
     Trovato? forse;
     for (final v in voci) {
+      if (dove != null && !dove(v.chat)) continue;
       if (famiglia == null ? v.famiglia == FamigliaTitolo.manga : v.famiglia != famiglia) {
         continue;
       }

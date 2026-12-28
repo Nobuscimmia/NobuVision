@@ -148,6 +148,21 @@ NameInfo parseName(String grezzo) {
   );
 }
 
+/// La sigla «S01E02» / «1x02» / «Stagione 1 Episodio 2» in un nome, e dove
+/// comincia. null se la stagione non c'e' scritta.
+({int season, int episode, int start})? parseEpisodeCode(String nome) {
+  for (final schema in _schemiEpisodio) {
+    final m = schema.firstMatch(nome);
+    if (m == null) continue;
+    return (season: int.parse(m.group(1)!), episode: int.parse(m.group(2)!), start: m.start);
+  }
+  return null;
+}
+
+/// Un pezzo di nome senza sigle, parentesi e punti al posto degli spazi.
+/// Vuoto se non resta niente.
+String cleanTitle(String pezzo) => _ripulisci(pezzo);
+
 /// «Titolo Cap 017», «Titolo - Capitolo 12», «Titolo ch.5», «Titolo Vol 2 Cap
 /// 14»: il capitolo di un manga. E' il nome che l'app da' ai capitoli che
 /// carica su un canale. null se nel nome non c'e' scritto un capitolo.

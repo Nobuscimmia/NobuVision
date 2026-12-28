@@ -11,7 +11,7 @@ import 'paths.dart';
 /// Impostazioni persistenti (lingua, modalità TV, domini, qualità) salvate
 /// come JSON in [appDir] — che vale su desktop E su Android/iOS.
 class AppState extends ChangeNotifier {
-  static const appVersion = '0.4.21';
+  static const appVersion = '0.4.22';
 
   File? _file;
   Map<String, dynamic> _data = {};
@@ -25,6 +25,24 @@ class AppState extends ChangeNotifier {
   /// restano dove sono, l'app non copia niente.
   List<String> get localFolders =>
       ((_data['local_folders'] as List?) ?? const []).cast<String>();
+
+  /// Dove vanno i film ('film'), le serie ('serie') e gli anime ('anime')
+  /// caricati dal disco o copiati da un altro canale:
+  /// l'ultimo canale scelto.
+  ({int id, String name})? canaleDisco(String cosa) {
+    final c = (_data['disk_channels'] as Map?)?[cosa];
+    return c is Map && c['id'] is num
+        ? (id: (c['id'] as num).toInt(), name: '${c['name'] ?? ''}')
+        : null;
+  }
+
+  Future<void> setCanaleDisco(String cosa, ({int id, String name}) canale) async {
+    _data['disk_channels'] = {
+      ...?(_data['disk_channels'] as Map?),
+      cosa: {'id': canale.id, 'name': canale.name},
+    };
+    await _save();
+  }
 
   /// Credenziali dell'APPLICAZIONE Telegram (my.telegram.org), non dell'utente:
   /// identificano l'app, non l'account. Il numero e il codice li digita

@@ -360,6 +360,14 @@ class TelegramUploader {
           if (e.key.startsWith('$chatId|')) e.key.substring('$chatId|'.length): e.value,
       };
 
+  /// La scheda di [opera] su [chatId] l'ha pubblicata qualcun altro (una copia
+  /// da un canale): i prossimi file rispondono a quella.
+  void ricordaScheda(int chatId, String opera, int messaggio) {
+    if (_leggiSchede()['$chatId|$opera'] == messaggio) return;
+    _leggiSchede()['$chatId|$opera'] = messaggio;
+    _salvaSchede();
+  }
+
   /// La scheda [vecchia] e' stata ripubblicata (il canale e' stato
   /// riordinato): da adesso i file nuovi rispondono a [nuova].
   void schedaSpostata(int chatId, int vecchia, int nuova) {
@@ -619,10 +627,19 @@ class TelegramUploader {
     final nomeVero = telegramFileName(base, ext);
     for (var i = 0; i < pezzi; i++) {
       if (interrotto?.call() ?? false) return EsitoUpload.annullato;
-      final pezzo = File(p.join(
-          f.parent.path, '$nomeVero.${(i + 1).toString().padLeft(3, '0')}'));
+      final nomePezzo = '$nomeVero.${(i + 1).toString().padLeft(3, '0')}';
+      var pezzo = File(p.join(f.parent.path, nomePezzo));
       try {
-        await _copiaPezzo(f, pezzo, i * limite, limite);
+        try {
+          await _copiaPezzo(f, pezzo, i * limite, limite);
+        } on FileSystemException catch (e) {
+          // Accanto al file non si puo' scrivere (disco pieno, o in sola
+          // lettura): il pezzo si prepara nella cartella provvisoria.
+          diag('upload: pezzo non scritto accanto al file ($e)');
+          if (pezzo.existsSync()) pezzo.deleteSync();
+          pezzo = File(p.join(Directory.systemTemp.path, nomePezzo));
+          await _copiaPezzo(f, pezzo, i * limite, limite);
+        }
         final esito = await una(pezzo,
             pezzo: true,
             risposta: idScheda,

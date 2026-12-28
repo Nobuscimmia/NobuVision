@@ -248,7 +248,7 @@ void main() {
     });
 
     testWidgets('il tasto «Cerca» sta nella pagina del canale', (tester) async {
-      for (final largo in [390.0, 1100.0]) {
+      for (final largo in [390.0, 600.0, 820.0, 1100.0, 1700.0]) {
         TelegramScreen.daAprire.value = -1;
         await apri(tester, Scaffold(body: TelegramScreen(repo: repo, state: AppState())), misura: Size(largo, 800));
         expect(tester.takeException(), isNull);

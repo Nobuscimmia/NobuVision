@@ -5,6 +5,55 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.22 — 28 dicembre 2026
+
+### Caricare su Telegram i film e le serie di un hard disk
+- In **File locali**, accanto a ogni cartella, c’è **Carica su Telegram…**; aprendo un canale nella
+  sezione **Telegram**, **Carica dal disco…**. Si sceglie la cartella e l’app mostra i titoli trovati con
+  le caselle, il numero di puntate e il peso.
+- **Riconosce** film e serie anche dalle cartelle: «Dark / Stagione 1 / 02 - Bugie.mkv» diventa Dark, stagione
+  1, puntata 2. Ogni titolo sale con la sua scheda, come quelli scaricati dai siti.
+- **Salta quello che c’è già**: i film e le singole puntate già sui canali, i file identici caricati a mano,
+  le copie doppie sul disco (sale la migliore) e quello che è già in coda. Prima di partire rilegge
+  l’elenco del canale.
+- I titoli non riconosciuti, quelli incerti e i video personali (registrazioni dello schermo, telefono)
+  stanno in **Da controllare**: «Tutti» non li prende. **Correggi** permette di scegliere il titolo giusto.
+- Film e serie possono andare in due canali diversi; l’app ricorda la scelta.
+- **Gli originali non si toccano**: non vengono cancellati né spostati. Durante il caricamento un file porta
+  il nome che avrà su Telegram, poi riprende il suo, anche se l’app si chiude a metà.
+- Se il disco si scollega, i suoi file aspettano e ripartono quando torna. In coda fanno a turno con gli
+  scaricamenti e i canali automatici.
+- I film divisi in due file (CD1, CD2) non si caricano: vanno prima uniti.
+
+### Copiare film, serie e anime da un altro canale Telegram
+- In **Telegram**, in alto, c’è **Copia da un altro canale…** (anche dentro ogni canale: lì va tutto in
+  quello aperto). Si sceglie il canale di partenza fra quelli a cui si è iscritti e si spuntano i titoli.
+- La copia la fa **Telegram sui suoi server**: non si scarica e non si ricarica niente. Sul canale di arrivo il
+  file è un messaggio nuovo, **senza «Inoltrato da»**, sotto la scheda del suo titolo e con una didascalia pulita.
+- **Niente doppi**: salta i film e le singole puntate che ci sono già, i file già copiati e i doppioni dentro il
+  canale di partenza (prende il migliore). Prima di copiare rilegge il canale di arrivo. Le puntate nuove
+  vanno sotto la scheda che c’era. Se un titolo sta su un altro canale dell’app lo dice, e si decide.
+- Film, serie e **anime** possono andare in tre canali diversi. Vale anche per **Carica dal disco**.
+- Circa 15 messaggi al minuto. Va avanti in sottofondo, con **Ferma** e **Riprendi**; se l’app si chiude
+  riparte da sola. Il canale di partenza non viene mai toccato.
+- I canali in cui chi li gestisce ha vietato di copiare i contenuti non si possono copiare: l’app lo dice.
+
+### Canali misti e didascalie con la pubblicità
+- «Unisciti a @canale» nella didascalia non diventa più il titolo del film: vale il nome del file.
+- In un canale con film e serie insieme, un film con l’anno nel nome o con la sua scheda non finisce più fra
+  le puntate della serie pubblicata prima, e i film in due tempi (CD1, CD2) restano un film solo.
+
+### Pagine più ordinate a ogni larghezza
+- Se i pulsanti in alto sono tanti vanno su due righe, invece di uscire dal bordo della finestra.
+- Le copertine non vengono più tagliate in basso a certe larghezze.
+
+### Riaprendo l’app si vede il file che sta salendo davvero
+- Se l’app si chiudeva durante un caricamento, alla riapertura Telegram finiva prima quel file, ma in
+  **Scaricati** ne compariva un altro fermo a zero: con un film da 1,5 GB, dieci minuti in cui sembrava
+  che non caricasse più. Ora si parte dal file interrotto, con la sua barra.
+
+---
+
 ## 0.4.21 — 28 dicembre 2026
 
 ### L’app si aggiorna da sola da GitHub

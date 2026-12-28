@@ -258,12 +258,7 @@ class _SearchScreenState extends State<SearchScreen> {
             Expanded(
               child: GridView.builder(
                 padding: const EdgeInsets.all(24),
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 170,
-                  mainAxisSpacing: 18,
-                  crossAxisSpacing: 14,
-                  childAspectRatio: 2 / 3.8,
-                ),
+                gridDelegate: const GrigliaCopertine(),
                 itemCount: results.length,
                 itemBuilder: (_, i) => PosterCard(
                   media: results[i],

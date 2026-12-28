@@ -14,7 +14,7 @@ import '../../core/theme.dart';
 import '../../data/repository.dart';
 import '../../sources/local/local_scanner.dart';
 import '../../sources/registry.dart';
-import '../../sources/scanned.dart';
+import '../widgets/carica_disco.dart';
 import '../widgets/screen_header.dart';
 import 'library_screen.dart';
 
@@ -225,6 +225,12 @@ class _LocalScreenState extends State<LocalScreen> {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 13.5)),
             ),
+            OutlinedButton.icon(
+              key: Key('carica-$percorso'),
+              onPressed: _occupato ? null : () => _caricaSuTelegram(percorso),
+              icon: const Icon(Icons.cloud_upload_rounded, size: 18),
+              label: Text(t('disk.btn')),
+            ),
             IconButton(
               tooltip: t('local.remove'),
               onPressed: _occupato ? null : () => _togliCartella(percorso),
@@ -235,6 +241,9 @@ class _LocalScreenState extends State<LocalScreen> {
       ),
     );
   }
+
+  Future<void> _caricaSuTelegram(String cartella) =>
+      caricaDalDisco(context, repo: widget.repo, state: widget.state, cartella: cartella);
 
   Future<void> _aggiungiCartella() async {
     final scelta = await getDirectoryPath();
@@ -261,34 +270,14 @@ class _LocalScreenState extends State<LocalScreen> {
       _messaggio = t('local.scanning', {'n': 0});
     });
 
-    final trovati = await LocalScanner.instance.scansiona(
+    // La lettura di cartelle profonde dura: uscendo dalla schermata il lavoro
+    // va avanti lo stesso, si protegge solo il `setState`.
+    final (:esito, percorsi: _) = await leggiCartelle(
+      widget.repo,
       _cartelle,
       interrotto: () => _annulla,
-      onProgress: (n) {
-        if (mounted) setState(() => _messaggio = t('local.scanning', {'n': n}));
-      },
-    );
-    // Come per Telegram: la scansione di cartelle profonde dura, e fino a qui
-    // non e' stato scritto niente. Uscendo dalla schermata si perdeva tutto, e
-    // al rientro si ricominciava. Si protegge il `setState`, non il lavoro.
-    if (mounted) {
-      setState(() => _messaggio = t('tg.organizing', {'n': trovati.length}));
-    }
-
-    final lib = await widget.repo.ensureLibrary(t('nav.local'), 'local');
-    final esito = await indicizzaTrovati(
-      repo: widget.repo,
-      libraryId: lib,
-      sourceType: 'file',
-      trovati: trovati,
-      // Una serie sul disco si riconosce dal nome, non da un id: la chiave
-      // del gruppo e' gia' univoca fra i file locali.
-      seriesRef: (chiave) => 'serie:$chiave',
-      onProgress: (fatti, totale) {
-        if (mounted) {
-          setState(() => _messaggio =
-              t('tg.organizing.n', {'n': fatti, 'tot': totale}));
-        }
+      onTesto: (s) {
+        if (mounted) setState(() => _messaggio = s);
       },
     );
     if (!mounted) return;

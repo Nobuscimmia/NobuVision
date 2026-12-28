@@ -12,7 +12,7 @@ scritto in Flutter per Windows e Android.
 
 [**⬇ Scarica per Windows e Android**](../../releases/latest) · [Come si installa](#scaricare-e-installare)
 
-![Versione](https://img.shields.io/badge/versione-0.4.21-E8B84A)
+![Versione](https://img.shields.io/badge/versione-0.4.22-E8B84A)
 ![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
 ![Piattaforme](https://img.shields.io/badge/piattaforme-Windows%20%7C%20Android%20%7C%20Android%20TV-444)
@@ -50,6 +50,8 @@ multipiattaforma.
 | 📖 **Manga da Telegram** | I capitoli `.cbz` dei tuoi canali stanno sotto il loro manga, in ordine, e si aprono nel lettore integrato. |
 | 🎵 **Musica** | La musica dei tuoi canali è ordinata per artista e album, con le copertine prese dai tag dei file, da Deezer e da iTunes. Preferiti e playlist sono in comune con **NobuMusic**, l'app Android gemella. Album interi dall'**Internet Archive**. |
 | 🔔 **Arrivi** | Una pagina *Arrivi* e un avviso quando un canale automatico ha caricato qualcosa di nuovo. |
+| 💽 **Carica dal disco** | Riconosce i film e le serie di una cartella o di un hard disk e li pubblica su un tuo canale Telegram con la scheda, saltando quelli che ci sono già. I file originali non vengono mai cancellati né spostati. |
+| 📨 **Copia fra canali** | Copia film, serie e anime di un altro canale Telegram nei tuoi, sui server di Telegram: niente da scaricare, nessun «Inoltrato da», ogni titolo con la sua scheda, saltando quello che hai già. |
 | 📤 **Caricatore Telegram** | Pubblica ogni titolo con una scheda ricca (voto, durata, generi, regia, cast, trama, link TMDB), divide i file grandi in pezzi e può riscrivere le schede già pubblicate. |
 | 📺 **Sulla TV** | Trasmette alle TV DLNA, ha una modalità Android TV con navigazione a frecce e un telecomando dal telefono. |
 | 💽 **Disco virtuale** | Mostra tutta la libreria come una lettera di unità in Windows (WebDAV + rclone/WinFsp), con cartelle e nomi in stile Jellyfin. |

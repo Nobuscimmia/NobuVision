@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'poster_image.dart';
 
@@ -9,6 +10,29 @@ import '../../sources/telegram/gia_su_telegram.dart';
 import '../screens/detail_screen.dart';
 import 'scarica_veloce.dart';
 import 'su_telegram.dart';
+
+/// Una griglia di [PosterCard]. La casella e' alta quanto la copertina piu' le
+/// due righe sotto, che non rimpiccioliscono con lei: con una proporzione
+/// fissa, a certe larghezze della finestra l'ultima riga veniva tagliata.
+class GrigliaCopertine extends SliverGridDelegate {
+  const GrigliaCopertine();
+
+  @override
+  SliverGridLayout getLayout(SliverConstraints constraints) {
+    const lato = 170.0, fra = 14.0;
+    final w = constraints.crossAxisExtent;
+    final colonne = (w / (lato + fra)).ceil().clamp(1, 1000);
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: colonne,
+      mainAxisSpacing: 18,
+      crossAxisSpacing: fra,
+      mainAxisExtent: (w - fra * (colonne - 1)) / colonne * 1.5 + 66,
+    ).getLayout(constraints);
+  }
+
+  @override
+  bool shouldRelayout(GrigliaCopertine oldDelegate) => false;
+}
 
 /// Card poster 2:3 con hover/focus animato (mouse, touch e D-pad TV).
 class PosterCard extends StatefulWidget {

@@ -536,8 +536,14 @@ class TelegramService extends ChangeNotifier {
     final daNome = parseName(nome);
     final primaRiga =
         didascalia.isEmpty ? '' : didascalia.split('\n').first.trim();
-    final daDidascalia =
-        primaRiga.isEmpty || primaRiga.length > 150 ? null : parseName(primaRiga);
+    // «Unisciti a @canale», «t.me/…»: e' la pubblicita' di chi pubblica, non
+    // il titolo. Vale solo se il nome del file dice qualcosa.
+    final pubblicita = RegExp(r'(^|\s)@\w{4,}|t\.me/|https?://', caseSensitive: false)
+            .hasMatch(primaRiga) &&
+        nomeSignificativo(daNome.title);
+    final daDidascalia = primaRiga.isEmpty || primaRiga.length > 150 || pubblicita
+        ? null
+        : parseName(primaRiga);
 
     var info = daNome;
     if (daDidascalia != null) {

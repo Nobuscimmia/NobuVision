@@ -83,7 +83,21 @@ class ScreenHeader extends StatelessWidget {
           children: [
             ?leading,
             Expanded(child: testi),
-            for (final a in actions) ...[const SizedBox(width: 8), a],
+            if (actions.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              // I pulsanti si prendono quello che serve, ma al titolo restano
+              // sempre 240 punti: se sono tanti vanno su due righe.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: vincoli.maxWidth - 248),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actions,
+                ),
+              ),
+            ],
           ],
         );
       },

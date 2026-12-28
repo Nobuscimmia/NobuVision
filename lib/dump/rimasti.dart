@@ -135,6 +135,12 @@ class Rimasti extends ChangeNotifier {
     try {
       for (final f in (await cartella()).listSync().whereType<File>()) {
         if (!_estensioni.contains(p.extension(f.path).toLowerCase())) continue;
+        // Un file della persona, che sta salendo dal suo disco: non e' una
+        // copia rimasta, anche se per ora porta il nome di Telegram.
+        if (_coda.nomi.provvisorio(f.path) ||
+            _coda.lavori.any((j) => j.dalDisco && p.equals(j.percorso ?? '', f.path))) {
+          continue;
+        }
         try {
           final byte = f.lengthSync();
           if (byte == 0) continue;

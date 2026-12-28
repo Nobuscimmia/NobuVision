@@ -57,7 +57,7 @@ class _VerifyScreenState extends State<VerifyScreen> {
     }
     final hit = await showDialog<TmdbHit>(
       context: context,
-      builder: (_) => _CercaTmdb(
+      builder: (_) => CercaTmdb(
         tmdb: TmdbProvider(MetadataService.instance.client, widget.state.tmdbApiKey),
         iniziale: m.title,
       ),
@@ -176,16 +176,17 @@ class _VerifyScreenState extends State<VerifyScreen> {
   }
 }
 
-class _CercaTmdb extends StatefulWidget {
+/// Cerca il titolo giusto su TMDB e torna quello scelto.
+class CercaTmdb extends StatefulWidget {
   final TmdbProvider tmdb;
   final String iniziale;
-  const _CercaTmdb({required this.tmdb, required this.iniziale});
+  const CercaTmdb({super.key, required this.tmdb, required this.iniziale});
 
   @override
-  State<_CercaTmdb> createState() => _CercaTmdbState();
+  State<CercaTmdb> createState() => _CercaTmdbState();
 }
 
-class _CercaTmdbState extends State<_CercaTmdb> {
+class _CercaTmdbState extends State<CercaTmdb> {
   late final _q = TextEditingController(text: widget.iniziale);
   List<TmdbHit> _hits = const [];
   bool _cerca = false;

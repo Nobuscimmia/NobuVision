@@ -304,6 +304,50 @@ void main() {
       expect(massimoCaricamenti, 1);
     });
 
+    // «non carica piu su telegram» (28 dicembre 2026): app chiusa mentre
+    // saliva un film da 1,5 GB. Alla riapertura Telegram finiva lui, ma il
+    // turno toccava alla puntata prima in coda, ferma a zero per dieci minuti.
+    for (final manca in [false, true]) {
+      test('app chiusa mentre un film sale: ${manca ? 'se il suo file e sparito non blocca gli altri' : 'alla riapertura tocca a lui per primo'}',
+          () async {
+        final f = '${dir.path}${Platform.pathSeparator}coda.json';
+        conCancelli = true;
+        cancelliCarico = true;
+        coda = nuovaCoda()..init(repo, file: f);
+        final p1 = await film('a', 'P1'), p2 = await film('a', 'P2'), grosso = await film('b', 'Grosso');
+        coda
+          ..aggiungi(p1, chatId: -1, elimina: true, dumpId: 'x', gruppo: 'a|P1')
+          ..aggiungi(p2, chatId: -1, elimina: true, dumpId: 'x', gruppo: 'a|P2')
+          ..aggiungi(grosso, chatId: -2, elimina: true);
+        apri('Grosso');
+        await finche(() => caricamentiInsieme == 1);
+        apri('P1');
+        await finche(() => coda.lavori[0].stato == DownloadStato.inCaricamento);
+        apri('P2');
+        await finche(() => coda.lavori[1].stato == DownloadStato.inCaricamento);
+        expect([for (final j in coda.lavori) j.salendo], [false, false, true]);
+        if (manca) File(coda.lavori[2].percorso!).deleteSync();
+
+        // «Chiusa»: la coda vecchia resta appesa, se ne apre un'altra.
+        final scritto = File(f).readAsStringSync();
+        final f2 = '${dir.path}${Platform.pathSeparator}coda2.json';
+        File(f2).writeAsStringSync(scritto);
+        cancelli.clear();
+        caricamentiInsieme = 0;
+        final dopo = coda = nuovaCoda()..init(repo, file: f2);
+        await finche(() => caricamentiInsieme == 1);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect([for (final j in dopo.lavori) if (j.salendo) j.titolo], [manca ? 'P1' : 'Grosso']);
+        for (final t in ['Grosso', 'su:Grosso (2026)', 'su:P1 (2026)', 'su:P2 (2026)']) {
+          apri(t);
+        }
+        await finche(() => dopo.inAttesa == 0);
+        expect(caricati.length, 3);
+        if (!manca) expect(caricati.first['nome'], 'Grosso (2026)');
+        expect(dopo.lavori.any((j) => j.salendo), isFalse);
+      });
+    }
+
     test('le puntate di una serie restano in ordine, e in mezzo passa il film', () async {
       conCancelli = true;
       cancelliCarico = true;

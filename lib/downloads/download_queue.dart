@@ -34,6 +34,7 @@ import '../sources/telegram/uploader.dart';
 import 'downloader.dart';
 import 'ffmpeg.dart';
 import 'manga_downloader.dart';
+import 'nomi_originali.dart';
 
 /// Velocita' e tempo che resta, da una fila di misure. Pura: si prova coi
 /// test.
@@ -176,6 +177,10 @@ class DownloadJob {
     return i <= 0 ? '' : f.substring(0, i);
   }
 
+  /// E' un file della persona, preso da una cartella del suo disco: si carica
+  /// e basta. Non si cancella, non si «riscarica», e il nome gli si rende.
+  bool get dalDisco => sito == 'file';
+
   final DateTime creato;
   DateTime? finito;
 
@@ -222,6 +227,11 @@ class DownloadJob {
   bool get conProblemi =>
       stato == DownloadStato.fallito || stato == DownloadStato.uploadFallito;
 
+  /// Ha avuto il suo turno e sta salendo su Telegram. Si salva: se l'app viene
+  /// chiusa adesso, alla riapertura Telegram riprende QUESTO file prima di ogni
+  /// altro, e la coda deve mostrarlo per primo.
+  bool salendo = false;
+
   Map<String, dynamic> toJson() => {
         'm': mediaId,
         if (episodeId != null) 'e': episodeId,
@@ -244,6 +254,8 @@ class DownloadJob {
         if (errore.isNotEmpty) 'err': errore,
         if (senzaAudio) 'muto': true,
         if (subito) 'sub': true,
+        if (salendo && (stato == DownloadStato.inCaricamento || stato == DownloadStato.inCoda))
+          'sal': true,
         if (ricarichi > 0) 'rc': ricarichi,
         if (rinvii > 0) 'rv': rinvii,
         if (nonPrimaDi != null) 'np': nonPrimaDi!.millisecondsSinceEpoch,
@@ -289,6 +301,7 @@ class DownloadJob {
             : DateTime.fromMillisecondsSinceEpoch((j['fin'] as num).toInt()),
       )
         ..subito = j['sub'] as bool? ?? false
+        ..salendo = j['sal'] as bool? ?? false
         ..ricarichi = (j['rc'] as num?)?.toInt() ?? 0
         ..rinvii = (j['rv'] as num?)?.toInt() ?? 0
         ..nonPrimaDi = j['np'] == null || stato != DownloadStato.inCoda
@@ -420,6 +433,72 @@ class DownloadQueue extends ChangeNotifier {
     _svegliaRinvii();
     return true;
   }
+
+  /// I nomi veri dei file del disco (vedi [NomiOriginali]).
+  NomiOriginali nomi = NomiOriginali.instance;
+
+  /// Ogni quanto si riguarda se il disco e' tornato.
+  Duration attesaDisco = const Duration(minutes: 2);
+
+  /// Il file di un lavoro dal disco non c'e'. Se manca il disco intero lo si
+  /// aspetta, con tutti i suoi: cento file falliti perche' si e' staccato un
+  /// cavo sarebbero cento tasti da premere. Se il disco c'e', il file e' stato
+  /// spostato o cancellato.
+  void _senzaFile(DownloadJob j, String originale) {
+    if (j.daAnnullare) return _chiudi(j, DownloadStato.annullato);
+    if (originale.isEmpty || discoPresente(originale)) {
+      return _chiudi(j, DownloadStato.fallito, errore: fileSparito);
+    }
+    final disco = discoDi(originale);
+    final quando = adessoSono().add(attesaDisco);
+    for (final x in _coda) {
+      final suo = x == j ||
+          x.dalDisco && x.stato == DownloadStato.inCoda && discoDi(x.percorso ?? '') == disco;
+      if (!suo) continue;
+      x
+        ..stato = DownloadStato.inCoda
+        ..nonPrimaDi = quando
+        ..errore = '$discoStaccato $disco'
+        ..esitoUpload = null
+        ..velocita = 0
+        ..resta = null
+        ..progresso = const DownloadProgresso(fatti: 0, totali: 0);
+    }
+    diag('download: $discoStaccato $disco, aspetto che torni');
+    _salva();
+    notifyListeners();
+    _svegliaRinvii();
+  }
+
+  static const fileSparito = 'il file non e piu nella sua cartella';
+  static const discoStaccato = 'e scollegato il disco';
+
+  /// Mette in coda per [chatId] un file del disco della persona. false se ci
+  /// sta gia'.
+  bool aggiungiDalDisco(MediaItem m, Episode? ep, String percorso, {required int chatId}) {
+    final id = '${m.id}|${ep?.id ?? 0}';
+    if (_coda.any((j) => j.id == id && j.inAttesa)) return false;
+    aggiungiFile(DownloadJob(
+      mediaId: m.id,
+      episodeId: ep?.id,
+      titolo: ep == null ? m.title : '${m.title} S${ep.season}E${ep.episode}',
+      origine: '${m.sourceType}|${m.sourceRef}',
+      opera: ep == null ? '' : m.title,
+      tipo: m.type,
+      anno: m.year,
+      stagione: ep?.season ?? 0,
+      puntata: ep?.episode ?? 0,
+      percorso: percorso,
+      chatId: chatId,
+      elimina: false,
+    ));
+    return true;
+  }
+
+  /// Rende il nome ai file del disco che un caricamento interrotto ha lasciato
+  /// rinominati, se la coda non li deve piu' mandare.
+  void _rendiNomi() => nomi.sistema((originale) =>
+      _coda.any((j) => j.dalDisco && j.inAttesa && j.percorso == originale));
 
   /// Un timer per il primo rinvio che scade.
   void _svegliaRinvii() {
@@ -644,11 +723,20 @@ class DownloadQueue extends ChangeNotifier {
   /// l'ordine resta quello di arrivo, e mai due file della stessa opera
   /// insieme: le puntate restano in fila sotto la loro scheda.
   void _smistaCaricamenti() {
+    // Il file che stava salendo quando l'app si e' chiusa sta arrivando in
+    // fila (e' gia' sul disco): lo si aspetta. Telegram sta gia' mandando lui;
+    // dare il turno a un altro lo mostrerebbe fermo a zero finche' il primo
+    // non ha finito («non carica piu'», 28 dicembre 2026).
+    if (_coda.any((j) => j.salendo && j.stato == DownloadStato.inCorso)) return;
     while (_inSalita < _tettoCaricamenti && _inFilaPerSalire.isNotEmpty) {
       int? scelto;
       for (var i = 0; i < _inFilaPerSalire.length; i++) {
         final (j, opera, _) = _inFilaPerSalire[i];
         if (_opereInSalita.contains(opera)) continue;
+        if (j.salendo) {
+          scelto = i;
+          break;
+        }
         scelto ??= i; // il primo che puo' salire, se non c'e' di meglio
         if (_filone(j) != _ultimoFilone) {
           scelto = i; // il primo di un ALTRO filone: tocca a lui
@@ -660,6 +748,8 @@ class DownloadQueue extends ChangeNotifier {
       _inSalita++;
       _opereInSalita.add(opera);
       _ultimoFilone = _filone(j);
+      j.salendo = true;
+      _salva();
       turno.complete();
     }
   }
@@ -908,6 +998,9 @@ class DownloadQueue extends ChangeNotifier {
   Future<void> riscarica(DownloadJob j) async {
     bool siPuo() => j.conProblemi || j.stato == DownloadStato.annullato;
     if (!siPuo()) return;
+    // Un file del disco della persona non ha da dove riscaricarsi: si riprova
+    // a caricarlo, e l'originale non si tocca.
+    if (j.dalDisco) return riprova(j, subito: true);
     final media = await _repo?.itemById(j.mediaId);
     Episode? ep;
     if (media != null && j.episodeId != null) {
@@ -976,6 +1069,7 @@ class DownloadQueue extends ChangeNotifier {
         ..addAll(((dati['lavori'] as List?) ?? const [])
             .map((e) => DownloadJob.fromJson((e as Map).cast<String, dynamic>()))
             .whereType<DownloadJob>());
+      _rendiNomi();
     } catch (e) {
       diag('coda: file non letto ($e), si riparte vuoti');
     }
@@ -1036,6 +1130,7 @@ class DownloadQueue extends ChangeNotifier {
       ..velocita = 0
       ..resta = null;
     if (errore.isNotEmpty) j.errore = errore;
+    if (j.dalDisco) _rendiNomi();
     _avvisaTermine(j);
     _salva();
     notifyListeners();
@@ -1094,9 +1189,17 @@ class DownloadQueue extends ChangeNotifier {
         // Il file c'e' gia' (manca solo di caricarlo): non e' uno scarico,
         // non deve aspettare che il suo sito sia libero. E passa DAVANTI: in
         // fondo a mille puntate da scaricare resterebbe sul disco per giorni.
-        if (j.percorso != null && j.percorso!.isNotEmpty) {
-          prossimo = j;
-          break;
+        // Quelli presi dal disco della persona no: sono centinaia, e davanti a
+        // tutti terrebbero fermi per giorni gli scaricamenti e i canali
+        // automatici. Fanno i turni, come fossero un sito.
+        if (j.percorso != null && j.percorso!.isNotEmpty && (!j.dalDisco || j.salendo)) {
+          if (prossimo == null || !(prossimo.percorso?.isNotEmpty ?? false)) prossimo = j;
+          // E davanti a tutti quello che stava gia' salendo.
+          if (j.salendo) {
+            prossimo = j;
+            break;
+          }
+          continue;
         }
         if (prossimo != null) continue;
         if (occupati.contains(j.sito)) continue;
@@ -1109,7 +1212,10 @@ class DownloadQueue extends ChangeNotifier {
       if (prossimo == null) break;
       // Segnato SUBITO: il prossimo giro del ciclo deve gia' vederlo partito.
       prossimo.stato = DownloadStato.inCorso;
-      unawaited(_esegui(prossimo).whenComplete(_lavora));
+      unawaited(_esegui(prossimo).whenComplete(() {
+        _smistaCaricamenti();
+        _lavora();
+      }));
     }
   }
 
@@ -1120,7 +1226,7 @@ class DownloadQueue extends ChangeNotifier {
       ..stato = DownloadStato.inCorso
       ..nonPrimaDi = null
       ..daAnnullare = false;
-    if (j.rinvii > 0) j.errore = '';
+    if (j.rinvii > 0 || j.dalDisco) j.errore = '';
     j.andamento.azzera();
     notifyListeners();
 
@@ -1148,6 +1254,16 @@ class DownloadQueue extends ChangeNotifier {
         // sulla riga dell'episodio giusto.
         final tutti = await repo.episodesOf(media.id);
         if (tutti.isNotEmpty) ep = tutti.first;
+      }
+
+      if (j.dalDisco) {
+        final originale = j.percorso ?? '';
+        if (nomi.doveSta(originale) == null) {
+          _senzaFile(j, originale);
+          return;
+        }
+        await _concludi(j, repo, media, ep, originale);
+        return;
       }
 
       // Il file c'e' gia' (era sceso, e' il caricamento che non era andato):
@@ -1180,6 +1296,11 @@ class DownloadQueue extends ChangeNotifier {
         return;
       }
 
+      // Il file non c'e' piu': si riscarica, e intanto salgono gli altri.
+      if (j.salendo) {
+        j.salendo = false;
+        _smistaCaricamenti();
+      }
       String? percorso;
       // Perche' non e' riuscito e se e' uscito muto: di QUESTO scarico (con
       // piu' scarichi insieme non si puo' piu' chiedere "l'ultimo errore").
@@ -1212,6 +1333,9 @@ class DownloadQueue extends ChangeNotifier {
       await _concludi(j, repo, media, ep, percorso);
     } catch (e) {
       if (await _colpaDellaRete(j)) return;
+      if (j.dalDisco && nomi.doveSta(j.percorso ?? '') == null) {
+        return _senzaFile(j, j.percorso ?? '');
+      }
       diag('download: errore su ${j.titolo} ($e)');
       final perche = e is TimeoutException ? 'il sito non risponde' : '$e';
       // La rete c'e' ma il sito no: si riprova piu' tardi, non e' fallito.
@@ -1282,7 +1406,12 @@ class DownloadQueue extends ChangeNotifier {
       if (serie) {
         final st = j.stagione > 0 ? j.stagione : int.tryParse(puntata?.group(2) ?? '') ?? 0;
         final pu = j.puntata > 0 ? j.puntata : int.tryParse(puntata?.group(3) ?? '') ?? 0;
-        await leggiEpisodi(repo, media).timeout(const Duration(seconds: 90));
+        if (j.dalDisco) {
+          await repo.upsertRemoteEpisode(
+              mediaId: id, sourceRef: j.percorso ?? '', season: st, episode: pu);
+        } else {
+          await leggiEpisodi(repo, media).timeout(const Duration(seconds: 90));
+        }
         Episode? trovata;
         for (final e in await repo.episodesOf(id)) {
           if (e.season == st && e.episode == pu) trovata = e;
@@ -1414,7 +1543,11 @@ class DownloadQueue extends ChangeNotifier {
     //
     // `ep?.id`, non `j.episodeId`: se la coda ha scelto l'episodio da sola
     // (serie accodata senza indicarlo) il file va registrato su QUELLA riga.
-    await repo.segnaScaricato(media.id, percorso, episodeId: episodeId);
+    // Un file del disco NO: segnato come «scaricato» comparirebbe fra gli
+    // scaricamenti, col cestino che lo cancella.
+    if (!j.dalDisco) {
+      await repo.segnaScaricato(media.id, percorso, episodeId: episodeId);
+    }
 
     // Quello che si scarica DA un canale e' gia' su Telegram: ricaricarlo ne
     // farebbe un doppione. Chi lo scarica lo vuole qui, per quando manca la
@@ -1447,8 +1580,21 @@ class DownloadQueue extends ChangeNotifier {
     try {
       j.progresso = const DownloadProgresso(fatti: 0, totali: 0, fase: 'upload');
       notifyListeners();
-      await _carica(j, repo, media, ep, percorso, canale, episodeId);
+      if (j.dalDisco) {
+        // Il nome che avra' su Telegram lo porta solo mentre sale.
+        final prestato = nomi.presta(
+            percorso, telegramFileName(nomePer(media, ep), p.extension(percorso)));
+        try {
+          await _carica(j, repo, media, ep, prestato, canale, episodeId);
+        } finally {
+          nomi.rendi(percorso);
+        }
+      } else {
+        await _carica(j, repo, media, ep, percorso, canale, episodeId);
+      }
     } finally {
+      // Rimesso in coda (rete caduta): resta il primo da riprendere.
+      if (j.stato != DownloadStato.inCoda) j.salendo = false;
       _inSalita--;
       _opereInSalita.remove(opera);
       _smistaCaricamenti();
@@ -1516,6 +1662,11 @@ class DownloadQueue extends ChangeNotifier {
     }
     if (esito != EsitoUpload.fatto) {
       if (await _colpaDellaRete(j)) return;
+      // Hanno staccato il disco a meta' caricamento.
+      if (j.dalDisco && !File(percorso).existsSync()) {
+        _senzaFile(j, percorso);
+        return;
+      }
       // Il file resta sul disco e in libreria: lo scaricamento e' riuscito, e'
       // il caricamento che no. Si segna cosi' invece di dire "fallito", che
       // farebbe credere di aver perso anche il file.
@@ -1524,7 +1675,7 @@ class DownloadQueue extends ChangeNotifier {
       return;
     }
 
-    if (j.elimina ?? _eliminaDopoUpload()) {
+    if (!j.dalDisco && (j.elimina ?? _eliminaDopoUpload())) {
       // Si cancella SOLO a caricamento riuscito, e si toglie anche il
       // riferimento: lasciarlo farebbe cercare alla riproduzione un file che
       // non c'e' piu'.

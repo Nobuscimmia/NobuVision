@@ -17,6 +17,12 @@ class MetadataService {
   MetadataService._();
   static final MetadataService instance = MetadataService._();
 
+  /// Un servizio a parte, che scrive in un'altra libreria (vedi `CopiaCanali`).
+  factory MetadataService.di(MediaRepository repo, String Function() tmdbKey) =>
+      MetadataService._()
+        ..client = instance.client
+        ..init(repo, tmdbKey);
+
   MediaRepository? _repo;
   String Function() _tmdbKey = () => '';
 

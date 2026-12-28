@@ -458,10 +458,12 @@ List<TgWork> classifyChannel(
       // una serie nuova postata senza locandina finirebbe dentro la vecchia.
       final a = appiccicosa;
       if (a != null) {
-        final altra = f.own.isEpisode &&
+        // (Anche un film con l'anno nel nome, in un canale misto: senza la sua
+        // scheda diventava una puntata della serie pubblicata prima.)
+        final altra = (f.own.isEpisode || f.own.year != null) &&
             f.own.title != 'Senza titolo' &&
             !sameTitle(f.own.title, a.title) &&
-            _nomeSignificativo(f.own.title);
+            nomeSignificativo(f.own.title);
         if (altra) {
           appiccicosa = null;
         } else {
@@ -474,19 +476,19 @@ List<TgWork> classifyChannel(
     risultati.add(_Classificato(f, null, ClassifyMethod.nome));
   }
 
-  return _ricuci(risultati, tipo);
+  return _ricuci(risultati, tipo, dedotto: kind == ChannelKind.auto);
 }
 
 /// "video 2023", "VID_2019", "ep3" non dicono niente: non bastano a dire che
 /// un file e' di un'altra serie. Si tolgono le cifre e le parole generiche, e
 /// si guarda se resta un nome vero (prima "ep1" passava per un titolo, e le
 /// puntate chiamate cosi' uscivano dalla loro locandina).
-bool _nomeSignificativo(String t) {
+bool nomeSignificativo(String t) {
   final nudo = t
       .toLowerCase()
       .replaceAll(RegExp(r'\d+'), ' ')
       .replaceAll(
-          RegExp(r'(video|vid|file|episodio|episode|puntata|ep|stagione|season|parte|part|senza titolo)'),
+          RegExp(r'\b(video|vid|file|episodio|episode|puntata|ep|stagione|season|parte|part|senza titolo)\b'),
           ' ');
   return seriesKey(nudo).length >= 3;
 }
@@ -541,7 +543,9 @@ class _Classificato {
 }
 
 /// Mette insieme i pezzi e i tempi, e costruisce le opere.
-List<TgWork> _ricuci(List<_Classificato> lista, ChannelKind tipo) {
+/// [dedotto]: che il canale sia di serie lo si e' capito dai file, non l'ha
+/// detto l'utente. Puo' essere misto, con dentro anche dei film.
+List<TgWork> _ricuci(List<_Classificato> lista, ChannelKind tipo, {bool dedotto = false}) {
   final usati = <int>{};
   final out = <TgWork>[];
 
@@ -582,20 +586,25 @@ List<TgWork> _ricuci(List<_Classificato> lista, ChannelKind tipo) {
   // Tempi: PT1, PT2 dello stesso film. Il secondo tempo pubblicato subito
   // dopo il primo e' dello stesso film anche se solo il primo aveva la scheda.
   final tempiDi = <int, List<(int, int)>>{}; // msg del 1° tempo → (n, msg)
-  if (tipo == ChannelKind.film) {
+  // In un canale di serie «parte 2» puo' essere una puntata: valgono solo i file
+  // che stanno per conto loro.
+  bool puo(_Classificato c) =>
+      tipo == ChannelKind.film || dedotto && c.card == null && !c.file.own.isEpisode;
+  if (tipo == ChannelKind.film || dedotto) {
     for (var i = 0; i < lista.length; i++) {
       final a = lista[i];
-      if (usati.contains(a.file.msgId)) continue;
+      if (usati.contains(a.file.msgId) || !puo(a)) continue;
       final n = partMarker(a.file.fileName, caption: a.file.caption);
       if (n != 1) continue;
       final gruppo = [(1, a.file.msgId)];
       for (var j = i + 1; j < lista.length && gruppo.length < 4; j++) {
         final b = lista[j];
-        if (usati.contains(b.file.msgId)) continue;
+        if (usati.contains(b.file.msgId) || !puo(b)) continue;
         final nb = partMarker(b.file.fileName, caption: b.file.caption);
         final stesso = (b.card != null && b.card == a.card) ||
             sameTitle(b.title, a.title);
-        if (nb == gruppo.length + 1 && (stesso || b.card == null)) {
+        if (nb == gruppo.length + 1 &&
+            (stesso || b.card == null && tipo == ChannelKind.film)) {
           gruppo.add((nb!, b.file.msgId));
         } else if (nb == null) {
           continue; // un pezzo binario in mezzo, gia' gestito
@@ -614,6 +623,17 @@ List<TgWork> _ricuci(List<_Classificato> lista, ChannelKind tipo) {
   // di pubblicazione, che nei canali ordinati e' l'ordine giusto.
   final contatori = <String, int>{};
 
+  // Una scheda con sotto un file solo che non si dice puntata, in un canale
+  // misto, e' un film: altrimenti diventava una serie di una puntata.
+  final sotto = <int, int>{};
+  for (final c in lista) {
+    if (c.card != null && c.file.own.episode == null && !usati.contains(c.file.msgId)) {
+      sotto[c.card!.msgId] = (sotto[c.card!.msgId] ?? 0) + 1;
+    }
+  }
+  bool eFilm(TgCard s) =>
+      s.tv == false || dedotto && s.tv == null && s.season == null && sotto[s.msgId] == 1;
+
   for (final c in lista) {
     final id = c.file.msgId;
     if (usati.contains(id)) continue;
@@ -624,6 +644,7 @@ List<TgWork> _ricuci(List<_Classificato> lista, ChannelKind tipo) {
     if (episodio == null &&
         tipo == ChannelKind.serie &&
         card != null &&
+        !eFilm(card) &&
         c.method != ClassifyMethod.nome) {
       final k = '${card.msgId}';
       episodio = (contatori[k] ?? 0) + 1;

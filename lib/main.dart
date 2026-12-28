@@ -320,11 +320,11 @@ Future<void> main() async {
   runApp(NobuVisionApp(state: state, repo: repo));
 }
 
-/// Cosa si sta facendo alla musica di un canale, per la notifica di Android.
+/// Cosa si sta facendo in un canale (copie, musica), per la notifica di Android.
 String _lavoroMusica() {
   final a = ChannelAdmin.instance;
   final l = a.corrente;
-  if (l != null && l.tipo == 'musica') {
+  if (l != null && (l.tipo == 'musica' || l.tipo == 'copia')) {
     return t('admin.running', {'done': a.fatti, 'total': a.totali});
   }
   final mt = MusicTagger.instance;

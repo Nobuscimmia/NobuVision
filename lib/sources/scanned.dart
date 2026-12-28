@@ -111,6 +111,13 @@ class ScannedItem {
         artist: artist, genres: genres, link: link, ownTitle: ownTitle, order: order,
       );
 
+  /// Lo stesso file, ma si sa di che opera e'.
+  ScannedItem certo() => ScannedItem(
+        ref: ref, title: title, type: type, season: season, episode: episode, year: year,
+        tmdbId: tmdbId, tv: tv, parts: parts, cover: cover, overview: overview, certain: true,
+        quality: quality, langs: langs, ownTitle: ownTitle, order: order,
+      );
+
   bool get isEpisode => episode != null;
 
   /// Il capitolo di un manga: come una puntata, ma di un fumetto.
@@ -309,6 +316,9 @@ Future<IndexResult> indicizzaTrovati({
     // capitolo solo: si tiene il primo, l'altro sarebbe una riga doppia.
     final visti = <int>{};
     for (final ep in ordinati) {
+      // Un file del disco letto prima come film e adesso, dalla sua cartella,
+      // come puntata: la voce da film va via.
+      if (sourceType == 'file') await repo.togliVoceSingola(sourceType, ep.ref, tranne: id);
       if (manga || musica) {
         if (!visti.add((ep.season ?? 1) * 10000 + (ep.episode ?? 0))) continue;
         // Fino alla 0.4.5 ogni capitolo entrava in libreria come un titolo a
@@ -322,7 +332,7 @@ Future<IndexResult> indicizzaTrovati({
         episode: ep.episode ?? 0,
         title: musica
             ? ep.part
-            : manga || ep.title == titolo
+            : manga || ep.title == titolo || sourceType == 'file'
                 ? ''
                 : ep.title,
       );

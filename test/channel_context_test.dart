@@ -374,4 +374,40 @@ void main() {
           (n: 2, base: 'avatar (2009).mkv'));
     });
   });
+
+  test('canale misto: i film non diventano puntate, i due tempi restano uniti', () {
+    final canale = [
+      CardEntry(card(1, 'Dark (2017)')),
+      for (var i = 1; i <= 3; i++) FileEntry(file(1 + i, 'Dark S01E0$i.mkv')),
+      FileEntry(file(5, 'Barbie.2023.1080p.mkv')),
+      FileEntry(file(6, 'Titanic.1997.CD1.avi')),
+      FileEntry(file(7, 'Titanic.1997.CD2.avi')),
+      CardEntry(card(8, 'Il mio corto (2019)')),
+      FileEntry(file(9, 'xx_corto.mkv')),
+    ];
+    Set<String> di(ChannelKind k) => {
+          for (final w in classifyChannel(canale, kind: k))
+            '${w.title}${w.isEpisode ? ' ${w.season}x${w.episode}' : ''}${w.parts.isEmpty ? '' : ' in ${w.parts.length}'}'
+        };
+    expect(di(ChannelKind.auto),
+        {'Dark 1x1', 'Dark 1x2', 'Dark 1x3', 'Barbie', 'Titanic in 2', 'Il mio corto'});
+    // Se l'utente ha detto «e' di serie», una locandina con un file e' una serie.
+    expect(di(ChannelKind.serie), contains('Il mio corto 1x1'));
+  });
+
+  test('la pubblicita nella didascalia non e il titolo', () {
+    String titolo(String nome, String testo) => TelegramService.mediaDaMessaggio({
+          'id': 1,
+          'chat_id': 1,
+          'content': {
+            '@type': 'messageVideo',
+            'caption': {'text': testo},
+            'video': {'file_name': nome, 'video': {'id': 1, 'size': 9}},
+          },
+        })!.title;
+    expect(titolo('Barbie.2023.mkv', 'Unisciti a @canalealtrui'), 'Barbie');
+    expect(titolo('Barbie.2023.mkv', 'Altri film su t.me/tizio'), 'Barbie');
+    expect(titolo('video_2023.mp4', 'Barbie @tizio'), contains('Barbie'));
+    expect(titolo('brb23.mkv', 'Barbie (2023)'), 'Barbie');
+  });
 }

@@ -437,12 +437,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return SliverPadding(
       padding: padding ?? const EdgeInsets.all(24),
       sliver: SliverGrid(
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 170,
-          mainAxisSpacing: 18,
-          crossAxisSpacing: 14,
-          childAspectRatio: 2 / 3.8,
-        ),
+        gridDelegate: const GrigliaCopertine(),
         delegate: SliverChildBuilderDelegate(
           (_, i) => PosterCard(
             media: items[i],

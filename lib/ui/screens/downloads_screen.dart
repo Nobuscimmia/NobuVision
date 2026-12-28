@@ -23,6 +23,7 @@ import '../../downloads/download_queue.dart';
 import '../../downloads/downloader.dart';
 import '../../downloads/ffmpeg.dart';
 import '../../downloads/formato.dart';
+import '../../downloads/nomi_originali.dart';
 import '../../dump/dump.dart';
 import '../../dump/lingua.dart';
 import '../../sources/registry.dart';
@@ -610,12 +611,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     final stretto = MediaQuery.sizeOf(context).width < 600;
     final tasti = [
       if (problema || j.stato == DownloadStato.annullato) ...[
-        FilledButton.tonalIcon(
-          key: Key('riscarica-${j.id}'),
-          onPressed: () => DownloadQueue.instance.riscarica(j),
-          icon: const Icon(Icons.download_rounded, size: 18),
-          label: Text(t('dl.redo')),
-        ),
+        // Un file del disco non si riscarica: si riprova a caricarlo.
+        if (!j.dalDisco)
+          FilledButton.tonalIcon(
+            key: Key('riscarica-${j.id}'),
+            onPressed: () => DownloadQueue.instance.riscarica(j),
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: Text(t('dl.redo')),
+          ),
         IconButton(
           tooltip: t('dl.retry'),
           onPressed: () => DownloadQueue.instance.riprova(j, subito: true),
@@ -751,6 +754,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   static String _statoTesto(DownloadJob j) {
     final perche = j.errore.isEmpty ? '' : '\n${t('dl.why', {'e': j.errore})}';
+    if (j.dalDisco && j.rinviato) {
+      return t('dl.state.disk', {'d': discoDi(j.percorso ?? '')});
+    }
+    if (j.dalDisco && j.errore == DownloadQueue.fileSparito) return t('dl.missing');
     return switch (j.stato) {
       DownloadStato.inCoda => j.nonPrimaDi == null
           ? t('dl.state.queued')

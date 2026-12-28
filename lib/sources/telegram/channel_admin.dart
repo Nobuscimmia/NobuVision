@@ -613,7 +613,8 @@ PianoSpostamento pianificaSpostamento({
 class LavoroCanale {
   final String id;
 
-  /// riordino | spostamento
+  /// riordino | spostamento | musica | copia (da un altro canale: l'originale
+  /// resta dov'e')
   final String tipo;
   final int mediaId;
   final String titolo;
@@ -1609,7 +1610,7 @@ class ChannelAdmin extends ChangeNotifier {
       l.passi[i] = x;
       final nuovo = (x['nuovo'] as num?)?.toInt();
       if (nuovo == null) continue;
-      if (x['op'] == 'locandina') {
+      if (x['op'] == 'locandina' || x['op'] == 'scheda') {
         l.locandine[x['gruppo'] as String] = nuovo;
       } else if (x['op'] == 'copia' && x['stato'] == 'fatto') {
         l.nuovi.putIfAbsent(x['ref'] as String,
@@ -2174,24 +2175,155 @@ class ChannelAdmin extends ChangeNotifier {
     return esegui(l, repo: repo);
   }
 
+  // ---------- copie da un altro canale
+
+  /// Lancia se l'account non puo' pubblicare in [chat].
+  Future<void> puoPubblicare(int chat) async {
+    if (_tg != null) return; // canale finto, nei test
+    final d = await diritti(chat);
+    if (!d.pubblica) {
+      throw AdminError('copy.err.rights', args: {'chat': d.titolo.isEmpty ? '$chat' : d.titolo});
+    }
+  }
+
+  /// I messaggi di [chat] che si stanno copiando, o che aspettano di farlo.
+  Set<int> inCopiaDa(int chat) => {
+        for (final l in [?_corrente, ...lavoriInSospeso()])
+          if (l.tipo == 'copia' && l.sorgente == chat)
+            for (final x in l.passi)
+              if (x['op'] == 'inoltra' && x['stato'] == 'da_fare') (x['da'] as num).toInt(),
+      };
+
+  /// Esegue le copie una dopo l'altra. Si salvano tutte prima di cominciare:
+  /// se l'app si chiude ripartono da sole. Se c'e' gia' un altro lavoro,
+  /// aspettano il loro turno ([riprendiDaSoli]).
+  Future<EsitoLavoro> copiaDaCanale(List<LavoroCanale> lavori) async {
+    lavori.forEach(salva);
+    if (_occupato) {
+      notifyListeners();
+      return EsitoLavoro.niente;
+    }
+    for (final (i, l) in lavori.indexed) {
+      final e = await esegui(l);
+      if (e == EsitoLavoro.fatto) continue;
+      if (e == EsitoLavoro.interrotto) {
+        // «Ferma» vale per tutte.
+        for (final altro in lavori.skip(i + 1)) {
+          altro.daSolo = false;
+          salva(altro);
+        }
+        notifyListeners();
+        return e;
+      }
+    }
+    return lavori.every((l) => l.finito) ? EsitoLavoro.fatto : EsitoLavoro.errore;
+  }
+
+  Future<void> _passoScheda(LavoroCanale l, Map<String, dynamic> x) async {
+    final opera = x['gruppo'] as String;
+    final su = TelegramUploader.instance;
+    final carta = _uploadCard(
+        (x['scheda'] as Map).cast<String, dynamic>(), (x['season'] as num?)?.toInt());
+    var id = 0;
+    // Quella che c'e' gia' sul canale: le puntate nuove vanno li' sotto.
+    for (final c in {(x['esiste'] as num?)?.toInt() ?? 0, su.schedeDi(l.destinazione)[opera] ?? 0}) {
+      if (id == 0 && c != 0 && await tg.esiste(l.destinazione, c)) id = c;
+    }
+    if (id == 0 && x['tentato'] == true) {
+      id = await tg.schedaGiaFatta(
+            verso: l.destinazione,
+            testo: carta.caption,
+            dopo: DateTime.tryParse((x['quando'] as String?) ?? '') ?? l.creato,
+          ) ??
+          0;
+    }
+    if (id == 0) {
+      x['tentato'] = true;
+      x['quando'] ??= DateTime.now().toIso8601String();
+      _segna(l, x);
+      await _respiro();
+      final da = (x['da'] as num?)?.toInt() ?? 0;
+      if (da != 0) {
+        try {
+          id = await tg.copia(
+              da: l.sorgente, msg: da, verso: l.destinazione,
+              silenzioso: l.silenzioso, testo: carta.caption);
+        } on MessaggioSparito {
+          id = 0;
+        }
+      }
+      if (id == 0) {
+        id = await tg.nuovaScheda(
+            verso: l.destinazione, scheda: carta, silenzioso: l.silenzioso);
+      }
+    }
+    l.locandine[opera] = id;
+    x['nuovo'] = id;
+    x['stato'] = 'fatto';
+    if (id != 0) su.ricordaScheda(l.destinazione, opera, id);
+  }
+
+  /// Copia un file e basta: l'originale non si tocca.
+  Future<void> _passoInoltra(LavoroCanale l, Map<String, dynamic> x) async {
+    final da = (x['da'] as num).toInt();
+    int? nuovo;
+    if (x['tentato'] == true) {
+      nuovo = await tg.copiaGiaFatta(
+        da: l.sorgente,
+        msg: da,
+        verso: l.destinazione,
+        dopo: DateTime.tryParse((x['quando'] as String?) ?? '') ?? l.creato,
+      );
+    }
+    if (nuovo == null) {
+      x['tentato'] = true;
+      x['quando'] ??= DateTime.now().toIso8601String();
+      _segna(l, x);
+      await _respiro();
+      try {
+        nuovo = await tg.copia(
+          da: l.sorgente,
+          msg: da,
+          verso: l.destinazione,
+          rispondiA: l.locandine[x['gruppo']] ?? 0,
+          silenzioso: l.silenzioso,
+          testo: x['testo'] as String?,
+        );
+      } on MessaggioSparito {
+        x['stato'] = 'saltato';
+        diag('canali: messaggio $da di «${l.titolo}» non c\'e\' piu\', saltato');
+        return;
+      }
+    }
+    x['nuovo'] = nuovo;
+    x['stato'] = 'fatto';
+  }
+
   /// Riprende un lavoro interrotto.
   Future<EsitoLavoro> riprendi(LavoroCanale l, {MediaRepository? repo}) async {
+    if (l.tipo == 'copia') {
+      await puoPubblicare(l.destinazione);
+      l.daSolo = true;
+      return esegui(l, repo: repo);
+    }
     await _servonoDiritti(l.sorgente, cancella: true);
     await _servonoDiritti(l.destinazione, pubblica: true);
     if (l.tipo == 'musica') l.daSolo = true;
     return esegui(l, repo: repo);
   }
 
-  /// I riordini della musica rimasti a meta' senza che li abbia fermati
+  /// Le copie e i riordini della musica rimasti a meta' senza che li abbia fermati
   /// l'utente (app chiusa, rete caduta): si continuano. [dopo]: quando uno e'
   /// finito, il canale da rileggere.
   Future<void> riprendiDaSoli(MediaRepository repo, Future<void> Function(int chat) dopo) async {
     if (_occupato) return;
     for (final l in lavoriInSospeso()) {
-      if (!l.daSolo || l.tipo != 'musica') continue;
+      if (!l.daSolo || l.tipo != 'musica' && l.tipo != 'copia') continue;
       try {
-        diag('canali: riprendo la musica di «${l.titolo}» (${l.fatti} di ${l.totali})');
-        if (await riprendi(l, repo: repo) == EsitoLavoro.fatto) await dopo(l.sorgente);
+        diag('canali: riprendo ${l.tipo} di «${l.titolo}» (${l.fatti} di ${l.totali})');
+        if (await riprendi(l, repo: repo) == EsitoLavoro.fatto && l.tipo == 'musica') {
+          await dopo(l.sorgente);
+        }
       } catch (e) {
         diag('canali: «${l.titolo}» non ripreso ($e)');
       }
@@ -2251,6 +2383,10 @@ class ChannelAdmin extends ChangeNotifier {
     switch (x['op']) {
       case 'locandina':
         await _passoLocandina(l, x);
+      case 'scheda':
+        await _passoScheda(l, x);
+      case 'inoltra':
+        await _passoInoltra(l, x);
       case 'copia':
         await _passoCopiaEsegui(l, x, repo);
       case 'cancella':
