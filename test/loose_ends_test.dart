@@ -46,14 +46,14 @@ class TgFinto implements TelegramCanale {
   Future<void> pausa(Duration d) async {}
 
   @override
-  Future<int> copia(
-          {required int da,
-          required int msg,
-          required int verso,
-          int rispondiA = 0,
-          bool silenzioso = true,
-          String? testo}) =>
-      throw UnimplementedError();
+  Future<int> copia({
+    required int da,
+    required int msg,
+    required int verso,
+    int rispondiA = 0,
+    bool silenzioso = true,
+    String? testo,
+  }) => throw UnimplementedError();
 
   @override
   Future<void> scrivi(int chat, int msg, String testo) => throw UnimplementedError();
@@ -62,23 +62,20 @@ class TgFinto implements TelegramCanale {
   Future<bool> esiste(int chat, int msg) => throw UnimplementedError();
 
   @override
-  Future<int> nuovaScheda(
-          {required int verso, required UploadCard scheda, bool silenzioso = true}) =>
+  Future<int> nuovaScheda({required int verso, required UploadCard scheda, bool silenzioso = true}) =>
       throw UnimplementedError();
 
   @override
   Future<int?> schedaGiaFatta({required int verso, required String testo, required DateTime dopo}) async => null;
 
   @override
-  Future<int?> copiaGiaFatta(
-          {required int da, required int msg, required int verso, required DateTime dopo}) =>
+  Future<int?> copiaGiaFatta({required int da, required int msg, required int verso, required DateTime dopo}) =>
       throw UnimplementedError();
 }
 
 void main() {
   if (Platform.isWindows) {
-    open.overrideFor(
-        OperatingSystem.windows, () => ffi.DynamicLibrary.open('winsqlite3.dll'));
+    open.overrideFor(OperatingSystem.windows, () => ffi.DynamicLibrary.open('winsqlite3.dll'));
   }
 
   Future<void> finche(bool Function() cond, {String cosa = ''}) async {
@@ -99,12 +96,17 @@ void main() {
     late List<Episode> puntate;
 
     setUp(() async {
-      SourceDomain finto(String h) =>
-          SourceDomain(hint: h, read: () => h, write: (_) async {});
-      SourceRegistry.register(buildSources(
-        sc: finto('sc'), as: finto('as'), mw: finto('mw'), aa: finto('aa'), au: finto('au'),
-        hasTmdbKey: () => true,
-      ));
+      SourceDomain finto(String h) => SourceDomain(hint: h, read: () => h, write: (_) async {});
+      SourceRegistry.register(
+        buildSources(
+          sc: finto('sc'),
+          as: finto('as'),
+          mw: finto('mw'),
+          aa: finto('aa'),
+          au: finto('au'),
+          hasTmdbKey: () => true,
+        ),
+      );
       db = AppDatabase(NativeDatabase.memory());
       repo = MediaRepository(db);
       dir = await Directory.systemTemp.createTemp('nobuconti');
@@ -118,18 +120,20 @@ void main() {
         ..ascoltaTermine(finiti.add);
       final lib = await repo.ensureLibrary('Anime', 'anime');
       final id = await repo.upsertRemote(
-          sourceType: 'as',
-          sourceRef: '{"as":"anime","slug":"naruto"}',
-          libraryId: lib,
-          title: 'Naruto',
-          type: 'anime');
+        sourceType: 'as',
+        sourceRef: '{"as":"anime","slug":"naruto"}',
+        libraryId: lib,
+        title: 'Naruto',
+        type: 'anime',
+      );
       for (var e = 1; e <= 3; e++) {
         await repo.upsertRemoteEpisode(
-            mediaId: id,
-            sourceRef: '{"as":"episode","watch":"/anime/naruto/ep-$e"}',
-            season: 1,
-            episode: e,
-            title: 'Episodio $e');
+          mediaId: id,
+          sourceRef: '{"as":"episode","watch":"/anime/naruto/ep-$e"}',
+          season: 1,
+          episode: e,
+          title: 'Episodio $e',
+        );
       }
       anime = (await repo.itemById(id))!;
       puntate = await repo.episodesOf(id)
@@ -147,8 +151,7 @@ void main() {
       } catch (_) {}
     });
 
-    test('il sito non da il video: non e fallito, torna in coda; il sito riposa',
-        () async {
+    test('il sito non da il video: non e fallito, torna in coda; il sito riposa', () async {
       var richieste = 0;
       final vecchio = AnimeSaturnScraper.instance.client;
       addTearDown(() => AnimeSaturnScraper.instance.client = vecchio);
@@ -174,8 +177,7 @@ void main() {
       expect(coda.trattenuti, 1, reason: 'quello rimandato non tiene sveglio il telefono');
 
       // Il sito non torna: tre tentativi a testa, poi fallito davvero.
-      await finche(() => coda.lavori.every((j) => j.stato == DownloadStato.fallito),
-          cosa: '(falliti dopo i rinvii)');
+      await finche(() => coda.lavori.every((j) => j.stato == DownloadStato.fallito), cosa: '(falliti dopo i rinvii)');
       expect(richieste, 9);
       expect(finiti.length, 3);
       expect(coda.lavori.map((j) => j.errore).toSet(), {'il sito non ha dato il video'});
@@ -189,21 +191,22 @@ void main() {
     test('un capitolo senza pagine: stessa cosa, con le sue parole', () async {
       final vecchio = MangaWorldScraper.instance.client;
       addTearDown(() => MangaWorldScraper.instance.client = vecchio);
-      MangaWorldScraper.instance.client =
-          MockClient((req) async => http.Response('<html></html>', 200));
+      MangaWorldScraper.instance.client = MockClient((req) async => http.Response('<html></html>', 200));
       final lib = await repo.ensureLibrary('Manga', 'manga');
       final id = await repo.upsertRemote(
-          sourceType: 'mw',
-          sourceRef: '{"mw":"manga","url":"https://www.mangaworld.mx/manga/1/cuckoos"}',
-          libraryId: lib,
-          title: 'Cuckoos',
-          type: 'manga');
+        sourceType: 'mw',
+        sourceRef: '{"mw":"manga","url":"https://www.mangaworld.mx/manga/1/cuckoos"}',
+        libraryId: lib,
+        title: 'Cuckoos',
+        type: 'manga',
+      );
       await repo.upsertRemoteEpisode(
-          mediaId: id,
-          sourceRef: '{"mw":"chapter","url":"https://www.mangaworld.mx/manga/1/cuckoos/read/abc"}',
-          season: 1,
-          episode: 172,
-          title: 'Capitolo 171');
+        mediaId: id,
+        sourceRef: '{"mw":"chapter","url":"https://www.mangaworld.mx/manga/1/cuckoos/read/abc"}',
+        season: 1,
+        episode: 172,
+        title: 'Capitolo 171',
+      );
       final manga = (await repo.itemById(id))!;
       coda.aggiungi(manga, episodio: (await repo.episodesOf(id)).single);
       final j = coda.lavori.single;
@@ -218,8 +221,7 @@ void main() {
       coda.scaricatorePerTest = (j, media, ep, onProgress) async {
         tentativi++;
         if (giu) throw TimeoutException('il sito non risponde');
-        return (File('${dir.path}/${j.id.replaceAll('|', '-')}.mp4')..writeAsBytesSync([1, 2, 3]))
-            .path;
+        return (File('${dir.path}/${j.id.replaceAll('|', '-')}.mp4')..writeAsBytesSync([1, 2, 3])).path;
       };
       for (final e in puntate) {
         coda.aggiungi(anime, episodio: e);
@@ -227,8 +229,7 @@ void main() {
       await finche(() => coda.lavori.first.rinviato, cosa: '(rimandato)');
       expect(coda.lavori.first.errore, 'il sito non risponde');
       giu = false;
-      await finche(() => coda.lavori.every((j) => j.stato == DownloadStato.fatto),
-          cosa: '(tutti fatti)');
+      await finche(() => coda.lavori.every((j) => j.stato == DownloadStato.fatto), cosa: '(tutti fatti)');
       expect(finiti.map((j) => j.stato).toSet(), {DownloadStato.fatto});
       expect(coda.lavori.every((j) => j.nonPrimaDi == null && j.errore.isEmpty), isTrue);
       expect(tentativi, lessThanOrEqualTo(6));
@@ -241,8 +242,7 @@ void main() {
         ..riposoSito = const Duration(minutes: 2)
         ..scaricatorePerTest = (j, media, ep, onProgress) async {
           if (giu) throw const SocketException('Connection reset by peer');
-          return (File('${dir.path}/${j.id.replaceAll('|', '-')}.mp4')..writeAsBytesSync([1]))
-              .path;
+          return (File('${dir.path}/${j.id.replaceAll('|', '-')}.mp4')..writeAsBytesSync([1])).path;
         };
       coda.aggiungi(anime, episodio: puntate.first);
       final j = coda.lavori.single;
@@ -255,6 +255,45 @@ void main() {
       giu = false;
       coda.riprovaOra(j);
       await finche(() => j.stato == DownloadStato.fatto, cosa: '(fatto dopo Riprova ora)');
+    });
+
+    test('un rinvio scaduto mentre il suo sito scarica un altro file: la coda non gira a vuoto', () async {
+      // Era il blocco dell'app: l'ora gia' passata faceva scattare il timer a
+      // zero secondi senza fine, e coi clic non si faceva piu' niente.
+      final libero = Completer<void>();
+      // Il riposo del sito finisce prima dell'ora del rinvio: scende il secondo.
+      coda.rinviiSito = const [Duration(milliseconds: 700)];
+      var primaVolta = true;
+      coda.scaricatorePerTest = (j, media, ep, onProgress) async {
+        if (ep?.episode == 1 && primaVolta) {
+          primaVolta = false;
+          throw TimeoutException('il sito non risponde');
+        }
+        if (ep?.episode == 2) await libero.future;
+        return (File('${dir.path}/${j.id.replaceAll('|', '-')}.mp4')..writeAsBytesSync([1])).path;
+      };
+      coda.aggiungi(anime, episodio: puntate[0]);
+      coda.aggiungi(anime, episodio: puntate[1]);
+      final primo = coda.lavori[0], secondo = coda.lavori[1];
+      await finche(() => primo.rinviato, cosa: '(primo rimandato)');
+      await finche(() => secondo.stato == DownloadStato.inCorso, cosa: '(secondo scende)');
+      // L'ora del primo passa, ma il sito e' occupato dal secondo.
+      final quando = primo.nonPrimaDi;
+      expect(quando, isNotNull, reason: 'stato ${primo.stato}, errore ${primo.errore}');
+      await finche(() => !quando!.isAfter(DateTime.now()), cosa: '(ora passata)');
+      var avvisi = 0;
+      void conta() => avvisi++;
+      coda.addListener(conta);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      coda.removeListener(conta);
+      expect(avvisi, lessThan(20), reason: 'la coda girava a vuoto ($avvisi giri in 300 ms)');
+      expect(primo.stato, DownloadStato.inCoda);
+      // Finito il secondo, il primo parte da solo.
+      libero.complete();
+      await finche(
+        () => primo.stato == DownloadStato.fatto && secondo.stato == DownloadStato.fatto,
+        cosa: '(tutti e due fatti)',
+      );
     });
 
     test('un film su un server spento si rimanda da solo, e gli altri scendono subito', () async {
@@ -271,8 +310,7 @@ void main() {
       for (final e in puntate) {
         coda.aggiungi(anime, episodio: e);
       }
-      await finche(() => coda.lavori.where((j) => j.stato == DownloadStato.fatto).length == 2,
-          cosa: '(gli altri due)');
+      await finche(() => coda.lavori.where((j) => j.stato == DownloadStato.fatto).length == 2, cosa: '(gli altri due)');
       final spento = coda.lavori.first;
       expect(spento.rinviato, isTrue);
       expect(spento.errore, Downloader.serverSpento);
@@ -281,8 +319,7 @@ void main() {
     });
 
     test('un errore che non e del sito non si rimanda', () async {
-      coda.scaricatorePerTest =
-          (j, media, ep, onProgress) async => throw const FormatException('file rovinato');
+      coda.scaricatorePerTest = (j, media, ep, onProgress) async => throw const FormatException('file rovinato');
       coda.aggiungi(anime, episodio: puntate.first);
       final j = coda.lavori.single;
       await finche(() => j.stato == DownloadStato.fallito, cosa: '(fallito subito)');
@@ -305,8 +342,7 @@ void main() {
       expect(letto.nonPrimaDi, quando);
       expect(letto.rinviato, isTrue);
       // Un lavoro finito non si porta dietro un'ora di ripartenza.
-      final fallito = DownloadJob(
-          mediaId: 1, episodeId: 3, titolo: 'x', stato: DownloadStato.fallito)
+      final fallito = DownloadJob(mediaId: 1, episodeId: 3, titolo: 'x', stato: DownloadStato.fallito)
         ..rinvii = 2
         ..nonPrimaDi = quando;
       expect(DownloadJob.fromJson(fallito.toJson())!.nonPrimaDi, isNull);
@@ -325,61 +361,62 @@ void main() {
       expect(g.length, 2);
       // In ordine di nome: prima il 114, poi il 115.
       expect([for (final x in g) x.tenuto], [200, 100]);
-      expect([for (final x in g) x.daTogliere], [
-        [400],
-        [300],
-      ]);
+      expect(
+        [for (final x in g) x.daTogliere],
+        [
+          [400],
+          [300],
+        ],
+      );
       expect(g.first.size, 4982337);
     });
 
     test('stesso nome ma grandezza diversa (una versione rifatta): non e un doppio', () {
       expect(
-          trovaDoppi(const [
-            FileCanale(1, 'Dune (2021).mp4', 1000),
-            FileCanale(2, 'Dune (2021).mp4', 1001),
-            FileCanale(3, '', 500),
-            FileCanale(4, '', 500),
-            FileCanale(5, 'vuoto.cbz', 0),
-            FileCanale(6, 'vuoto.cbz', 0),
-          ]),
-          isEmpty);
+        trovaDoppi(const [
+          FileCanale(1, 'Dune (2021).mp4', 1000),
+          FileCanale(2, 'Dune (2021).mp4', 1001),
+          FileCanale(3, '', 500),
+          FileCanale(4, '', 500),
+          FileCanale(5, 'vuoto.cbz', 0),
+          FileCanale(6, 'vuoto.cbz', 0),
+        ]),
+        isEmpty,
+      );
     });
 
     test('resta la copia che la libreria conosce, anche se e la piu nuova', () {
-      final g = trovaDoppi(const [
-        FileCanale(100, 'a.cbz', 10),
-        FileCanale(200, 'a.cbz', 10),
-        FileCanale(300, 'a.cbz', 10),
-      ], inLibreria: {200});
+      final g = trovaDoppi(
+        const [FileCanale(100, 'a.cbz', 10), FileCanale(200, 'a.cbz', 10), FileCanale(300, 'a.cbz', 10)],
+        inLibreria: {200},
+      );
       expect(g.single.tenuto, 200);
       expect(g.single.daTogliere, [100, 300]);
       // Le conosce tutte e due: la piu' vecchia fra quelle.
-      final h = trovaDoppi(const [
-        FileCanale(100, 'a.cbz', 10),
-        FileCanale(200, 'a.cbz', 10),
-        FileCanale(300, 'a.cbz', 10),
-      ], inLibreria: {200, 300});
+      final h = trovaDoppi(
+        const [FileCanale(100, 'a.cbz', 10), FileCanale(200, 'a.cbz', 10), FileCanale(300, 'a.cbz', 10)],
+        inLibreria: {200, 300},
+      );
       expect(h.single.tenuto, 200);
       expect(h.single.daTogliere, [100, 300]);
     });
 
     test('lo stesso messaggio letto due volte non e un doppio di se stesso', () {
-      expect(
-          trovaDoppi(const [FileCanale(100, 'a.cbz', 10), FileCanale(100, 'a.cbz', 10)]),
-          isEmpty);
+      expect(trovaDoppi(const [FileCanale(100, 'a.cbz', 10), FileCanale(100, 'a.cbz', 10)]), isEmpty);
     });
 
     test('il conto: messaggi e byte che si liberano', () {
       final p = PianoDoppi(
-          -1,
-          5,
-          trovaDoppi(const [
-            FileCanale(1, 'a.cbz', 10),
-            FileCanale(2, 'a.cbz', 10),
-            FileCanale(3, 'a.cbz', 10),
-            FileCanale(4, 'b.cbz', 7),
-            FileCanale(5, 'b.cbz', 7),
-          ]));
+        -1,
+        5,
+        trovaDoppi(const [
+          FileCanale(1, 'a.cbz', 10),
+          FileCanale(2, 'a.cbz', 10),
+          FileCanale(3, 'a.cbz', 10),
+          FileCanale(4, 'b.cbz', 7),
+          FileCanale(5, 'b.cbz', 7),
+        ]),
+      );
       expect(p.messaggi, 3);
       expect(p.byte, 27);
       expect(p.pulito, isFalse);
@@ -392,31 +429,40 @@ void main() {
       final repo = MediaRepository(db);
       final lib = await repo.ensureLibrary('Telegram — Manga', 'telegram');
       await repo.upsertRemote(
-          sourceType: 'tg',
-          sourceRef: '{"chat":-100,"msg":5}',
-          libraryId: lib,
-          title: 'Film',
-          type: 'movie');
+        sourceType: 'tg',
+        sourceRef: '{"chat":-100,"msg":5}',
+        libraryId: lib,
+        title: 'Film',
+        type: 'movie',
+      );
       final serie = await repo.upsertRemote(
-          sourceType: 'tg',
-          sourceRef: '{"chat":-100,"serie":"manga"}',
-          libraryId: lib,
-          title: 'Manga',
-          type: 'manga');
+        sourceType: 'tg',
+        sourceRef: '{"chat":-100,"serie":"manga"}',
+        libraryId: lib,
+        title: 'Manga',
+        type: 'manga',
+      );
       await repo.upsertRemoteEpisode(
-          mediaId: serie, sourceRef: '{"chat":-100,"msg":7}', season: 1, episode: 1, title: '');
+        mediaId: serie,
+        sourceRef: '{"chat":-100,"msg":7}',
+        season: 1,
+        episode: 1,
+        title: '',
+      );
       await repo.upsertRemoteEpisode(
-          mediaId: serie,
-          sourceRef: '{"chat":-100,"msg":8,"pezzi":[8,9]}',
-          season: 1,
-          episode: 2,
-          title: '');
+        mediaId: serie,
+        sourceRef: '{"chat":-100,"msg":8,"pezzi":[8,9]}',
+        season: 1,
+        episode: 2,
+        title: '',
+      );
       await repo.upsertRemote(
-          sourceType: 'tg',
-          sourceRef: '{"chat":-200,"msg":11}',
-          libraryId: lib,
-          title: 'Altro canale',
-          type: 'movie');
+        sourceType: 'tg',
+        sourceRef: '{"chat":-200,"msg":11}',
+        libraryId: lib,
+        title: 'Altro canale',
+        type: 'movie',
+      );
       expect(await ChannelAdmin.messaggiInLibreria(repo, -100), {5, 7, 8, 9});
     });
 
@@ -445,8 +491,7 @@ void main() {
       addTearDown(() => tmp.delete(recursive: true));
       final tg = TgFinto();
       final admin = ChannelAdmin(cartella: tmp.path, tg: tg, passo: Duration.zero);
-      final piano = PianoDoppi(
-          -100, 2, trovaDoppi(const [FileCanale(1, 'a.cbz', 5), FileCanale(2, 'a.cbz', 5)]));
+      final piano = PianoDoppi(-100, 2, trovaDoppi(const [FileCanale(1, 'a.cbz', 5), FileCanale(2, 'a.cbz', 5)]));
       await expectLater(admin.togliDoppi(piano, conferma: false), throwsA(isA<AdminError>()));
       expect(tg.cancellati, isEmpty);
       // Niente da togliere: non si chiede nemmeno a Telegram.
@@ -459,10 +504,7 @@ void main() {
       final tg = TgFinto()..rifiutaAllaRichiesta = 2;
       final admin = ChannelAdmin(cartella: tmp.path, tg: tg, passo: Duration.zero);
       final file = [
-        for (var i = 1; i <= 150; i++) ...[
-          FileCanale(i, 'Cap $i.cbz', 9),
-          FileCanale(1000 + i, 'Cap $i.cbz', 9),
-        ],
+        for (var i = 1; i <= 150; i++) ...[FileCanale(i, 'Cap $i.cbz', 9), FileCanale(1000 + i, 'Cap $i.cbz', 9)],
       ];
       // Stesso nome per capitolo, ma tutti di grandezza 9: sono 150 gruppi.
       final piano = PianoDoppi(-100, file.length, trovaDoppi(file));

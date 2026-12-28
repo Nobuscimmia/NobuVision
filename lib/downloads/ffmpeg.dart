@@ -210,6 +210,40 @@ List<String> muxArgs({
     ];
 
 /// Un blocco dell'avanzamento che ffmpeg scrive con `-progress`.
+/// La riga di comando di [Ffmpeg.canzone]. Pura.
+List<String> canzoneArgs(String ingresso, String uscita,
+    {Map<String, String> dati = const {},
+    String copertina = '',
+    bool foto = true,
+    Duration? da,
+    Duration? a,
+    bool copia = false}) {
+  String s(Duration d) => (d.inMilliseconds / 1000).toStringAsFixed(3);
+  final flac = uscita.toLowerCase().endsWith('.flac');
+  return [
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+    if (da != null) ...['-ss', s(da)],
+    if (a != null) ...['-to', s(a)],
+    '-i', ingresso,
+    if (copertina.isNotEmpty) ...['-i', copertina],
+    '-map', '0:a:0',
+    if (copertina.isNotEmpty) ...['-map', '1:v:0'] else if (foto && da == null) ...['-map', '0:v:0?'],
+    if (copia)
+      ...['-c:a', 'copy']
+    else if (flac)
+      ...['-c:a', 'flac']
+    else
+      ...['-c:a', 'libmp3lame', '-b:a', '320k'],
+    if (foto) ...['-c:v', 'copy', '-disposition:v:0', 'attached_pic'],
+    // Negli .ogg e negli .opus i dati stanno nella traccia, non nel file.
+    '-map_metadata', '0', '-map_metadata:g', '0:s:a:0', '-map_metadata:g', '0:g',
+    for (final e in dati.entries)
+      if (e.value.isNotEmpty) ...['-metadata', '${e.key}=${e.value}'],
+    if (!flac) ...['-id3v2_version', '3'],
+    uscita,
+  ];
+}
+
 class FfProgress {
   final Duration time;
   final int bytes;
@@ -416,6 +450,35 @@ class Ffmpeg {
       diag('ffmpeg: non eseguibile ($e)');
       return null;
     }
+  }
+
+  /// Una canzone in .mp3 a 320 kbps (o in .flac, o com'e' con [copia]), coi
+  /// [dati] scritti dentro e la [copertina]. [da] e [a]: solo quel pezzo, per
+  /// gli album in un file unico. Ritorna null se e' andata bene.
+  Future<String?> canzone(String ingresso, String uscita,
+      {Map<String, String> dati = const {},
+      String copertina = '',
+      Duration? da,
+      Duration? a,
+      bool copia = false,
+      bool Function()? interrotto}) async {
+    final ff = await trova();
+    if (ff == null) return 'ffmpeg non trovato';
+    String? errore;
+    // Una copertina strana non deve costare la canzone: si riprova senza.
+    for (final conFoto in [true, false]) {
+      errore = await _esegui(
+          ff,
+          canzoneArgs(ingresso, uscita,
+              dati: dati, copertina: conFoto ? copertina : '', foto: conFoto, da: da, a: a, copia: copia),
+          null,
+          interrotto);
+      if (errore == null && File(uscita).existsSync() && File(uscita).lengthSync() > 0) return null;
+      if (interrotto?.call() ?? false) break;
+    }
+    final resto = File(uscita);
+    if (resto.existsSync()) resto.deleteSync();
+    return errore ?? 'file vuoto';
   }
 
   /// Unisce video e tracce audio gia' scaricati in [output] (.mp4). Ritorna

@@ -22,6 +22,7 @@ import 'screens/local_screen.dart';
 import '../profiles/profiles.dart';
 import '../profiles/tg_sync.dart';
 import '../vfs/webdav_server.dart';
+import 'screens/bot_screen.dart';
 import 'screens/profiles_screen.dart';
 import 'screens/channel_tools.dart';
 import 'screens/remote_screen.dart';
@@ -276,6 +277,7 @@ class _ShellState extends State<Shell> with WindowListener {
       NewsTarget.verify => 8,
       NewsTarget.remote => 9,
       NewsTarget.trash => 10,
+      NewsTarget.bot => 11,
       NewsTarget.downloads => 6,
       NewsTarget.settings => _icons.length - 1,
       _ => _index,
@@ -302,6 +304,7 @@ class _ShellState extends State<Shell> with WindowListener {
     Icons.fact_check_rounded,
     Icons.settings_remote_rounded,
     Icons.delete_outline_rounded,
+    Icons.smart_toy_rounded,
     Icons.settings_rounded,
   ];
 
@@ -322,6 +325,7 @@ class _ShellState extends State<Shell> with WindowListener {
         t('nav.verify'),
         t('remote.title'),
         t('trash.open'),
+        t('nav.bot'),
         t('nav.settings'),
       ];
 
@@ -399,6 +403,7 @@ class _ShellState extends State<Shell> with WindowListener {
       VerifyScreen(repo: widget.repo, state: widget.state),
       RemoteScreen(repo: widget.repo),
       TrashScreen(repo: widget.repo),
+      BotScreen(repo: widget.repo, state: widget.state),
       SettingsScreen(state: widget.state, repo: widget.repo),
     ];
 

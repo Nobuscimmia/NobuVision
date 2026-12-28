@@ -21,6 +21,7 @@ import '../../share/share_config.dart';
 import '../../share/signing.dart';
 import '../../share/updater.dart';
 import '../../sources/telegram/telegram_service.dart';
+import '../widgets/channel_picker.dart';
 
 class ShareSettingsSection extends StatefulWidget {
   final MediaRepository repo;
@@ -79,37 +80,8 @@ class _ShareSettingsSectionState extends State<ShareSettingsSection> {
       _avviso(t('share.err_offline'));
       return null;
     }
-    final chat = await tg.chatIscritte();
-    if (!mounted) return null;
-    if (chat.isEmpty) {
-      _avviso(t('tg.notfound'));
-      return null;
-    }
-    final scelta = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: NobuTheme.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(t('share.pick_channel')),
-        content: SizedBox(
-          width: 420,
-          height: 420,
-          child: ListView.builder(
-            itemCount: chat.length,
-            itemBuilder: (_, i) => ListTile(
-              leading: const Icon(Icons.send_rounded, color: NobuTheme.gold),
-              title: Text((chat[i]['title'] as String?) ?? '—'),
-              onTap: () => Navigator.of(ctx).pop(chat[i]),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(t('add.cancel'))),
-        ],
-      ),
-    );
-    if (scelta == null) return null;
-    return (id: (scelta['id'] as num).toInt(), titolo: (scelta['title'] as String?) ?? '');
+    final c = await scegliCanaleTelegram(context, titolo: t('share.pick_channel'));
+    return c == null ? null : (id: c.id, titolo: c.name);
   }
 
   // ------------------------------------------------------------ pubblicare

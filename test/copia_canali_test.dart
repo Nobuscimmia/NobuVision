@@ -23,6 +23,7 @@ import 'package:nobuvision/metadata/metadata_service.dart';
 import 'package:nobuvision/sources/local/da_caricare.dart';
 import 'package:nobuvision/sources/telegram/channel_admin.dart';
 import 'package:nobuvision/sources/telegram/copia_canali.dart';
+import 'package:nobuvision/sources/telegram/dividi_canali.dart';
 import 'package:nobuvision/sources/telegram/file_cache.dart';
 import 'package:nobuvision/sources/telegram/gia_su_telegram.dart';
 import 'package:nobuvision/sources/telegram/indexer.dart';
@@ -75,6 +76,31 @@ class TgFinto implements TelegramCanale {
         },
       }, replyTo: replyTo);
 
+  int canzone(int c, String artista, String titolo,
+          {String nome = '', int secondi = 200, String testo = '', int replyTo = 0, String? doc}) =>
+      metti(c, {
+        '@type': 'messageAudio',
+        'caption': {'text': testo},
+        'audio': {
+          'file_name': nome.isEmpty ? '$titolo.mp3' : nome,
+          'mime_type': 'audio/mpeg',
+          'title': titolo,
+          'performer': artista,
+          'duration': secondi,
+          'audio': {'id': 2, 'size': secondi * 40000, 'remote': {'unique_id': doc ?? 'doc$artista$titolo$secondi'}},
+        },
+      }, replyTo: replyTo);
+
+  int archivio(int c, String nome, {String testo = '', int byte = 1000}) => metti(c, {
+        '@type': 'messageDocument',
+        'caption': {'text': testo},
+        'document': {
+          'file_name': nome,
+          'mime_type': 'application/octet-stream',
+          'document': {'id': 3, 'size': byte, 'remote': {'unique_id': 'doc$nome'}},
+        },
+      });
+
   int scheda(int c, String testo) => metti(c, {
         '@type': 'messagePhoto',
         'caption': {'text': testo},
@@ -84,17 +110,19 @@ class TgFinto implements TelegramCanale {
   Future<CanaleLetto> leggi(int c,
       {void Function(int, int)? onProgress, bool Function()? interrotto}) async {
     if (protetti.contains(c)) return const CanaleLetto([], [], protetto: true);
-    final f = <TgMedia>[], s = <TgCard>[];
+    final f = <TgMedia>[], s = <TgCard>[], a = <TgMedia>[];
     for (final m in (chat[c] ?? const []).reversed) {
       final x = TelegramService.mediaDaMessaggio(m);
       if (x != null) {
         f.add(x);
+      } else if (TelegramService.archivioDaMessaggio(m) case final z?) {
+        a.add(z);
       } else if (TelegramService.schedaDaMessaggio(m) case final y?) {
         s.add(y);
       }
     }
     onProgress?.call(f.length, f.length);
-    return CanaleLetto(f, s, intero: !monchi.contains(c));
+    return CanaleLetto(f, s, intero: !monchi.contains(c), archivi: a);
   }
 
   String testo(Map<String, dynamic> m) => ((m['content'] as Map)['caption'] as Map)['text'] as String;
@@ -218,7 +246,7 @@ void main() {
     } catch (_) {}
   });
 
-  int verso(TitoloDisco x) => x.film ? film : sembraAnime(x.media) ? anime : serie;
+  int verso(TitoloDisco x) => x.film ? film : tipoTitolo(x.media) == 'anime' ? anime : serie;
 
   Future<List<TitoloDisco>> elenco() async {
     await gia.rileggi();

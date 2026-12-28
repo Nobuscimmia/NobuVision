@@ -22,7 +22,7 @@ import '../../metadata/tmdb.dart';
 import '../../sources/local/da_caricare.dart';
 import '../../sources/local/local_scanner.dart';
 import '../../sources/telegram/channel_admin.dart' show AdminError;
-import '../../sources/telegram/copia_canali.dart' show sembraAnime;
+import '../../sources/telegram/dividi_canali.dart';
 import '../../sources/telegram/gia_su_telegram.dart';
 import '../../sources/telegram/telegram_service.dart';
 import '../../sources/telegram/uploader.dart';
@@ -252,18 +252,17 @@ class _CaricaDiscoState extends State<CaricaDisco> {
     super.dispose();
   }
 
-  static const _cose = ['film', 'serie', 'anime'];
-  static String _cosa(TitoloDisco x) => x.film
-      ? 'film'
-      : sembraAnime(x.media)
-          ? 'anime'
-          : 'serie';
+  static const _cose = tipiCanale;
+  static String _cosa(TitoloDisco x) => tipoTitolo(x.media);
   int _verso(TitoloDisco x) => _canali[_cosa(x)]?.id ?? 0;
 
-  /// Finche' non si dice altro gli anime vanno con le serie.
+  /// Finche' non si dice altro, anime e animazione vanno coi film o con le
+  /// serie.
   void _comeLeSerie() {
-    final s = _canali['serie'];
-    if (s != null) _canali.putIfAbsent('anime', () => s);
+    for (final e in ripiegoTipo.entries) {
+      final c = _canali[e.value];
+      if (c != null) _canali.putIfAbsent(e.key, () => c);
+    }
   }
 
   /// Rifa' i segni; quello che non c'e' piu' da mandare perde la spunta.
@@ -278,6 +277,12 @@ class _CaricaDiscoState extends State<CaricaDisco> {
       titoli = await _da.leggi((s) {
         if (mounted) setState(() => _testo = s);
       }, () => _ferma);
+      // Per dividere gli anime dagli altri cartoni.
+      final media = await conLingua(_da.repo, _da.metadati, [for (final x in titoli) x.media],
+          interrotto: () => _ferma);
+      for (final (i, x) in titoli.indexed) {
+        x.media = media[i];
+      }
       if (_ferma || !mounted) return;
       _da.segna(titoli, _verso);
     } on AdminError catch (e) {
@@ -475,9 +480,8 @@ class _CaricaDiscoState extends State<CaricaDisco> {
               child: Text(t('disk.nokey'), style: const TextStyle(color: NobuTheme.gold)),
             ),
           const SizedBox(height: 10),
-          if (film) _dove('film', t('disk.dest.films')),
-          if (_titoli!.any((x) => _cosa(x) == 'serie')) _dove('serie', t('disk.dest.series')),
-          if (_titoli!.any((x) => _cosa(x) == 'anime')) _dove('anime', t('disk.dest.anime')),
+          for (final cosa in _cose)
+            if (_titoli!.any((x) => _cosa(x) == cosa)) _dove(cosa, t('split.dest.$cosa')),
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 4, children: [
             ActionChip(

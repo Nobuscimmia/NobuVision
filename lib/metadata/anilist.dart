@@ -13,7 +13,7 @@ class AniListProvider {
   static const _query = '''
 query (\$search: String) {
   Media(search: \$search, type: ANIME) {
-    id idMal siteUrl averageScore genres episodes
+    id idMal siteUrl averageScore genres episodes format
     title { romaji english }
     description(asHtml: false)
     coverImage { extraLarge large }
@@ -73,6 +73,7 @@ query (\$search: String) {
       ],
       people: people,
       links: links,
+      extra: {if (media['format'] case final String f) 'format': f},
     );
   }
 

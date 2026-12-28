@@ -11,7 +11,7 @@ import 'paths.dart';
 /// Impostazioni persistenti (lingua, modalità TV, domini, qualità) salvate
 /// come JSON in [appDir] — che vale su desktop E su Android/iOS.
 class AppState extends ChangeNotifier {
-  static const appVersion = '0.4.22';
+  static const appVersion = '0.4.24';
 
   File? _file;
   Map<String, dynamic> _data = {};
@@ -26,9 +26,9 @@ class AppState extends ChangeNotifier {
   List<String> get localFolders =>
       ((_data['local_folders'] as List?) ?? const []).cast<String>();
 
-  /// Dove vanno i film ('film'), le serie ('serie') e gli anime ('anime')
-  /// caricati dal disco o copiati da un altro canale:
-  /// l'ultimo canale scelto.
+  /// Il canale di ogni tipo ('film', 'serie', 'anime', 'animefilm',
+  /// 'cartoni', 'cartonifilm', 'musica'): ci va quello che si carica dal disco,
+  /// si copia da un altro canale o, con [dividiCanali], arriva dai siti.
   ({int id, String name})? canaleDisco(String cosa) {
     final c = (_data['disk_channels'] as Map?)?[cosa];
     return c is Map && c['id'] is num
@@ -44,6 +44,13 @@ class AppState extends ChangeNotifier {
     await _save();
   }
 
+  /// Quello che si scarica dai siti va da solo nel canale del suo tipo.
+  bool get dividiCanali => (_data['split_channels'] as bool?) ?? false;
+  Future<void> setDividiCanali(bool v) async {
+    _data['split_channels'] = v;
+    await _save();
+  }
+
   /// Credenziali dell'APPLICAZIONE Telegram (my.telegram.org), non dell'utente:
   /// identificano l'app, non l'account. Il numero e il codice li digita
   /// l'utente ogni volta nel riquadro di accesso e non vengono mai salvati qui.
@@ -55,6 +62,16 @@ class AppState extends ChangeNotifier {
       (_data['as_domain'] as String?) ?? 'www.animesaturn.net';
   /// Token del bot delle richieste (da @BotFather). Vuoto = bot spento.
   String get botToken => (_data['bot_token'] as String?) ?? '';
+
+  /// I bot aggiunti a mano nella sezione «Bot» (oltre a quelli che l'app
+  /// conosce gia').
+  List<String> get botFonti => ((_data['bot_fonti'] as List?) ?? const []).cast<String>();
+
+  Future<void> setBotFonti(List<String> bot) async {
+    _data['bot_fonti'] = bot.toSet().toList();
+    await _save();
+    notifyListeners();
+  }
 
   /// Chi puo' usare il bot: id numerici o @username. Vuoto = chiunque gli
   /// scriva (il bot e' tuo: lo trova solo chi ne conosce il nome).

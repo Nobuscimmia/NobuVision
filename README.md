@@ -12,7 +12,7 @@ built with Flutter for Windows and Android.
 
 [**⬇ Download for Windows & Android**](../../releases/latest) · [How to install](#download--install)
 
-![Version](https://img.shields.io/badge/version-0.4.22-E8B84A)
+![Version](https://img.shields.io/badge/version-0.4.23-E8B84A)
 ![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Android%20TV-444)
@@ -52,6 +52,10 @@ native and multi-platform.
 | 🔔 **New arrivals** | An *Arrivals* page and a notification when an automatic channel has uploaded something new. |
 | 💽 **Upload from disk** | Recognises the films and series in a folder or on a hard drive and publishes them to your Telegram channel with their card, skipping what is already there. The original files are never deleted or moved. |
 | 📨 **Copy between channels** | Copies the films, series and anime of another Telegram channel into yours, server-side: nothing is downloaded, no “Forwarded from”, every title gets its card and what you already have is skipped. |
+| 🎵 **Music from archives** | Copy another channel’s music album by album; if it is locked inside .zip or .rar files the app opens them and uploads the songs as 320 kbps .mp3, with albums and covers. |
+| 🗂️ **One channel per type** | Films, series, anime and animation each in their own Telegram channel: new arrivals are sorted automatically, misplaced titles are moved after you confirm. |
+| 🤖 **Bots** | Ask Telegram bots for films, series, anime and music (DeezLoad: search by artist, album or track) and forward what they send to your channels, with cards, without duplicates and without “Forwarded from”. “Ask for all” and “Download the whole catalogue”: one at a time, skipping what you already have and keeping to the bot's limits. New releases and new bot files automatically. |
+| 🪄 **Total check** | One button for all channels: removes duplicate files, puts each title in the channel for its type and queues missing episodes. It shows what it will do first, then acts on your yes. |
 | 📤 **Telegram uploader** | Publishes each title with a rich card (rating, runtime, genres, director, cast, plot, TMDB link), splits large files into parts and can rewrite cards it already posted. |
 | 📺 **On the TV** | Casts to DLNA TVs, has an Android TV mode with D-pad navigation and a remote control from your phone. |
 | 💽 **Virtual drive** | Exposes the whole library as a Windows drive letter (WebDAV + rclone/WinFsp), with Jellyfin-style folder and file names. |

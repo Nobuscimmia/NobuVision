@@ -27,6 +27,7 @@ enum NewsTarget {
   arrivals,
   catalog,
   local,
+  bot,
 }
 
 class NewsItem {
@@ -39,6 +40,12 @@ class NewsItem {
 /// Le voci, dalle più recenti. Titolo e testo stanno nelle traduzioni:
 /// `news.<id>.t` e `news.<id>.d` (il testo dice sempre anche DOVE si trova).
 const newsItems = <NewsItem>[
+  NewsItem('total', Icons.auto_fix_high_rounded, NewsTarget.telegram),
+  NewsItem('botauto', Icons.autorenew_rounded, NewsTarget.bot),
+  NewsItem('mbot', Icons.queue_music_rounded, NewsTarget.bot),
+  NewsItem('bots', Icons.smart_toy_rounded, NewsTarget.bot),
+  NewsItem('mcopy', Icons.library_music_rounded, NewsTarget.telegram),
+  NewsItem('split', Icons.rule_folder_rounded, NewsTarget.telegram),
   NewsItem('copy', Icons.forward_to_inbox_rounded, NewsTarget.telegram),
   NewsItem('disk', Icons.drive_folder_upload_rounded, NewsTarget.local),
   NewsItem('selfupd', Icons.system_update_alt_rounded, NewsTarget.settings),

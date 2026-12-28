@@ -625,7 +625,7 @@ class AccountsPool extends ChangeNotifier {
     if (c == null || !a.pronto || !tg.connesso) {
       return (unite: 0, gia: 0, fallite: 0);
     }
-    final canali = await tg.chatIscritte();
+    final canali = await tg.chatIscritte(tutte: false);
     for (var i = 0; i < canali.length; i++) {
       onProgress?.call(i, canali.length);
       final chatId = (canali[i]['id'] as num?)?.toInt() ?? 0;

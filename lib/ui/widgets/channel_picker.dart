@@ -1,7 +1,7 @@
 /// Scegliere un canale Telegram fra quelli a cui si e' iscritti.
 ///
-/// Serve in piu' posti (dove caricare gli scaricamenti, dove mandare un dump):
-/// un solo elenco, con la ricerca, invece di tre copie diverse.
+/// Serve in piu' posti (aggiungere un canale, dove caricare, da dove copiare,
+/// dove mandare un dump): un solo elenco, con la ricerca.
 library;
 
 import 'package:flutter/material.dart';
@@ -14,48 +14,44 @@ import '../../sources/telegram/telegram_service.dart';
 Future<({int id, String name})?> scegliCanaleTelegram(BuildContext context,
     {String? titolo}) async {
   final tg = TelegramService.instance;
-  final avvisi = ScaffoldMessenger.of(context);
   if (!tg.connesso) {
-    avvisi.showSnackBar(SnackBar(content: Text(t('settings.dl.channel.nologin'))));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(t('settings.dl.channel.nologin'))));
     return null;
   }
-  final chat = await tg.chatIscritte();
-  if (!context.mounted) return null;
-  if (chat.isEmpty) {
-    avvisi.showSnackBar(SnackBar(content: Text(t('tg.notfound'))));
-    return null;
-  }
-  final scelta = await showDialog<Map<String, dynamic>>(
+  return showDialog<({int id, String name})>(
     context: context,
-    builder: (ctx) => _Elenco(chat: chat, titolo: titolo),
-  );
-  if (scelta == null) return null;
-  return (
-    id: (scelta['id'] as num).toInt(),
-    name: (scelta['title'] as String?) ?? '',
+    builder: (_) => ElencoCanali(leggi: tg.chatIscritte, titolo: titolo),
   );
 }
 
-class _Elenco extends StatefulWidget {
-  final List<Map<String, dynamic>> chat;
+String _nudo(String s) =>
+    s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ').trim();
+
+/// «netforra film» trova «🎬 NetForra | Film» e «Film NetForra»: contano le
+/// parole, non l'ordine ne' i simboli. Pura.
+bool nomeCorrisponde(String nome, String cerca) {
+  final n = _nudo(nome), attaccato = n.replaceAll(' ', '');
+  return _nudo(cerca).split(' ').every((x) => attaccato.contains(x));
+}
+
+/// La finestra con l'elenco. Si apre subito e si riempie quando Telegram
+/// risponde: la prima volta, con tante chat, ci vuole qualche secondo.
+class ElencoCanali extends StatefulWidget {
+  final Future<List<Map<String, dynamic>>> Function() leggi;
   final String? titolo;
-  const _Elenco({required this.chat, this.titolo});
+  const ElencoCanali({super.key, required this.leggi, this.titolo});
 
   @override
-  State<_Elenco> createState() => _ElencoState();
+  State<ElencoCanali> createState() => _ElencoCanaliState();
 }
 
-class _ElencoState extends State<_Elenco> {
+class _ElencoCanaliState extends State<ElencoCanali> {
   String _filtro = '';
+  late final _chat = widget.leggi();
 
   @override
   Widget build(BuildContext context) {
-    final visibili = [
-      for (final c in widget.chat)
-        if (_filtro.isEmpty ||
-            ((c['title'] as String?) ?? '').toLowerCase().contains(_filtro))
-          c
-    ];
     return AlertDialog(
       backgroundColor: NobuTheme.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -66,23 +62,53 @@ class _ElencoState extends State<_Elenco> {
         child: Column(
           children: [
             TextField(
+              key: const Key('cerca-fra-canali'),
               autofocus: true,
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded, size: 20),
                 hintText: t('picker.filter'),
                 isDense: true,
               ),
-              onChanged: (v) => setState(() => _filtro = v.trim().toLowerCase()),
+              onChanged: (v) => setState(() => _filtro = v),
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: ListView.builder(
-                itemCount: visibili.length,
-                itemBuilder: (_, i) => ListTile(
-                  leading: const Icon(Icons.send_rounded, color: NobuTheme.gold),
-                  title: Text((visibili[i]['title'] as String?) ?? '—'),
-                  onTap: () => Navigator.of(context).pop(visibili[i]),
-                ),
+              child: FutureBuilder(
+                future: _chat,
+                builder: (context, snap) {
+                  if (snap.connectionState != ConnectionState.done) {
+                    return Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const CircularProgressIndicator(color: NobuTheme.gold),
+                        const SizedBox(height: 14),
+                        Text(t('tg.loading'), style: const TextStyle(color: NobuTheme.textDim)),
+                      ]),
+                    );
+                  }
+                  final visibili = [
+                    for (final c in snap.data ?? const <Map<String, dynamic>>[])
+                      if (nomeCorrisponde('${c['title'] ?? ''}', _filtro)) c,
+                  ];
+                  if (visibili.isEmpty) {
+                    return Center(
+                      child: Text(t('picker.none'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: NobuTheme.textDim, height: 1.4)),
+                    );
+                  }
+                  return ListView.builder(
+                    itemCount: visibili.length,
+                    itemBuilder: (_, i) {
+                      final nome = '${visibili[i]['title'] ?? '—'}';
+                      return ListTile(
+                        leading: const Icon(Icons.send_rounded, color: NobuTheme.gold),
+                        title: Text(nome),
+                        onTap: () => Navigator.of(context)
+                            .pop((id: (visibili[i]['id'] as num).toInt(), name: nome)),
+                      );
+                    },
+                  );
+                },
               ),
             ),
           ],

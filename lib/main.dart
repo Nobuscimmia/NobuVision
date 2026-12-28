@@ -51,7 +51,11 @@ import 'remote/session_adapter.dart';
 import 'share/share.dart';
 import 'sources/telegram/accounts_pool.dart';
 import 'ui/screens/remote_screen.dart';
+import 'sources/telegram/archivi_musica.dart';
 import 'sources/telegram/channel_admin.dart';
+import 'sources/telegram/dividi_canali.dart';
+import 'sources/telegram/fila_bot.dart';
+import 'sources/telegram/inoltro_bot.dart';
 import 'sources/telegram/musica.dart';
 import 'sources/telegram/live.dart';
 import 'profiles/tg_sync.dart';
@@ -129,6 +133,14 @@ Future<void> main() async {
   DumpManager.instance.init(repo);
   // Per riscrivere le schede gia' sul canale servono i dati di TMDB.
   CardRefresh.instance.dettagli = MetadataService.instance.detailsById;
+  // «Un canale per tipo»: gli anime fra gli anime, i cartoni fra i cartoni.
+  DownloadQueue.instance.smista = (m, chat, {generale = false}) => smistaPerTipo(
+      repo, MetadataService.instance, m, chat,
+      {
+        if (state.dividiCanali)
+          for (final x in tipiCanale) x: ?state.canaleDisco(x),
+      },
+      generale: generale);
   // Chi riprova un lavoro il cui titolo non e' piu' in libreria lo rimette, e
   // gli servono locandina e dati per la scheda.
   DownloadQueue.instance.arricchisci = MetadataService.instance.enrich;
@@ -231,6 +243,22 @@ Future<void> main() async {
   LiveChannels.instance.init(repo);
   // Il segno «Su Telegram» su Catalogo e Libreria.
   GiaSuTelegram.instance.init(repo);
+  // «Chiedi tutto» (Bot): salta quello che e' gia' nei canali.
+  for (final f in FilaBot.tutte) {
+    f.collega(
+      gia: (titolo, anno, tipo) => GiaSuTelegram.instance.cerca(titolo, tipo: tipo, anno: anno)?.certo ?? false,
+      giaPuntata: (titolo, stagione, numero) =>
+          GiaSuTelegram.instance.cerca(titolo, tipo: 'anime', dueLingue: true)?.haPuntata(stagione, numero) ?? false,
+      chiave: () => state.tmdbApiKey,
+      repo: repo,
+    );
+  }
+  // «Inoltra da solo i file nuovi» (Bot): nel canale del loro tipo.
+  InoltroBot.instance.collega(
+    repo: repo,
+    chiave: () => state.tmdbApiKey,
+    canale: (tipo) => state.canaleDisco(tipo),
+  );
   // Telecomando: questo dispositivo si lascia comandare da un telefono
   // abbinato (codice a 4 cifre la prima volta, o il codice della sync LAN).
   unawaited(
@@ -304,6 +332,7 @@ Future<void> main() async {
       state,
       MusicTagger.instance,
       ChannelAdmin.instance,
+      ArchiviMusica.instance,
     ],
     leggi: () => LavoriOra.da(
       DownloadQueue.instance.lavori,
@@ -326,6 +355,10 @@ String _lavoroMusica() {
   final l = a.corrente;
   if (l != null && (l.tipo == 'musica' || l.tipo == 'copia')) {
     return t('admin.running', {'done': a.fatti, 'total': a.totali});
+  }
+  final z = ArchiviMusica.instance;
+  if (z.occupato && z.fase.isNotEmpty) {
+    return '${z.archivioOra} · ${t('arch.phase.${z.fase}', {'n': z.canzone, 'tot': z.canzoni})}';
   }
   final mt = MusicTagger.instance;
   return !mt.inCorso

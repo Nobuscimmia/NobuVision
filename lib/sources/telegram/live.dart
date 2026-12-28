@@ -28,6 +28,12 @@ import '../../data/repository.dart';
 import '../../metadata/metadata_service.dart';
 import '../../requests/requests_bot.dart';
 import '../scanned.dart';
+import 'archivi_musica.dart';
+import 'dividi_canali.dart';
+import 'fila_bot.dart';
+import 'controllo_totale.dart';
+import 'inoltro_bot.dart';
+import 'musica_bot.dart';
 import 'channel_admin.dart';
 import 'channel_context.dart';
 import 'doppioni.dart';
@@ -68,8 +74,12 @@ class LiveChannels {
   void init(MediaRepository repo) {
     _repo = repo;
     // I doppioni entrati con le versioni di prima.
-    unawaited(sistemaDoppioni(repo, arricchisci: MetadataService.instance.enrich)
-        .then<void>((_) {}, onError: (Object e) => diag('doppioni: non sistemati ($e)')));
+    unawaited(
+      sistemaDoppioni(
+        repo,
+        arricchisci: MetadataService.instance.enrich,
+      ).then<void>((_) {}, onError: (Object e) => diag('doppioni: non sistemati ($e)')),
+    );
     TelegramService.instance.addListener(_telegramCambiato);
     _telegramCambiato();
     // Rete di sicurezza: gli avvisi dal vivo di Telegram possono mancare (PC
@@ -139,9 +149,7 @@ class LiveChannels {
       await _ricaricaCanali();
       for (final c in _canali.values.toList()) {
         try {
-          if (c.newestIndexed > 0 &&
-              _rilettiPerIManga.add(c.chatId) &&
-              await _repo!.capitoliSciolti(c.libraryId) > 0) {
+          if (c.newestIndexed > 0 && _rilettiPerIManga.add(c.chatId) && await _repo!.capitoliSciolti(c.libraryId) > 0) {
             // Letto quando ogni capitolo di un manga diventava un titolo a
             // se' (fino alla 0.4.5): si rilegge, e i capitoli tornano sotto
             // il loro manga.
@@ -181,6 +189,16 @@ class LiveChannels {
     }
     // «Riorganizza la musica» rimasto a meta': continua da dov'era.
     unawaited(ChannelAdmin.instance.riprendiDaSoli(_repo!, rileggi));
+    // E gli archivi con la musica.
+    unawaited(ArchiviMusica.instance.riprendiDaSoli());
+    unawaited(SpostaTitoli.instance.riprendiDaSoli(_repo!));
+    // «Chiedi tutti i film» lasciato acceso.
+    for (final f in FilaBot.tutte) {
+      unawaited(f.riprendiDaSoli());
+    }
+    unawaited(FilaMusica.instance.riprendiDaSoli());
+    unawaited(ControlloTotale.instance.riprendiDaSoli(_repo!));
+    InoltroBot.instance.avvia();
   }
 
   /// Rilegge per intero il canale [chat].
@@ -200,17 +218,14 @@ class LiveChannels {
   /// e l'altro (accanto ai dati dell'app; nei test resta in memoria).
   late final Set<int> _rilettiPerLaMusica = _leggiRilettiPerLaMusica();
 
-  static File? get _fileMusica =>
-      appDir == null ? null : File(p.join(appDir!, 'musica_riletta.json'));
+  static File? get _fileMusica => appDir == null ? null : File(p.join(appDir!, 'musica_riletta.json'));
 
   Set<int> _leggiRilettiPerLaMusica() => _leggiInsieme(_fileMusica);
 
   static Set<int> _leggiInsieme(File? f) {
     try {
       if (f == null || !f.existsSync()) return <int>{};
-      return {
-        for (final x in jsonDecode(f.readAsStringSync()) as List) (x as num).toInt()
-      };
+      return {for (final x in jsonDecode(f.readAsStringSync()) as List) (x as num).toInt()};
     } catch (_) {
       return <int>{};
     }
@@ -241,12 +256,7 @@ class LiveChannels {
     if (!_inCorso.add(c.chatId)) return null;
     try {
       final schede = <TgCard>[];
-      final trovati = await tg.leggiCronologia(
-        c.chatId,
-        schede: schede,
-        interrotto: interrotto,
-        onProgress: onLetti,
-      );
+      final trovati = await tg.leggiCronologia(c.chatId, schede: schede, interrotto: interrotto, onProgress: onLetti);
       onLetturaFinita?.call(trovati.length);
       // Interrotta = la lettura e' a meta': non si puo' dire che quello che
       // manca sia sparito dal canale, quindi non si toglie niente e non si
@@ -274,9 +284,11 @@ class LiveChannels {
       for (final s in schede) {
         if (s.msgId > ultimo) ultimo = s.msgId;
       }
-      await repo.updateTgChannelSync(c.id,
-          itemCount: await repo.countInLibrary(c.libraryId),
-          newestIndexed: completa && ultimo > 0 ? ultimo : null);
+      await repo.updateTgChannelSync(
+        c.id,
+        itemCount: await repo.countInLibrary(c.libraryId),
+        newestIndexed: completa && ultimo > 0 ? ultimo : null,
+      );
       unawaited(RequestsBot.instance.avvisaArrivi());
       if (cercaAlbum && completa) unawaited(_albumInSottofondo(c, trovati, schede));
       return esito;
@@ -290,7 +302,10 @@ class LiveChannels {
   /// lettura non aspetta: con mille canzoni ci vogliono minuti, e intanto il
   /// canale e' gia' ascoltabile diviso per artista.
   Future<void> _albumInSottofondo(TgChannel c, List<TgMedia> trovati, List<TgCard> schede) async {
-    final brani = [for (final m in trovati) if (m.type == 'music') m];
+    final brani = [
+      for (final m in trovati)
+        if (m.type == 'music') m,
+    ];
     if (brani.isEmpty || !_cercandoAlbum.add(c.chatId)) return;
     try {
       final nuovi = await MusicTagger.instance.riconosci(brani, schede: schede);
@@ -310,8 +325,7 @@ class LiveChannels {
   /// letti con la 0.4.12 o prima li rilegge una volta.
   late final Set<int> _albumCercati = _leggiInsieme(_fileAlbum);
 
-  static File? get _fileAlbum =>
-      appDir == null ? null : File(p.join(appDir!, 'musica_album.json'));
+  static File? get _fileAlbum => appDir == null ? null : File(p.join(appDir!, 'musica_album.json'));
 
   void _segnaAlbumCercati(int chatId) {
     if (!_albumCercati.add(chatId)) return;
@@ -335,8 +349,7 @@ class LiveChannels {
     try {
       final finestra = await _leggiFinestra(client, c.chatId, c.newestIndexed);
       if (finestra.massimo <= c.newestIndexed) return 0;
-      final nuoviFile =
-          finestra.media.where((m) => m.messageId > c.newestIndexed).length;
+      final nuoviFile = finestra.media.where((m) => m.messageId > c.newestIndexed).length;
       if (nuoviFile > 0) {
         // Le canzoni nuove: prima si guarda di che album sono, cosi' entrano
         // gia' al posto giusto. Tante insieme no: entrano subito, e gli album
@@ -347,9 +360,7 @@ class LiveChannels {
         ];
         if (canzoni.isNotEmpty && canzoni.length <= 30) {
           try {
-            await MusicTagger.instance
-                .riconosci(canzoni, schede: finestra.schede)
-                .timeout(const Duration(minutes: 3));
+            await MusicTagger.instance.riconosci(canzoni, schede: finestra.schede).timeout(const Duration(minutes: 3));
           } catch (e) {
             diag('live: canzoni nuove di ${c.title} senza album ($e)');
           }
@@ -369,9 +380,11 @@ class LiveChannels {
         );
         diag('live: ${c.title}: $nuoviFile file nuovi');
       }
-      await repo.updateTgChannelSync(c.id,
-          newestIndexed: finestra.massimo,
-          itemCount: await repo.countInLibrary(c.libraryId));
+      await repo.updateTgChannelSync(
+        c.id,
+        newestIndexed: finestra.massimo,
+        itemCount: await repo.countInLibrary(c.libraryId),
+      );
       if (nuoviFile > 0) unawaited(RequestsBot.instance.avvisaArrivi());
       return nuoviFile;
     } finally {
@@ -382,7 +395,10 @@ class LiveChannels {
 
   /// Dal fondo del canale fino a [ultimoVisto], piu' il contesto prima.
   Future<({List<TgMedia> media, List<TgCard> schede, int massimo})> _leggiFinestra(
-      TdClient c, int chatId, int ultimoVisto) async {
+    TdClient c,
+    int chatId,
+    int ultimoVisto,
+  ) async {
     await c.chiedi({'@type': 'getChat', 'chat_id': chatId});
     c.invia({'@type': 'openChat', 'chat_id': chatId});
     final media = <TgMedia>[];
@@ -442,8 +458,7 @@ class LiveChannels {
       final note = {for (final s in schede) s.msgId};
       for (final m in media) {
         if (m.messageId <= ultimoVisto || m.replyTo == 0 || !note.add(m.replyTo)) continue;
-        final r = await c.chiedi(
-            {'@type': 'getMessage', 'chat_id': chatId, 'message_id': m.replyTo});
+        final r = await c.chiedi({'@type': 'getMessage', 'chat_id': chatId, 'message_id': m.replyTo});
         if (isTdError(r)) continue;
         final scheda = TelegramService.schedaDaMessaggio(r);
         if (scheda != null) schede.add(scheda);
@@ -463,8 +478,7 @@ class LiveChannels {
     if (repo == null || client == null || ids == null || ids.isEmpty) return;
     final spariti = <int>{};
     for (final id in ids) {
-      final r = await client
-          .chiedi({'@type': 'getMessage', 'chat_id': chat, 'message_id': id});
+      final r = await client.chiedi({'@type': 'getMessage', 'chat_id': chat, 'message_id': id});
       if (isTdError(r)) spariti.add(id);
     }
     if (spariti.isEmpty) return;
@@ -481,12 +495,9 @@ Future<int> togliMessaggi(MediaRepository repo, int chat, Set<int> spariti) asyn
   final db = repo.db;
   final prefisso = '{"chat":$chat,%';
   var tolti = 0;
-  bool colpito(String ref) =>
-      parseTgRef(ref)?.pieces.any(spariti.contains) ?? false;
+  bool colpito(String ref) => parseTgRef(ref)?.pieces.any(spariti.contains) ?? false;
 
-  final episodi = await (db.select(db.episodes)
-        ..where((e) => e.sourceRef.like(prefisso)))
-      .get();
+  final episodi = await (db.select(db.episodes)..where((e) => e.sourceRef.like(prefisso))).get();
   final serieToccate = <int>{};
   for (final e in episodi) {
     if (!colpito(e.sourceRef)) continue;
@@ -494,9 +505,9 @@ Future<int> togliMessaggi(MediaRepository repo, int chat, Set<int> spariti) asyn
     serieToccate.add(e.mediaId);
     tolti++;
   }
-  final media = await (db.select(db.mediaItems)
-        ..where((m) => m.sourceType.equals('tg') & m.sourceRef.like(prefisso)))
-      .get();
+  final media = await (db.select(
+    db.mediaItems,
+  )..where((m) => m.sourceType.equals('tg') & m.sourceRef.like(prefisso))).get();
   for (final m in media) {
     final vuota = serieToccate.contains(m.id) && !(await repo.hasEpisodesFor(m.id));
     if (colpito(m.sourceRef) || vuota) {

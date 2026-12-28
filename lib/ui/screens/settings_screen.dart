@@ -2,6 +2,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../share/aggiorna_github.dart';
+import '../widgets/channel_picker.dart';
 import '../widgets/aggiornamento.dart';
 import '../../core/app_state.dart';
 import '../../core/i18n.dart';
@@ -757,50 +758,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _scegliCanaleUpload() async {
-    final tg = TelegramService.instance;
-    if (!tg.connesso) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t('settings.dl.channel.nologin'))));
-      return;
-    }
-    final chat = await tg.chatIscritte();
-    if (!mounted) return;
-    if (chat.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(t('tg.notfound'))));
-      return;
-    }
-    final scelta = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: NobuTheme.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(t('settings.dl.channel.pick')),
-        content: SizedBox(
-          width: 420,
-          height: 420,
-          child: ListView.builder(
-            itemCount: chat.length,
-            itemBuilder: (_, i) => ListTile(
-              leading: const Icon(Icons.send_rounded, color: NobuTheme.gold),
-              title: Text((chat[i]['title'] as String?) ?? '—'),
-              onTap: () => Navigator.of(ctx).pop(chat[i]),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(t('add.cancel')),
-          ),
-        ],
-      ),
-    );
+    final scelta = await scegliCanaleTelegram(context);
     if (scelta == null || !mounted) return;
-    await widget.state.setTgUploadChat(
-      (scelta['id'] as num).toInt(),
-      (scelta['title'] as String?) ?? '',
-    );
+    await widget.state.setTgUploadChat(scelta.id, scelta.name);
     if (!mounted) return;
     setState(() {});
   }

@@ -42,7 +42,11 @@ class CanaleLetto {
 
   /// Chi gestisce il canale ha vietato di copiare e salvare i contenuti.
   final bool protetto;
-  const CanaleLetto(this.file, this.schede, {this.intero = true, this.protetto = false});
+
+  /// Gli .zip e i .rar: chi copia film e serie non li guarda.
+  final List<TgMedia> archivi;
+  const CanaleLetto(this.file, this.schede,
+      {this.intero = true, this.protetto = false, this.archivi = const []});
 }
 
 typedef LeggiCanale = Future<CanaleLetto> Function(int chat,
@@ -59,9 +63,10 @@ Future<CanaleLetto> leggiCanale(int chat,
     return const CanaleLetto([], [], protetto: true);
   }
   final schede = <TgCard>[];
+  final archivi = <TgMedia>[];
   final file = await tg.leggiCronologia(chat,
-      schede: schede, onProgress: onProgress, interrotto: interrotto);
-  return CanaleLetto(file, schede, intero: tg.letturaIntera);
+      schede: schede, archivi: archivi, onProgress: onProgress, interrotto: interrotto);
+  return CanaleLetto(file, schede, intero: tg.letturaIntera, archivi: archivi);
 }
 
 /// Un film o una puntata del canale di partenza.
@@ -84,14 +89,6 @@ class FileDelCanale extends FileDisco {
   @override
   bool get mezzo => parti.length < 2 && filmDiviso(percorso);
 }
-
-/// Un anime? TMDB non ha la categoria: e' un'animazione col titolo originale
-/// in giapponese. Pura.
-bool sembraAnime(MediaItem m) =>
-    m.type == 'anime' ||
-    m.hasEpisodes &&
-        m.genreList.any((g) => g.toLowerCase().startsWith('anima')) &&
-        RegExp(r'[\u3040-\u30ff\u4e00-\u9fff]').hasMatch(m.originalTitle);
 
 /// La didascalia della copia: prima riga il titolo pulito (il nome del file
 /// non si puo' cambiare, e nei canali degli altri e' spesso una sigla), sotto

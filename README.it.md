@@ -12,7 +12,7 @@ scritto in Flutter per Windows e Android.
 
 [**⬇ Scarica per Windows e Android**](../../releases/latest) · [Come si installa](#scaricare-e-installare)
 
-![Versione](https://img.shields.io/badge/versione-0.4.22-E8B84A)
+![Versione](https://img.shields.io/badge/versione-0.4.23-E8B84A)
 ![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
 ![Piattaforme](https://img.shields.io/badge/piattaforme-Windows%20%7C%20Android%20%7C%20Android%20TV-444)
@@ -52,6 +52,10 @@ multipiattaforma.
 | 🔔 **Arrivi** | Una pagina *Arrivi* e un avviso quando un canale automatico ha caricato qualcosa di nuovo. |
 | 💽 **Carica dal disco** | Riconosce i film e le serie di una cartella o di un hard disk e li pubblica su un tuo canale Telegram con la scheda, saltando quelli che ci sono già. I file originali non vengono mai cancellati né spostati. |
 | 📨 **Copia fra canali** | Copia film, serie e anime di un altro canale Telegram nei tuoi, sui server di Telegram: niente da scaricare, nessun «Inoltrato da», ogni titolo con la sua scheda, saltando quello che hai già. |
+| 🎵 **Musica dagli archivi** | Copia la musica di un altro canale album per album; se è chiusa in .zip o .rar l’app li apre e carica le canzoni in .mp3 a 320 kbps, con album e copertine. |
+| 🗂️ **Un canale per tipo** | Film, serie, anime e animazione ognuno nel suo canale Telegram: quello che arriva si divide da solo, i titoli fuori posto si spostano con una conferma. |
+| 🤖 **Bot** | Chiedi film, serie, anime e musica (DeezLoad: cerca artista, album o brano) ai bot di Telegram e inoltra quello che mandano nei tuoi canali, con le schede, senza doppi e senza «Inoltrato da». «Chiedi tutto» e «Scarica tutto il catalogo»: uno alla volta, saltando quello che hai già e rispettando i limiti del bot. Uscite nuove e file nuovi dei bot in automatico. |
+| 🪄 **Controllo totale** | Un tasto per tutti i canali: toglie i file doppi, mette ogni titolo nel canale del suo tipo e mette in coda le puntate che mancano. Prima mostra cosa farà, poi agisce col tuo sì. |
 | 📤 **Caricatore Telegram** | Pubblica ogni titolo con una scheda ricca (voto, durata, generi, regia, cast, trama, link TMDB), divide i file grandi in pezzi e può riscrivere le schede già pubblicate. |
 | 📺 **Sulla TV** | Trasmette alle TV DLNA, ha una modalità Android TV con navigazione a frecce e un telecomando dal telefono. |
 | 💽 **Disco virtuale** | Mostra tutta la libreria come una lettera di unità in Windows (WebDAV + rclone/WinFsp), con cartelle e nomi in stile Jellyfin. |

@@ -69,8 +69,7 @@ class AdminError implements Exception {
 /// Il messaggio non c'e' piu' su Telegram (cancellato da qualcun altro): il
 /// passo si salta, non e' un motivo per fermare tutto.
 class MessaggioSparito extends AdminError {
-  const MessaggioSparito([String dettaglio = ''])
-      : super('admin.err.gone', dettaglio: dettaglio);
+  const MessaggioSparito([String dettaglio = '']) : super('admin.err.gone', dettaglio: dettaglio);
 }
 
 /// Un intoppo che passa da solo (rete, Telegram che non risponde o chiede di
@@ -79,10 +78,10 @@ bool transitorio(Object e) {
   if (e is! AdminError || e is MessaggioSparito) return false;
   if (e.chiave == 'admin.err.notg') return true;
   return RegExp(
-          r'timeout|timed out|client chiuso|network|connection|too many requests|retry after|'
-          r'flood_wait|internal|server error|request aborted',
-          caseSensitive: false)
-      .hasMatch(e.dettaglio);
+    r'timeout|timed out|client chiuso|network|connection|too many requests|retry after|'
+    r'flood_wait|internal|server error|request aborted',
+    caseSensitive: false,
+  ).hasMatch(e.dettaglio);
 }
 
 // =================================================================== modello puro
@@ -133,15 +132,8 @@ class FileSerie {
 
   String get identita => doc.isNotEmpty ? doc : 'msg:${pezzi.first}';
 
-  FileSerie conPezzi(List<int> nuovi) => FileSerie(
-        ref: ref,
-        season: season,
-        episode: episode,
-        pezzi: nuovi,
-        doc: doc,
-        lingua: lingua,
-        altezza: altezza,
-      );
+  FileSerie conPezzi(List<int> nuovi) =>
+      FileSerie(ref: ref, season: season, episode: episode, pezzi: nuovi, doc: doc, lingua: lingua, altezza: altezza);
 }
 
 final _sub = RegExp(r'\bsub\b|sub[ ._-]?ita|\bvost|\bsubbed\b', caseSensitive: false);
@@ -157,8 +149,7 @@ int linguaDaNome(String testo) {
   return 2;
 }
 
-int altezzaDaNome(String nome) =>
-    int.tryParse(_altezza.firstMatch(nome)?.group(1) ?? '') ?? 0;
+int altezzaDaNome(String nome) => int.tryParse(_altezza.firstMatch(nome)?.group(1) ?? '') ?? 0;
 
 /// L'ordine in cui si ripubblica una stagione: episodio, ITA prima di SUB, la
 /// risoluzione piu' alta prima, poi com'erano.
@@ -219,8 +210,7 @@ class PianoStagione {
   bool get nuovaLocandina => modo == ModoRiordino.intera;
 
   /// Messaggi da pubblicare (la locandina nuova compresa).
-  int get messaggi =>
-      (nuovaLocandina ? 1 : 0) + daRipubblicare.fold(0, (n, f) => n + f.pezzi.length);
+  int get messaggi => (nuovaLocandina ? 1 : 0) + daRipubblicare.fold(0, (n, f) => n + f.pezzi.length);
 }
 
 /// Copia + cancellazione + andatura: circa 4 secondi a messaggio (misurato da
@@ -233,8 +223,10 @@ class PianoRiordino {
   final List<PianoStagione> stagioni;
   const PianoRiordino(this.stagioni);
 
-  List<PianoStagione> get daSistemare =>
-      [for (final s in stagioni) if (s.modo != ModoRiordino.inOrdine) s];
+  List<PianoStagione> get daSistemare => [
+    for (final s in stagioni)
+      if (s.modo != ModoRiordino.inOrdine) s,
+  ];
   bool get inOrdine => daSistemare.isEmpty;
   int get messaggi => stagioni.fold(0, (n, s) => n + s.messaggi);
   Duration get stima => Duration(seconds: messaggi * secondiPerMessaggio);
@@ -276,16 +268,17 @@ PianoRiordino pianificaRiordino({
   final ids = {for (final m in ordinato) m.id};
   // Un file con un pezzo che nel canale non c'e' non si puo' ne' giudicare ne'
   // spostare: resta fuori.
-  final presenti = [for (final f in file) if (f.pezzi.every(ids.contains)) f];
+  final presenti = [
+    for (final f in file)
+      if (f.pezzi.every(ids.contains)) f,
+  ];
   var massimo = ordinato.isEmpty ? 0 : ordinato.last.id;
   final stato = _Stato(ordinato, {for (final f in presenti) f.ref: f}, massimo + 1);
 
   final restanti = {for (final f in presenti) f.season}.toList()..sort();
   final fuori = <PianoStagione>[];
   while (restanti.isNotEmpty) {
-    final piani = {
-      for (final s in restanti) s: _pianoStagione(s, stato, locandineNote[s] ?? 0),
-    };
+    final piani = {for (final s in restanti) s: _pianoStagione(s, stato, locandineNote[s] ?? 0)};
     for (final e in piani.entries) {
       if (e.value.modo == ModoRiordino.inOrdine) {
         fuori.add(e.value);
@@ -301,7 +294,7 @@ PianoRiordino pianificaRiordino({
                 final c = a.messaggi.compareTo(b.messaggi);
                 return c != 0 ? c : a.season.compareTo(b.season);
               }))
-            .first;
+              .first;
     fuori.add(scelto);
     restanti.remove(scelto.season);
     _simula(scelto, stato);
@@ -313,10 +306,15 @@ PianoStagione _pianoStagione(int season, _Stato st, int locandinaNota) {
   final canale = st.canale;
   final pos = {for (var i = 0; i < canale.length; i++) canale[i].id: i};
   final byId = {for (final m in canale) m.id: m};
-  final schede = {for (final m in canale) if (m.scheda) m.id};
+  final schede = {
+    for (final m in canale)
+      if (m.scheda) m.id,
+  };
 
-  final mie = [for (final f in st.file.values) if (f.season == season) f]
-    ..sort((a, b) => a.pezzi.first.compareTo(b.pezzi.first));
+  final mie = [
+    for (final f in st.file.values)
+      if (f.season == season) f,
+  ]..sort((a, b) => a.pezzi.first.compareTo(b.pezzi.first));
   // Una riga per documento: la prima copia resta, le altre si cancellano.
   final visti = <String>{};
   final tenuti = <FileSerie>[];
@@ -362,10 +360,7 @@ PianoStagione _pianoStagione(int season, _Stato st, int locandinaNota) {
       idsDoppi.contains(m.id) ||
       // un file che la libreria non conosce ma risponde alla stessa locandina
       // (una puntata senza numero) puo' stare nel blocco
-      (m.file &&
-          locandina != 0 &&
-          m.replyTo == locandina &&
-          !altreStagioni.contains(m.id));
+      (m.file && locandina != 0 && m.replyTo == locandina && !altreStagioni.contains(m.id));
 
   /// I file nell'ordine in cui compaiono in [seq], ciascuno con "intero" =
   /// pezzi tutti di fila e in ordine.
@@ -451,7 +446,10 @@ PianoStagione _pianoStagione(int season, _Stato st, int locandinaNota) {
           modo: ModoRiordino.coda,
           motivo: motivo,
           locandina: locandina,
-          daRipubblicare: [for (final f in voglio) if (!fermi.contains(f.ref)) f],
+          daRipubblicare: [
+            for (final f in voglio)
+              if (!fermi.contains(f.ref)) f,
+          ],
         );
       }
     }
@@ -476,7 +474,10 @@ PianoStagione _pianoStagione(int season, _Stato st, int locandinaNota) {
     locandina: locandina,
     daRipubblicare: voglio,
     doppioni: doppioni,
-    locandineVecchie: [for (final v in vecchie) if (!restano.contains(v)) v]..sort(),
+    locandineVecchie: [
+      for (final v in vecchie)
+        if (!restano.contains(v)) v,
+    ]..sort(),
   );
 }
 
@@ -530,11 +531,7 @@ class PianoSpostamento {
   /// Schede del canale di partenza che restano senza file: si cancellano.
   final List<int> locandineVecchie;
 
-  const PianoSpostamento({
-    required this.gruppi,
-    this.doppioni = const [],
-    this.locandineVecchie = const [],
-  });
+  const PianoSpostamento({required this.gruppi, this.doppioni = const [], this.locandineVecchie = const []});
 
   int get messaggi => gruppi.fold(0, (n, g) => n + g.messaggi);
   Duration get stima => Duration(seconds: messaggi * secondiPerMessaggio);
@@ -548,7 +545,10 @@ PianoSpostamento pianificaSpostamento({
   Map<int, int> locandineNote = const {},
 }) {
   final byId = {for (final m in canale) m.id: m};
-  final schede = {for (final m in canale) if (m.scheda) m.id};
+  final schede = {
+    for (final m in canale)
+      if (m.scheda) m.id,
+  };
   final visti = <String>{};
   final tenuti = <FileSerie>[];
   final doppioni = <FileSerie>[];
@@ -581,7 +581,9 @@ PianoSpostamento pianificaSpostamento({
     final r = byId[f.pezzi.first]?.replyTo ?? 0;
     if (schede.contains(r)) usate.add(r);
   }
-  final via = {for (final f in [...tenuti, ...doppioni]) ...f.pezzi};
+  final via = {
+    for (final f in [...tenuti, ...doppioni]) ...f.pezzi,
+  };
   final restano = {
     for (final m in canale)
       if (m.file && !via.contains(m.id)) m.replyTo,
@@ -589,7 +591,10 @@ PianoSpostamento pianificaSpostamento({
   return PianoSpostamento(
     gruppi: gruppi,
     doppioni: doppioni,
-    locandineVecchie: [for (final u in usate) if (!restano.contains(u)) u]..sort(),
+    locandineVecchie: [
+      for (final u in usate)
+        if (!restano.contains(u)) u,
+    ]..sort(),
   );
 }
 
@@ -665,69 +670,65 @@ class LavoroCanale {
     DateTime? creato,
     this.errore = '',
     this.daSolo = false,
-  })  : locandine = locandine ?? {},
-        nuovi = nuovi ?? {},
-        creato = creato ?? DateTime.now();
+  }) : locandine = locandine ?? {},
+       nuovi = nuovi ?? {},
+       creato = creato ?? DateTime.now();
 
   int get totali => passi.length;
-  int get fatti =>
-      passi.where((x) => x['stato'] == 'fatto' || x['stato'] == 'saltato').length;
+  int get fatti => passi.where((x) => x['stato'] == 'fatto' || x['stato'] == 'saltato').length;
   bool get finito => fatti == totali;
 
   Map<String, dynamic> toJson() => {
-        'versione': 1,
-        'id': id,
-        'tipo': tipo,
-        'media': mediaId,
-        'titolo': titolo,
-        'sorgente': sorgente,
-        'destinazione': destinazione,
-        'silenzioso': silenzioso,
-        'scheda': scheda,
-        'ref_titolo': refTitolo,
-        'libreria_arrivo': libreriaArrivo,
-        'passi': passi,
-        'locandine': locandine,
-        'nuovi': nuovi,
-        'creato': creato.toIso8601String(),
-        'errore': errore,
-        'da_solo': daSolo,
-      };
+    'versione': 1,
+    'id': id,
+    'tipo': tipo,
+    'media': mediaId,
+    'titolo': titolo,
+    'sorgente': sorgente,
+    'destinazione': destinazione,
+    'silenzioso': silenzioso,
+    'scheda': scheda,
+    'ref_titolo': refTitolo,
+    'libreria_arrivo': libreriaArrivo,
+    'passi': passi,
+    'locandine': locandine,
+    'nuovi': nuovi,
+    'creato': creato.toIso8601String(),
+    'errore': errore,
+    'da_solo': daSolo,
+  };
 
   factory LavoroCanale.fromJson(Map<String, dynamic> j) => LavoroCanale(
-        id: j['id'] as String,
-        tipo: j['tipo'] as String,
-        mediaId: (j['media'] as num).toInt(),
-        titolo: (j['titolo'] as String?) ?? '',
-        sorgente: (j['sorgente'] as num).toInt(),
-        destinazione: (j['destinazione'] as num).toInt(),
-        silenzioso: (j['silenzioso'] as bool?) ?? true,
-        scheda: ((j['scheda'] as Map?) ?? const {}).cast<String, dynamic>(),
-        refTitolo: (j['ref_titolo'] as String?) ?? '',
-        libreriaArrivo: (j['libreria_arrivo'] as num?)?.toInt(),
-        passi: [
-          for (final x in (j['passi'] as List? ?? const []))
-            (x as Map).cast<String, dynamic>(),
-        ],
-        locandine: ((j['locandine'] as Map?) ?? const {})
-            .map((k, v) => MapEntry(k as String, (v as num).toInt())),
-        nuovi: ((j['nuovi'] as Map?) ?? const {}).map((k, v) => MapEntry(
-            k as String, [for (final x in v as List) (x as num).toInt()])),
-        creato: DateTime.tryParse((j['creato'] as String?) ?? ''),
-        errore: (j['errore'] as String?) ?? '',
-        daSolo: (j['da_solo'] as bool?) ?? false,
-      );
+    id: j['id'] as String,
+    tipo: j['tipo'] as String,
+    mediaId: (j['media'] as num).toInt(),
+    titolo: (j['titolo'] as String?) ?? '',
+    sorgente: (j['sorgente'] as num).toInt(),
+    destinazione: (j['destinazione'] as num).toInt(),
+    silenzioso: (j['silenzioso'] as bool?) ?? true,
+    scheda: ((j['scheda'] as Map?) ?? const {}).cast<String, dynamic>(),
+    refTitolo: (j['ref_titolo'] as String?) ?? '',
+    libreriaArrivo: (j['libreria_arrivo'] as num?)?.toInt(),
+    passi: [for (final x in (j['passi'] as List? ?? const [])) (x as Map).cast<String, dynamic>()],
+    locandine: ((j['locandine'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, (v as num).toInt())),
+    nuovi: ((j['nuovi'] as Map?) ?? const {}).map(
+      (k, v) => MapEntry(k as String, [for (final x in v as List) (x as num).toInt()]),
+    ),
+    creato: DateTime.tryParse((j['creato'] as String?) ?? ''),
+    errore: (j['errore'] as String?) ?? '',
+    daSolo: (j['da_solo'] as bool?) ?? false,
+  );
 }
 
 Map<String, dynamic> _passoCopia(String gruppo, FileSerie f, int i) => {
-      'op': 'copia',
-      'gruppo': gruppo,
-      'da': f.pezzi[i],
-      'ref': f.ref,
-      'pezzo': i,
-      'pezzi': f.pezzi.length,
-      'stato': 'da_fare',
-    };
+  'op': 'copia',
+  'gruppo': gruppo,
+  'da': f.pezzi[i],
+  'ref': f.ref,
+  'pezzo': i,
+  'pezzi': f.pezzi.length,
+  'stato': 'da_fare',
+};
 
 /// Il piano di riordino come lavoro. Pura.
 LavoroCanale lavoroDaRiordino(
@@ -816,51 +817,50 @@ Future<void> rimappaRiferimento(
   required int mediaId,
   required String vecchio,
   required String nuovo,
-}) =>
-    db.transaction(() async {
-      final item = await (db.select(db.mediaItems)..where((m) => m.id.equals(mediaId)))
-          .getSingleOrNull();
-      if (item == null || vecchio == nuovo) return;
-      await (db.update(db.episodes)
-            ..where((e) => e.mediaId.equals(mediaId) & e.sourceRef.equals(vecchio)))
-          .write(EpisodesCompanion(sourceRef: Value(nuovo)));
-      var refTitolo = item.sourceRef;
-      if (item.sourceRef == vecchio) {
-        await _rimappaChiaviTitolo(db, item.sourceType, vecchio, nuovo);
-        await (db.update(db.mediaItems)..where((m) => m.id.equals(mediaId)))
-            .write(MediaItemsCompanion(sourceRef: Value(nuovo)));
-        refTitolo = nuovo;
-      }
-      final base = '${item.sourceType}|$refTitolo';
-      await db.customUpdate(
-        'UPDATE OR IGNORE profile_states SET item_key = ? WHERE item_key = ?',
-        variables: [Variable('$base#$nuovo'), Variable('$base#$vecchio')],
-        updates: {db.profileStates},
-      );
-    });
+}) => db.transaction(() async {
+  final item = await (db.select(db.mediaItems)..where((m) => m.id.equals(mediaId))).getSingleOrNull();
+  if (item == null || vecchio == nuovo) return;
+  await (db.update(db.episodes)..where((e) => e.mediaId.equals(mediaId) & e.sourceRef.equals(vecchio))).write(
+    EpisodesCompanion(sourceRef: Value(nuovo)),
+  );
+  var refTitolo = item.sourceRef;
+  if (item.sourceRef == vecchio) {
+    await _rimappaChiaviTitolo(db, item.sourceType, vecchio, nuovo);
+    await (db.update(
+      db.mediaItems,
+    )..where((m) => m.id.equals(mediaId))).write(MediaItemsCompanion(sourceRef: Value(nuovo)));
+    refTitolo = nuovo;
+  }
+  final base = '${item.sourceType}|$refTitolo';
+  await db.customUpdate(
+    'UPDATE OR IGNORE profile_states SET item_key = ? WHERE item_key = ?',
+    variables: [Variable('$base#$nuovo'), Variable('$base#$vecchio')],
+    updates: {db.profileStates},
+  );
+});
 
 /// Il titolo di libreria a cui appartiene il file [ref] (una sua puntata, o
 /// lui stesso). null se la libreria non lo conosce.
 Future<int?> titoloDelFile(AppDatabase db, String ref) async {
-  final e = await (db.select(db.episodes)
-        ..where((e) => e.sourceRef.equals(ref))
-        ..limit(1))
-      .getSingleOrNull();
+  final e =
+      await (db.select(db.episodes)
+            ..where((e) => e.sourceRef.equals(ref))
+            ..limit(1))
+          .getSingleOrNull();
   if (e != null) return e.mediaId;
-  final m = await (db.select(db.mediaItems)
-        ..where((m) => m.sourceType.equals('tg') & m.sourceRef.equals(ref))
-        ..limit(1))
-      .getSingleOrNull();
+  final m =
+      await (db.select(db.mediaItems)
+            ..where((m) => m.sourceType.equals('tg') & m.sourceRef.equals(ref))
+            ..limit(1))
+          .getSingleOrNull();
   return m?.id;
 }
 
 /// Il titolo intero cambia riferimento (una serie passa a un altro canale):
 /// anche la sua libreria, se [libreria] e' data.
-Future<void> rimappaTitolo(AppDatabase db,
-    {required int mediaId, required String nuovo, int? libreria}) =>
+Future<void> rimappaTitolo(AppDatabase db, {required int mediaId, required String nuovo, int? libreria}) =>
     db.transaction(() async {
-      final item = await (db.select(db.mediaItems)..where((m) => m.id.equals(mediaId)))
-          .getSingleOrNull();
+      final item = await (db.select(db.mediaItems)..where((m) => m.id.equals(mediaId))).getSingleOrNull();
       if (item == null) return;
       if (item.sourceRef != nuovo) {
         await _rimappaChiaviTitolo(db, item.sourceType, item.sourceRef, nuovo);
@@ -873,8 +873,7 @@ Future<void> rimappaTitolo(AppDatabase db,
       );
     });
 
-Future<void> _rimappaChiaviTitolo(
-    AppDatabase db, String tipo, String vecchio, String nuovo) async {
+Future<void> _rimappaChiaviTitolo(AppDatabase db, String tipo, String vecchio, String nuovo) async {
   final base = '$tipo|$vecchio';
   await db.customUpdate(
     'UPDATE OR IGNORE profile_states SET item_key = ? || substr(item_key, ?) '
@@ -974,10 +973,12 @@ class TdCanale implements TelegramCanale {
 
   /// Una richiesta che, se Telegram dice "troppe richieste", aspetta quanto
   /// chiesto e riprova (fino a 6 volte).
-  Future<Map<String, dynamic>> chiedi(Map<String, dynamic> richiesta,
-      {Duration timeout = const Duration(seconds: 60)}) async {
+  Future<Map<String, dynamic>> chiedi(
+    Map<String, dynamic> richiesta, {
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
     final c = _client();
-    for (var i = 0;; i++) {
+    for (var i = 0; ; i++) {
       final r = await c.chiedi(richiesta, timeout: timeout);
       final attesa = _attesaFlood(r);
       if (attesa == null || i >= 5) return r;
@@ -988,9 +989,7 @@ class TdCanale implements TelegramCanale {
 
   static Duration? _attesaFlood(Map<String, dynamic> r) {
     if (!isTdError(r) || (r['code'] as num?)?.toInt() != 429) return null;
-    final s = int.tryParse(
-            RegExp(r'retry after (\d+)').firstMatch(tdErrorMessage(r))?.group(1) ?? '') ??
-        10;
+    final s = int.tryParse(RegExp(r'retry after (\d+)').firstMatch(tdErrorMessage(r))?.group(1) ?? '') ?? 10;
     return Duration(seconds: s + 1);
   }
 
@@ -1006,11 +1005,10 @@ class TdCanale implements TelegramCanale {
   ///
   /// Dopo [attesa] si rinuncia, ma prima si toglie il messaggio dalla fila:
   /// lasciato li' partirebbe piu' tardi, e sul canale ci sarebbe due volte.
-  Future<int> _inviaEAttendi(Map<String, dynamic> richiesta,
-      {Duration attesa = const Duration(minutes: 3)}) async {
+  Future<int> _inviaEAttendi(Map<String, dynamic> richiesta, {Duration attesa = const Duration(minutes: 3)}) async {
     final c = _client();
     final chat = richiesta['chat_id'] as int;
-    for (var tentativo = 0;; tentativo++) {
+    for (var tentativo = 0; ; tentativo++) {
       final fatto = Completer<Object>();
       int? provvisorio;
       final arrivati = <Map<String, dynamic>>[];
@@ -1046,14 +1044,27 @@ class TdCanale implements TelegramCanale {
         provvisorio = (r['id'] as num?)?.toInt();
         if (r['sending_state'] == null) return provvisorio!;
         arrivati.forEach(guarda);
-        final esito = await fatto.future.timeout(attesa, onTimeout: () {
-          c.invia({'@type': 'deleteMessages', 'chat_id': chat, 'message_ids': [provvisorio], 'revoke': true});
-          throw const AdminError('admin.err.telegram', dettaglio: 'timeout');
-        });
+        final esito = await fatto.future.timeout(
+          attesa,
+          onTimeout: () {
+            c.invia({
+              '@type': 'deleteMessages',
+              'chat_id': chat,
+              'message_ids': [provvisorio],
+              'revoke': true,
+            });
+            throw const AdminError('admin.err.telegram', dettaglio: 'timeout');
+          },
+        );
         if (esito is int) return esito;
         final err = (esito as Map).cast<String, dynamic>();
         // Il messaggio fallito resta nella chat, in locale: lo si toglie.
-        c.invia({'@type': 'deleteMessages', 'chat_id': chat, 'message_ids': [provvisorio], 'revoke': false});
+        c.invia({
+          '@type': 'deleteMessages',
+          'chat_id': chat,
+          'message_ids': [provvisorio],
+          'revoke': false,
+        });
         final flood = _attesaFlood(err);
         if (flood != null && tentativo < 5) {
           diag('canali: Telegram chiede di aspettare ${flood.inSeconds} s');
@@ -1082,24 +1093,23 @@ class TdCanale implements TelegramCanale {
     String? testo,
   }) async {
     Map<String, dynamic> richiesta(bool risposta) => {
-          '@type': 'sendMessage',
-          'chat_id': verso,
-          if (risposta && rispondiA != 0)
-            'reply_to': {'@type': 'inputMessageReplyToMessage', 'message_id': rispondiA},
-          'options': {'@type': 'messageSendOptions', 'disable_notification': silenzioso},
-          'input_message_content': {
-            '@type': 'inputMessageForwarded',
-            'from_chat_id': da,
-            'message_id': msg,
-            'in_game_share': false,
-            'copy_options': {
-              '@type': 'messageCopyOptions',
-              'send_copy': true,
-              'replace_caption': testo != null,
-              if (testo != null) 'new_caption': {'@type': 'formattedText', 'text': testo},
-            },
-          },
-        };
+      '@type': 'sendMessage',
+      'chat_id': verso,
+      if (risposta && rispondiA != 0) 'reply_to': {'@type': 'inputMessageReplyToMessage', 'message_id': rispondiA},
+      'options': {'@type': 'messageSendOptions', 'disable_notification': silenzioso},
+      'input_message_content': {
+        '@type': 'inputMessageForwarded',
+        'from_chat_id': da,
+        'message_id': msg,
+        'in_game_share': false,
+        'copy_options': {
+          '@type': 'messageCopyOptions',
+          'send_copy': true,
+          'replace_caption': testo != null,
+          if (testo != null) 'new_caption': {'@type': 'formattedText', 'text': testo},
+        },
+      },
+    };
     try {
       return await _inviaEAttendi(richiesta(true));
     } on MessaggioSparito catch (e) {
@@ -1114,11 +1124,11 @@ class TdCanale implements TelegramCanale {
   @override
   Future<int> nuovaScheda({required int verso, required UploadCard scheda, bool silenzioso = true}) async {
     Map<String, dynamic> manda(Map<String, dynamic> contenuto) => {
-          '@type': 'sendMessage',
-          'chat_id': verso,
-          'options': {'@type': 'messageSendOptions', 'disable_notification': silenzioso},
-          'input_message_content': contenuto,
-        };
+      '@type': 'sendMessage',
+      'chat_id': verso,
+      'options': {'@type': 'messageSendOptions', 'disable_notification': silenzioso},
+      'input_message_content': contenuto,
+    };
     final testo = {'@type': 'formattedText', 'text': scheda.caption};
     // Senza foto una scheda si riconosce solo dal link a TMDB, o dal 🎵 con
     // l'artista.
@@ -1130,24 +1140,27 @@ class TdCanale implements TelegramCanale {
     // album il lavoro non finirebbe mai (24 dicembre 2026: si fermava proprio
     // li', dopo tre minuti). Allora la copertina la mette Telegram stesso,
     // nell'anteprima sopra il testo: non c'e' niente da caricare.
-    final inFila = TelegramUploader.instance.inSalita ||
-        DateTime.now().difference(_fotoFerma) < const Duration(minutes: 10);
+    final inFila =
+        TelegramUploader.instance.inSalita || DateTime.now().difference(_fotoFerma) < const Duration(minutes: 10);
     if (!(inFila && bastaIlTesto && daInternet)) {
       final foto = await _locandina(scheda.poster);
       if (foto != null) {
         try {
           return await _inviaEAttendi(
-              manda({
-                '@type': 'inputMessagePhoto',
-                'photo': {'@type': 'inputFileLocal', 'path': foto},
-                'caption': testo,
-              }),
-              attesa: bastaIlTesto ? const Duration(seconds: 45) : const Duration(minutes: 3));
+            manda({
+              '@type': 'inputMessagePhoto',
+              'photo': {'@type': 'inputFileLocal', 'path': foto},
+              'caption': testo,
+            }),
+            attesa: bastaIlTesto ? const Duration(seconds: 45) : const Duration(minutes: 3),
+          );
         } on AdminError catch (e) {
           if (!bastaIlTesto || !transitorio(e)) rethrow;
           _fotoFerma = DateTime.now();
-          diag('canali: la copertina di «${scheda.title}» e\' in fila dietro un altro file, '
-              'la metto come anteprima');
+          diag(
+            'canali: la copertina di «${scheda.title}» e\' in fila dietro un altro file, '
+            'la metto come anteprima',
+          );
         }
       }
     }
@@ -1168,18 +1181,18 @@ class TdCanale implements TelegramCanale {
 
   /// Un messaggio di testo con sopra, in grande, l'immagine [anteprima]. Pura.
   static Map<String, dynamic> contenutoTesto(String testo, {String anteprima = ''}) => {
-        '@type': 'inputMessageText',
-        'text': {'@type': 'formattedText', 'text': testo},
-        if (anteprima.isNotEmpty)
-          'link_preview_options': {
-            '@type': 'linkPreviewOptions',
-            'is_disabled': false,
-            'url': anteprima,
-            'force_small_media': false,
-            'force_large_media': true,
-            'show_above_text': true,
-          },
-      };
+    '@type': 'inputMessageText',
+    'text': {'@type': 'formattedText', 'text': testo},
+    if (anteprima.isNotEmpty)
+      'link_preview_options': {
+        '@type': 'linkPreviewOptions',
+        'is_disabled': false,
+        'url': anteprima,
+        'force_small_media': false,
+        'force_large_media': true,
+        'show_above_text': true,
+      },
+  };
 
   Future<String?> _locandina(String poster) async {
     if (poster.isEmpty) return null;
@@ -1187,8 +1200,7 @@ class TdCanale implements TelegramCanale {
     try {
       final r = await http.get(Uri.parse(poster)).timeout(const Duration(seconds: 20));
       if (r.statusCode != 200 || r.bodyBytes.length < 1000) return null;
-      final dir = Directory(p.join(appDir ?? Directory.systemTemp.path, 'tmp'))
-        ..createSync(recursive: true);
+      final dir = Directory(p.join(appDir ?? Directory.systemTemp.path, 'tmp'))..createSync(recursive: true);
       final f = File(p.join(dir.path, 'scheda_${poster.hashCode.abs()}.jpg'));
       await f.writeAsBytes(r.bodyBytes);
       return f.path;
@@ -1210,8 +1222,7 @@ class TdCanale implements TelegramCanale {
   @override
   Future<void> scrivi(int chat, int msg, String testo) async {
     final t = {'@type': 'formattedText', 'text': testo};
-    var r = await chiedi(
-        {'@type': 'editMessageCaption', 'chat_id': chat, 'message_id': msg, 'caption': t});
+    var r = await chiedi({'@type': 'editMessageCaption', 'chat_id': chat, 'message_id': msg, 'caption': t});
     if (isTdError(r) && !tdErrorMessage(r).toUpperCase().contains('NOT_MODIFIED')) {
       // Una scheda senza foto e' un messaggio di testo: la copertina
       // dell'anteprima, se c'e', deve restare quella.
@@ -1221,11 +1232,7 @@ class TdCanale implements TelegramCanale {
         '@type': 'editMessageText',
         'chat_id': chat,
         'message_id': msg,
-        'input_message_content': {
-          '@type': 'inputMessageText',
-          'text': t,
-          'link_preview_options': ?anteprima,
-        },
+        'input_message_content': {'@type': 'inputMessageText', 'text': t, 'link_preview_options': ?anteprima},
       });
       if (!isTdError(r2)) r = r2;
     }
@@ -1244,8 +1251,7 @@ class TdCanale implements TelegramCanale {
   }
 
   @override
-  Future<int?> copiaGiaFatta(
-      {required int da, required int msg, required int verso, required DateTime dopo}) async {
+  Future<int?> copiaGiaFatta({required int da, required int msg, required int verso, required DateTime dopo}) async {
     final orig = await chiedi({'@type': 'getMessage', 'chat_id': da, 'message_id': msg});
     if (isTdError(orig)) return null;
     final uid = uniqueIdDi(orig);
@@ -1269,8 +1275,7 @@ class TdCanale implements TelegramCanale {
   }
 
   @override
-  Future<int?> schedaGiaFatta(
-      {required int verso, required String testo, required DateTime dopo}) async {
+  Future<int?> schedaGiaFatta({required int verso, required String testo, required DateTime dopo}) async {
     final h = await chiedi({
       '@type': 'getChatHistory',
       'chat_id': verso,
@@ -1387,19 +1392,19 @@ List<GruppoDoppi> trovaDoppi(Iterable<FileCanale> file, {Set<int> inLibreria = c
     if (nome.isEmpty || f.size <= 0) continue;
     per.putIfAbsent((nome, f.size), () => []).add(f.msg);
   }
-  final nomi = {
-    for (final f in file.toList().reversed) (nomeDoppio(f.nome), f.size): f.nome,
-  };
+  final nomi = {for (final f in file.toList().reversed) (nomeDoppio(f.nome), f.size): f.nome};
   final out = <GruppoDoppi>[];
   per.forEach((k, msgs) {
     final unici = msgs.toSet().toList()..sort();
     if (unici.length < 2) return;
     final noti = unici.where(inLibreria.contains);
     final tenuto = noti.isNotEmpty ? noti.first : unici.first;
-    out.add(GruppoDoppi(nomi[k] ?? k.$1, k.$2, tenuto, [
-      for (final m in unici)
-        if (m != tenuto) m
-    ]));
+    out.add(
+      GruppoDoppi(nomi[k] ?? k.$1, k.$2, tenuto, [
+        for (final m in unici)
+          if (m != tenuto) m,
+      ]),
+    );
   });
   out.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
   return out;
@@ -1443,15 +1448,16 @@ class AnteprimaSpostamento {
 enum EsitoLavoro { fatto, interrotto, errore, niente }
 
 class ChannelAdmin extends ChangeNotifier {
-  ChannelAdmin(
-      {String? cartella,
-      TelegramCanale? tg,
-      this.passo = const Duration(milliseconds: 3500),
-      this.attese = const [5, 20, 60, 120, 300]})
-      // ignore: prefer_initializing_formals
-      : _cartella = cartella,
-        // ignore: prefer_initializing_formals
-        _tg = tg;
+  ChannelAdmin({
+    String? cartella,
+    TelegramCanale? tg,
+    this.passo = const Duration(milliseconds: 3500),
+    this.attese = const [5, 20, 60, 120, 300],
+  })
+    // ignore: prefer_initializing_formals
+    : _cartella = cartella,
+       // ignore: prefer_initializing_formals
+       _tg = tg;
 
   static final instance = ChannelAdmin();
 
@@ -1537,6 +1543,7 @@ class ChannelAdmin extends ChangeNotifier {
     _chiudiDiario();
     _occupato = false;
     _corrente = null;
+    _aperteMemo = null;
     notifyListeners();
   }
 
@@ -1551,6 +1558,7 @@ class ChannelAdmin extends ChangeNotifier {
   File _file(String id) => File(p.join(_dir.path, '$id.json'));
 
   void salva(LavoroCanale l) {
+    _aperteMemo = null;
     try {
       final f = _file(l.id);
       // Prima su un file a parte e poi lo scambio: un'interruzione a meta'
@@ -1585,8 +1593,9 @@ class ChannelAdmin extends ChangeNotifier {
 
   void _segna(LavoroCanale l, Map<String, dynamic> x) {
     try {
-      (_penna ??= _diario(l.id).openSync(mode: FileMode.append))
-          .writeStringSync('${jsonEncode({'i': l.passi.indexOf(x), 'x': x})}\n');
+      (_penna ??= _diario(
+        l.id,
+      ).openSync(mode: FileMode.append)).writeStringSync('${jsonEncode({'i': l.passi.indexOf(x), 'x': x})}\n');
     } catch (e) {
       diag('canali: passo di ${l.id} non segnato ($e)');
       salva(l);
@@ -1613,13 +1622,16 @@ class ChannelAdmin extends ChangeNotifier {
       if (x['op'] == 'locandina' || x['op'] == 'scheda') {
         l.locandine[x['gruppo'] as String] = nuovo;
       } else if (x['op'] == 'copia' && x['stato'] == 'fatto') {
-        l.nuovi.putIfAbsent(x['ref'] as String,
-            () => List.filled((x['pezzi'] as num).toInt(), 0))[(x['pezzo'] as num).toInt()] = nuovo;
+        l.nuovi.putIfAbsent(
+          x['ref'] as String,
+          () => List.filled((x['pezzi'] as num).toInt(), 0),
+        )[(x['pezzo'] as num).toInt()] = nuovo;
       }
     }
   }
 
   void abbandona(LavoroCanale l) {
+    _aperteMemo = null;
     try {
       final f = _file(l.id);
       if (f.existsSync()) f.deleteSync();
@@ -1628,6 +1640,28 @@ class ChannelAdmin extends ChangeNotifier {
       if (d.existsSync()) d.deleteSync();
     } catch (_) {}
     notifyListeners();
+  }
+
+  (DateTime, Set<int>)? _aperteMemo;
+
+  /// C'e' ancora una copia da [chat] (in corso o in attesa)? Leggere tutti i
+  /// lavori dal disco costa: con decine di lavori e migliaia di passi,
+  /// chiederlo per ogni serie a ogni giro bloccava l'app (0.4.24). Si ricorda
+  /// la risposta per qualche secondo; salvare o togliere un lavoro la rifa'.
+  bool copiaApertaDa(int chat) {
+    final m = _aperteMemo;
+    final ora = DateTime.now();
+    final Set<int> aperte;
+    if (m != null && ora.difference(m.$1) < const Duration(seconds: 15)) {
+      aperte = m.$2;
+    } else {
+      aperte = {
+        for (final l in [?_corrente, ...lavoriInSospeso()])
+          if (!l.finito) l.sorgente,
+      };
+      _aperteMemo = (ora, aperte);
+    }
+    return aperte.contains(chat);
   }
 
   /// I lavori lasciati a meta' (dall'utente o da un'app chiusa).
@@ -1670,7 +1704,9 @@ class ChannelAdmin extends ChangeNotifier {
     var d = DirittiCanale(titolo: titolo);
     if (tipo?['@type'] == 'chatTypeSupergroup') {
       final sg = await td.chiedi({'@type': 'getSupergroup', 'supergroup_id': tipo!['supergroup_id']});
-      if (!isTdError(sg)) d = dirittiDaStato(sg['status'] as Map?, canale: (sg['is_channel'] as bool?) ?? true, titolo: titolo);
+      if (!isTdError(sg)) {
+        d = dirittiDaStato(sg['status'] as Map?, canale: (sg['is_channel'] as bool?) ?? true, titolo: titolo);
+      }
     }
     _diritti[chat] = (DateTime.now(), d);
     return d;
@@ -1753,15 +1789,17 @@ class ChannelAdmin extends ChangeNotifier {
       for (final id in [...r.pieces, risposte[r.pieces.first]!]) {
         if (id > 0 && id < minimo) minimo = id;
       }
-      file.add(FileSerie(
-        ref: ref,
-        season: stagione,
-        episode: episodio,
-        pezzi: r.pieces,
-        doc: docs.every((d) => d.isNotEmpty) ? docs.join('+') : '',
-        lingua: linguaDaNome(nome),
-        altezza: altezzaDaNome(nome),
-      ));
+      file.add(
+        FileSerie(
+          ref: ref,
+          season: stagione,
+          episode: episodio,
+          pezzi: r.pieces,
+          doc: docs.every((d) => d.isNotEmpty) ? docs.join('+') : '',
+          lingua: linguaDaNome(nome),
+          altezza: altezzaDaNome(nome),
+        ),
+      );
     }
     if (file.isEmpty) {
       return LetturaCanale(chat: chat, canale: const [], file: const [], mancanti: mancanti);
@@ -1867,49 +1905,49 @@ class ChannelAdmin extends ChangeNotifier {
   }
 
   static Map<String, dynamic> schedaDi(MediaItem item) => {
-        'titolo': item.title,
-        'anno': item.year,
-        'tmdb': item.tmdbId,
-        'tv': item.hasEpisodes,
-        'trama': item.overview,
-        'locandina': item.posterUrl ?? '',
-        'voto': item.rating,
-        'generi': item.genreList,
-        'durata': item.runtimeMinutes,
-        'originale': item.originalTitle,
-        'regia': [
-          for (final p in item.people)
-            if (p['role'] == 'director') p['name'] ?? ''
-        ].join(', '),
-        'studio': [
-          for (final p in item.people)
-            if (p['role'] == 'studio') p['name'] ?? ''
-        ].join(', '),
-        'cast': [
-          for (final p in item.people)
-            if (p['role'] == 'cast')
-              for (final n in (p['name'] ?? '').split(','))
-                if (n.trim().isNotEmpty) n.trim()
-        ],
-      };
+    'titolo': item.title,
+    'anno': item.year,
+    'tmdb': item.tmdbId,
+    'tv': item.hasEpisodes,
+    'trama': item.overview,
+    'locandina': item.posterUrl ?? '',
+    'voto': item.rating,
+    'generi': item.genreList,
+    'durata': item.runtimeMinutes,
+    'originale': item.originalTitle,
+    'regia': [
+      for (final p in item.people)
+        if (p['role'] == 'director') p['name'] ?? '',
+    ].join(', '),
+    'studio': [
+      for (final p in item.people)
+        if (p['role'] == 'studio') p['name'] ?? '',
+    ].join(', '),
+    'cast': [
+      for (final p in item.people)
+        if (p['role'] == 'cast')
+          for (final n in (p['name'] ?? '').split(','))
+            if (n.trim().isNotEmpty) n.trim(),
+    ],
+  };
 
   static UploadCard _uploadCard(Map<String, dynamic> s, int? stagione) => UploadCard(
-        key: 'admin|${s['titolo']}|$stagione',
-        title: (s['titolo'] as String?) ?? '',
-        year: (s['anno'] as num?)?.toInt() ?? 0,
-        tmdbId: (s['tmdb'] as num?)?.toInt(),
-        tv: (s['tv'] as bool?) ?? false,
-        season: (s['tv'] as bool? ?? false) ? stagione : null,
-        overview: (s['trama'] as String?) ?? '',
-        poster: (s['locandina'] as String?) ?? '',
-        rating: (s['voto'] as num?)?.toDouble() ?? 0,
-        genres: ((s['generi'] as List?) ?? const []).cast<String>(),
-        runtime: (s['durata'] as num?)?.toInt() ?? 0,
-        originalTitle: (s['originale'] as String?) ?? '',
-        director: (s['regia'] as String?) ?? '',
-        studio: (s['studio'] as String?) ?? '',
-        cast: ((s['cast'] as List?) ?? const []).cast<String>(),
-      );
+    key: 'admin|${s['titolo']}|$stagione',
+    title: (s['titolo'] as String?) ?? '',
+    year: (s['anno'] as num?)?.toInt() ?? 0,
+    tmdbId: (s['tmdb'] as num?)?.toInt(),
+    tv: (s['tv'] as bool?) ?? false,
+    season: (s['tv'] as bool? ?? false) ? stagione : null,
+    overview: (s['trama'] as String?) ?? '',
+    poster: (s['locandina'] as String?) ?? '',
+    rating: (s['voto'] as num?)?.toDouble() ?? 0,
+    genres: ((s['generi'] as List?) ?? const []).cast<String>(),
+    runtime: (s['durata'] as num?)?.toInt() ?? 0,
+    originalTitle: (s['originale'] as String?) ?? '',
+    director: (s['regia'] as String?) ?? '',
+    studio: (s['studio'] as String?) ?? '',
+    cast: ((s['cast'] as List?) ?? const []).cast<String>(),
+  );
 
   // ---------- riordino
 
@@ -1951,8 +1989,18 @@ class ChannelAdmin extends ChangeNotifier {
     try {
       _avanza('admin.reading');
       final file = await _leggiFile(chat);
-      return PianoDoppi(chat, file.length,
-          trovaDoppi(file, inLibreria: await messaggiInLibreria(repo, chat)));
+      return PianoDoppi(chat, file.length, trovaDoppi(file, inLibreria: await messaggiInLibreria(repo, chat)));
+    } finally {
+      _libera();
+    }
+  }
+
+  /// Tutti i file di [chat] (nome e grandezza), per il Controllo totale.
+  Future<List<FileCanale>> leggiFileCanale(int chat) async {
+    _occupa();
+    try {
+      _avanza('admin.reading');
+      return await _leggiFile(chat);
     } finally {
       _libera();
     }
@@ -1961,11 +2009,13 @@ class ChannelAdmin extends ChangeNotifier {
   /// I messaggi di [chat] a cui punta la libreria (titoli e puntate, pezzi
   /// compresi).
   static Future<Set<int>> messaggiInLibreria(MediaRepository repo, int chat) async {
-    final righe = await repo.db.customSelect(
-      "SELECT source_ref AS r FROM media_items WHERE source_type = 'tg' "
-      "UNION ALL SELECT e.source_ref AS r FROM episodes e "
-      "JOIN media_items m ON m.id = e.media_id WHERE m.source_type = 'tg'",
-    ).get();
+    final righe = await repo.db
+        .customSelect(
+          "SELECT source_ref AS r FROM media_items WHERE source_type = 'tg' "
+          "UNION ALL SELECT e.source_ref AS r FROM episodes e "
+          "JOIN media_items m ON m.id = e.media_id WHERE m.source_type = 'tg'",
+        )
+        .get();
     final out = <int>{};
     for (final riga in righe) {
       final r = parseTgRef(riga.read<String>('r'));
@@ -2009,9 +2059,7 @@ class ChannelAdmin extends ChangeNotifier {
           'limit': 100,
           'only_local': false,
         }, timeout: const Duration(minutes: 2));
-        if (isTdError(r) &&
-            ++falliti <= 3 &&
-            transitorio(AdminError('', dettaglio: tdErrorMessage(r)))) {
+        if (isTdError(r) && ++falliti <= 3 && transitorio(AdminError('', dettaglio: tdErrorMessage(r)))) {
           await Future.delayed(Duration(seconds: 3 * falliti));
           continue;
         }
@@ -2064,8 +2112,12 @@ class ChannelAdmin extends ChangeNotifier {
         }
         return canale.length;
       });
-      void avanti(int a, int b) => _avanza(mt.leggendo ? 'admin.phase.songs' : 'admin.phase.tags',
-          args: {'n': a, 'tot': b}, fatti: a, totali: b);
+      void avanti(int a, int b) => _avanza(
+        mt.leggendo ? 'admin.phase.songs' : 'admin.phase.tags',
+        args: {'n': a, 'tot': b},
+        fatti: a,
+        totali: b,
+      );
       if (media.isNotEmpty) avanti(0, media.length);
       await mt.riconosci(media, schede: schede, onProgress: avanti, interrotto: () => _ferma);
       if (_ferma) throw const AdminError('music.reorg.stopped');
@@ -2083,8 +2135,12 @@ class ChannelAdmin extends ChangeNotifier {
 
   /// Esegue [piano]: album rifatti in ordine, schede completate, copie in piu'
   /// tolte. Si puo' fermare e riprendere.
-  Future<EsitoLavoro> riorganizzaMusica(MediaRepository repo, PianoMusica piano,
-      {required bool conferma, String titolo = ''}) async {
+  Future<EsitoLavoro> riorganizzaMusica(
+    MediaRepository repo,
+    PianoMusica piano, {
+    required bool conferma,
+    String titolo = '',
+  }) async {
     if (!conferma) throw const AdminError('admin.err.confirm');
     if (piano.pulito) return EsitoLavoro.niente;
     await _servonoDiritti(piano.chat, pubblica: true, cancella: true);
@@ -2129,8 +2185,7 @@ class ChannelAdmin extends ChangeNotifier {
 
   // ---------- spostamento
 
-  Future<AnteprimaSpostamento> anteprimaSpostamento(
-      MediaRepository repo, int fromChat, int toChat, int mediaId) async {
+  Future<AnteprimaSpostamento> anteprimaSpostamento(MediaRepository repo, int fromChat, int toChat, int mediaId) async {
     final item = await repo.itemById(mediaId);
     if (item == null) throw const AdminError('admin.err.notchannel');
     final l = await leggi(repo, item, film: !item.hasEpisodes);
@@ -2188,11 +2243,11 @@ class ChannelAdmin extends ChangeNotifier {
 
   /// I messaggi di [chat] che si stanno copiando, o che aspettano di farlo.
   Set<int> inCopiaDa(int chat) => {
-        for (final l in [?_corrente, ...lavoriInSospeso()])
-          if (l.tipo == 'copia' && l.sorgente == chat)
-            for (final x in l.passi)
-              if (x['op'] == 'inoltra' && x['stato'] == 'da_fare') (x['da'] as num).toInt(),
-      };
+    for (final l in [?_corrente, ...lavoriInSospeso()])
+      if (l.tipo == 'copia' && l.sorgente == chat)
+        for (final x in l.passi)
+          if (x['op'] == 'inoltra' && x['stato'] == 'da_fare') (x['da'] as num).toInt(),
+  };
 
   /// Esegue le copie una dopo l'altra. Si salvano tutte prima di cominciare:
   /// se l'app si chiude ripartono da sole. Se c'e' gia' un altro lavoro,
@@ -2222,15 +2277,16 @@ class ChannelAdmin extends ChangeNotifier {
   Future<void> _passoScheda(LavoroCanale l, Map<String, dynamic> x) async {
     final opera = x['gruppo'] as String;
     final su = TelegramUploader.instance;
-    final carta = _uploadCard(
-        (x['scheda'] as Map).cast<String, dynamic>(), (x['season'] as num?)?.toInt());
+    final s = (x['scheda'] as Map).cast<String, dynamic>();
+    final carta = s['musica'] == true ? cardaMusica(s) : _uploadCard(s, (x['season'] as num?)?.toInt());
     var id = 0;
     // Quella che c'e' gia' sul canale: le puntate nuove vanno li' sotto.
     for (final c in {(x['esiste'] as num?)?.toInt() ?? 0, su.schedeDi(l.destinazione)[opera] ?? 0}) {
       if (id == 0 && c != 0 && await tg.esiste(l.destinazione, c)) id = c;
     }
     if (id == 0 && x['tentato'] == true) {
-      id = await tg.schedaGiaFatta(
+      id =
+          await tg.schedaGiaFatta(
             verso: l.destinazione,
             testo: carta.caption,
             dopo: DateTime.tryParse((x['quando'] as String?) ?? '') ?? l.creato,
@@ -2246,15 +2302,18 @@ class ChannelAdmin extends ChangeNotifier {
       if (da != 0) {
         try {
           id = await tg.copia(
-              da: l.sorgente, msg: da, verso: l.destinazione,
-              silenzioso: l.silenzioso, testo: carta.caption);
+            da: l.sorgente,
+            msg: da,
+            verso: l.destinazione,
+            silenzioso: l.silenzioso,
+            testo: carta.caption,
+          );
         } on MessaggioSparito {
           id = 0;
         }
       }
       if (id == 0) {
-        id = await tg.nuovaScheda(
-            verso: l.destinazione, scheda: carta, silenzioso: l.silenzioso);
+        id = await tg.nuovaScheda(verso: l.destinazione, scheda: carta, silenzioso: l.silenzioso);
       }
     }
     l.locandine[opera] = id;
@@ -2336,12 +2395,13 @@ class ChannelAdmin extends ChangeNotifier {
   Future<EsitoLavoro> esegui(LavoroCanale l, {MediaRepository? repo}) async {
     _occupa();
     _corrente = l;
+    _aperteMemo = null;
     salva(l);
     _avanza('admin.phase.copy', fatti: l.fatti, totali: l.totali);
     try {
       for (final x in l.passi) {
         if (x['stato'] == 'fatto' || x['stato'] == 'saltato') continue;
-        for (var giro = 0;; giro++) {
+        for (var giro = 0; ; giro++) {
           if (_ferma) {
             l.daSolo = false;
             salva(l);
@@ -2427,8 +2487,7 @@ class ChannelAdmin extends ChangeNotifier {
     for (final m in x['msgs'] as List) {
       final id = (m as num).toInt();
       final buono = (tieni['$id'] as num?)?.toInt();
-      if (buono != null &&
-          !(ok[buono] ??= copie[buono] ?? await tg.esiste(l.sorgente, buono))) {
+      if (buono != null && !(ok[buono] ??= copie[buono] ?? await tg.esiste(l.sorgente, buono))) {
         diag('canali: $id resta, la copia da tenere ($buono) non c\'e\' piu\'');
         continue;
       }
@@ -2446,7 +2505,8 @@ class ChannelAdmin extends ChangeNotifier {
     var id = 0;
     if (x['tentato'] == true || l.errore.isNotEmpty) {
       // Interrotto mentre la mandava: forse sul canale c'e' gia'.
-      id = await tg.schedaGiaFatta(
+      id =
+          await tg.schedaGiaFatta(
             verso: l.destinazione,
             testo: x['testo'] as String? ?? nuova.caption,
             dopo: DateTime.tryParse((x['quando'] as String?) ?? '') ?? l.creato,
@@ -2461,18 +2521,18 @@ class ChannelAdmin extends ChangeNotifier {
     if (id == 0 && da != 0) {
       try {
         id = await tg.copia(
-            da: l.sorgente, msg: da, verso: l.destinazione, silenzioso: l.silenzioso,
-            testo: x['testo'] as String?);
+          da: l.sorgente,
+          msg: da,
+          verso: l.destinazione,
+          silenzioso: l.silenzioso,
+          testo: x['testo'] as String?,
+        );
       } on MessaggioSparito {
         id = 0; // la vecchia locandina non c'e' piu': se ne fa una nuova
       }
     }
     if (id == 0) {
-      id = await tg.nuovaScheda(
-        verso: l.destinazione,
-        scheda: nuova,
-        silenzioso: l.silenzioso,
-      );
+      id = await tg.nuovaScheda(verso: l.destinazione, scheda: nuova, silenzioso: l.silenzioso);
     }
     l.locandine[g] = id;
     x['nuovo'] = id;
@@ -2563,8 +2623,7 @@ class ChannelAdmin extends ChangeNotifier {
         // Un lavoro su tutto il canale tocca tanti titoli: si cerca di chi e'.
         final di = l.mediaId != 0 ? l.mediaId : await titoloDelFile(repo.db, ref);
         if (di != null) {
-          await rimappaRiferimento(repo.db,
-              mediaId: di, vecchio: ref, nuovo: tgRefPieces(l.destinazione, lista));
+          await rimappaRiferimento(repo.db, mediaId: di, vecchio: ref, nuovo: tgRefPieces(l.destinazione, lista));
         }
       }
     }
@@ -2672,9 +2731,15 @@ class ChannelAdmin extends ChangeNotifier {
           _avanza('admin.phase.download', args: {'n': i + 1, 'tot': pi.parti.length}, fatti: 0, totali: 100);
           // Finche' si lavora, questo film non e' da togliere per fare posto.
           copie.add(CopieFilm.instance.aperto(pi.chat, [id], m.fileName));
-          final percorso = await tgs.scarica(m.fileId,
-              onProgress: (v) => _avanza('admin.phase.download',
-                  args: {'n': i + 1, 'tot': pi.parti.length}, fatti: (v * 100).round(), totali: 100));
+          final percorso = await tgs.scarica(
+            m.fileId,
+            onProgress: (v) => _avanza(
+              'admin.phase.download',
+              args: {'n': i + 1, 'tot': pi.parti.length},
+              fatti: (v * 100).round(),
+              totali: 100,
+            ),
+          );
           if (percorso == null) throw AdminError('admin.err.download', args: {'n': i + 1});
           scaricati.add(m.fileId);
           file.add(percorso);
@@ -2785,8 +2850,7 @@ class ChannelAdmin extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> _ffprobe(String exe, String f) async {
-    final r = await Process.run(
-        exe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', f]);
+    final r = await Process.run(exe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', f]);
     if (r.exitCode != 0) throw AdminError('admin.err.ffmpeg', dettaglio: '${r.stderr}'.trim());
     return (jsonDecode('${r.stdout}') as Map).cast<String, dynamic>();
   }
@@ -2948,29 +3012,43 @@ String estensioneUnita(String nomeParte) {
 }
 
 /// L'elenco per il demuxer concat di ffmpeg.
-String listaConcat(List<String> percorsi) => percorsi
-    .map((f) => "file '${f.replaceAll('\\', '/').replaceAll("'", "'\\''")}'\n")
-    .join();
+String listaConcat(List<String> percorsi) =>
+    percorsi.map((f) => "file '${f.replaceAll('\\', '/').replaceAll("'", "'\\''")}'\n").join();
 
 List<String> comandoConcat(String lista, String uscita) => [
-      '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-      '-f', 'concat', '-safe', '0', '-i', lista,
-      '-map', '0', '-c', 'copy',
-      if (uscita.toLowerCase().endsWith('.mp4')) ...['-movflags', '+faststart', '-f', 'mp4'] else ...['-f', 'matroska'],
-      uscita,
-    ];
+  '-hide_banner',
+  '-loglevel',
+  'error',
+  '-nostdin',
+  '-y',
+  '-f',
+  'concat',
+  '-safe',
+  '0',
+  '-i',
+  lista,
+  '-map',
+  '0',
+  '-c',
+  'copy',
+  if (uscita.toLowerCase().endsWith('.mp4')) ...['-movflags', '+faststart', '-f', 'mp4'] else ...['-f', 'matroska'],
+  uscita,
+];
 
 /// Quello che deve essere uguale in ogni tempo per unirli senza ricodificare:
 /// le tracce, in ordine. Le copertine e gli allegati (font) non contano.
 List<String> firmaTracce(Map<String, dynamic> info) => [
-      for (final s in ((info['streams'] as List?) ?? const []).cast<Map>())
-        if (const {'video', 'audio', 'subtitle'}.contains(s['codec_type']) &&
-            !(s['codec_type'] == 'video' && ((s['disposition'] as Map?)?['attached_pic'] == 1)))
-          '${s['codec_type']}:${s['codec_name']}:${s['codec_type'] == 'video' ? s['width'] : s['codec_type'] == 'audio' ? s['channels'] : ''}',
-    ];
+  for (final s in ((info['streams'] as List?) ?? const []).cast<Map>())
+    if (const {'video', 'audio', 'subtitle'}.contains(s['codec_type']) &&
+        !(s['codec_type'] == 'video' && ((s['disposition'] as Map?)?['attached_pic'] == 1)))
+      '${s['codec_type']}:${s['codec_name']}:${s['codec_type'] == 'video'
+          ? s['width']
+          : s['codec_type'] == 'audio'
+          ? s['channels']
+          : ''}',
+];
 
-double durataProbe(Map<String, dynamic> info) =>
-    double.tryParse('${(info['format'] as Map?)?['duration'] ?? ''}') ?? 0;
+double durataProbe(Map<String, dynamic> info) => double.tryParse('${(info['format'] as Map?)?['duration'] ?? ''}') ?? 0;
 
 /// `Duration: 01:23:45.67` dalla parlata di ffmpeg, in secondi. 0 = non c'e'.
 double durataDaFfmpeg(String testo) {
@@ -2998,15 +3076,13 @@ AdminError? controllaUnione({
   if (durataParti > 0) {
     final tolleranza = durataParti * 0.005 > 2 ? durataParti * 0.005 : 2.0;
     if ((durataUnita - durataParti).abs() > tolleranza) {
-      return AdminError('admin.err.duration',
-          args: {'got': durataUnita.round(), 'want': durataParti.round()});
+      return AdminError('admin.err.duration', args: {'got': durataUnita.round(), 'want': durataParti.round()});
     }
   }
   if (firmaParti != null && firmaUnita != null && !listEquals(firmaParti, firmaUnita)) {
     return const AdminError('admin.err.tracks');
   }
-  if (byteParti > 0 &&
-      (byteUnita < byteParti * (1 - caloMassimo) || byteUnita > byteParti * (1 + crescitaMassima))) {
+  if (byteParti > 0 && (byteUnita < byteParti * (1 - caloMassimo) || byteUnita > byteParti * (1 + crescitaMassima))) {
     return const AdminError('admin.err.size');
   }
   return null;

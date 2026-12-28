@@ -10,6 +10,7 @@ import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/db/database.dart';
 import '../../data/repository.dart';
+import '../../sources/telegram/controllo_totale.dart';
 import '../../sources/telegram/live.dart';
 import '../../sources/telegram/musica.dart';
 import '../../sources/telegram/telegram_service.dart';
@@ -18,8 +19,12 @@ import 'cerca_canali.dart';
 import 'channel_tools.dart';
 import 'library_screen.dart';
 import 'musica_liste.dart';
+import '../widgets/channel_picker.dart';
 import '../widgets/carica_disco.dart';
 import '../widgets/copia_canale.dart';
+import '../widgets/copia_musica.dart';
+import '../widgets/controllo_totale.dart';
+import '../widgets/dividi_canali.dart';
 import '../widgets/musica_per_artista.dart';
 import '../widgets/poster_card.dart';
 import '../widgets/screen_header.dart';
@@ -43,6 +48,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
   TgChannel? _aperto;
   String _messaggio = '';
   bool _occupato = false;
+
   /// Lo scan di un canale grosso dura minuti: si deve poter fermare.
   bool _annulla = false;
 
@@ -76,10 +82,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
     _apriChiesto();
     // Se le credenziali dell'app ci sono gia', si riprende da dove si era.
     if (_tg.stato == TgState.spento && widget.state.tgApiId != 0) {
-      _tg.avvia(
-        apiId: widget.state.tgApiId,
-        apiHash: widget.state.tgApiHash,
-      );
+      _tg.avvia(apiId: widget.state.tgApiId, apiHash: widget.state.tgApiHash);
     }
   }
 
@@ -127,69 +130,60 @@ class _TelegramScreenState extends State<TelegramScreen> {
     if (_aperto != null) return _vistaCanale(_aperto!);
     return switch (_tg.stato) {
       TgState.libreriaAssente => _pannello(
-          icona: Icons.extension_off_rounded,
-          titolo: t('tg.missing.title'),
-          testo: t('tg.missing.body'),
-        ),
-      TgState.spento => widget.state.tgApiId == 0
-          ? _configurazioneApi()
-          : _pannello(
-              icona: Icons.send_rounded,
-              titolo: t('tg.connect.title'),
-              testo: t('tg.connect.body'),
-              azione: t('tg.connect.go'),
-              onAzione: () => _tg.avvia(
-                apiId: widget.state.tgApiId,
-                apiHash: widget.state.tgApiHash,
+        icona: Icons.extension_off_rounded,
+        titolo: t('tg.missing.title'),
+        testo: t('tg.missing.body'),
+      ),
+      TgState.spento =>
+        widget.state.tgApiId == 0
+            ? _configurazioneApi()
+            : _pannello(
+                icona: Icons.send_rounded,
+                titolo: t('tg.connect.title'),
+                testo: t('tg.connect.body'),
+                azione: t('tg.connect.go'),
+                onAzione: () => _tg.avvia(apiId: widget.state.tgApiId, apiHash: widget.state.tgApiHash),
               ),
-            ),
       TgState.avvio => const Center(child: CircularProgressIndicator()),
-      TgState.chiedeNumero => _accesso(
-          etichetta: t('tg.phone'),
-          aiuto: t('tg.phone.help'),
-          invia: _tg.inviaNumero,
-        ),
+      TgState.chiedeNumero => _accesso(etichetta: t('tg.phone'), aiuto: t('tg.phone.help'), invia: _tg.inviaNumero),
       TgState.chiedeCodice => _accesso(
-          etichetta: t('tg.code'),
-          aiuto: t('tg.code.help', {'n': _tg.numeroMascherato}),
-          invia: _tg.inviaCodice,
-        ),
+        etichetta: t('tg.code'),
+        aiuto: t('tg.code.help', {'n': _tg.numeroMascherato}),
+        invia: _tg.inviaCodice,
+      ),
       TgState.chiedePassword => _accesso(
-          etichetta: t('tg.password'),
-          aiuto: t('tg.password.help'),
-          nascondi: true,
-          invia: _tg.inviaPassword,
-        ),
+        etichetta: t('tg.password'),
+        aiuto: t('tg.password.help'),
+        nascondi: true,
+        invia: _tg.inviaPassword,
+      ),
       TgState.pronto when _vistaListe => Column(
-          children: [
-            _selettoreVista(),
-            Expanded(child: MusicaListe(repo: widget.repo)),
-          ],
-        ),
-      TgState.pronto => _vistaLibreria
-          ? Column(
-              children: [
-                _selettoreVista(),
-                Expanded(
-                  child: LibraryScreen(
-                    repo: widget.repo,
-                    collection: LibraryCollection.telegram,
-                    titolo: t('tg.library'),
+        children: [
+          _selettoreVista(),
+          Expanded(child: MusicaListe(repo: widget.repo)),
+        ],
+      ),
+      TgState.pronto =>
+        _vistaLibreria
+            ? Column(
+                children: [
+                  _selettoreVista(),
+                  Expanded(
+                    child: LibraryScreen(
+                      repo: widget.repo,
+                      collection: LibraryCollection.telegram,
+                      titolo: t('tg.library'),
+                    ),
                   ),
-                ),
-              ],
-            )
-          : Column(
-              children: [
-                _selettoreVista(),
-                Expanded(child: _elencoCanali()),
-              ],
-            ),
-      TgState.errore => _pannello(
-          icona: Icons.error_outline_rounded,
-          titolo: t('tg.error'),
-          testo: _tg.errore,
-        ),
+                ],
+              )
+            : Column(
+                children: [
+                  _selettoreVista(),
+                  Expanded(child: _elencoCanali()),
+                ],
+              ),
+      TgState.errore => _pannello(icona: Icons.error_outline_rounded, titolo: t('tg.error'), testo: _tg.errore),
     };
   }
 
@@ -212,15 +206,17 @@ class _TelegramScreenState extends State<TelegramScreen> {
             children: [
               Icon(icona, size: 54, color: NobuTheme.gold),
               const SizedBox(height: 18),
-              Text(titolo,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 21, fontWeight: FontWeight.w700)),
+              Text(
+                titolo,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+              ),
               const SizedBox(height: 12),
-              Text(testo,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: NobuTheme.textDim, height: 1.5, fontSize: 14)),
+              Text(
+                testo,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: NobuTheme.textDim, height: 1.5, fontSize: 14),
+              ),
               if (azione != null) ...[
                 const SizedBox(height: 22),
                 FilledButton(onPressed: onAzione, child: Text(azione)),
@@ -248,15 +244,17 @@ class _TelegramScreenState extends State<TelegramScreen> {
             children: [
               const Icon(Icons.send_rounded, size: 54, color: NobuTheme.gold),
               const SizedBox(height: 18),
-              Text(t('tg.setup.title'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 21, fontWeight: FontWeight.w700)),
+              Text(
+                t('tg.setup.title'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+              ),
               const SizedBox(height: 12),
-              Text(t('tg.setup.body'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: NobuTheme.textDim, height: 1.5, fontSize: 14)),
+              Text(
+                t('tg.setup.body'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: NobuTheme.textDim, height: 1.5, fontSize: 14),
+              ),
               const SizedBox(height: 22),
               TextField(
                 controller: idCtrl,
@@ -273,8 +271,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
                 onPressed: () async {
                   final id = int.tryParse(idCtrl.text.trim()) ?? 0;
                   if (id == 0 || hashCtrl.text.trim().isEmpty) return;
-                  await widget.state
-                      .setTelegramApi(id, hashCtrl.text.trim());
+                  await widget.state.setTelegramApi(id, hashCtrl.text.trim());
                   await _tg.avvia(apiId: id, apiHash: hashCtrl.text.trim());
                 },
                 child: Text(t('tg.setup.save')),
@@ -304,18 +301,19 @@ class _TelegramScreenState extends State<TelegramScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.lock_outline_rounded,
-                  size: 44, color: NobuTheme.gold),
+              const Icon(Icons.lock_outline_rounded, size: 44, color: NobuTheme.gold),
               const SizedBox(height: 16),
-              Text(etichetta,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 19, fontWeight: FontWeight.w700)),
+              Text(
+                etichetta,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+              ),
               const SizedBox(height: 8),
-              Text(aiuto,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: NobuTheme.textDim, fontSize: 13.5, height: 1.4)),
+              Text(
+                aiuto,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: NobuTheme.textDim, fontSize: 13.5, height: 1.4),
+              ),
               const SizedBox(height: 20),
               TextField(
                 controller: ctrl,
@@ -326,15 +324,15 @@ class _TelegramScreenState extends State<TelegramScreen> {
               ),
               if (_messaggio.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                Text(_messaggio,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.redAccent)),
+                Text(
+                  _messaggio,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.redAccent),
+                ),
               ],
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: _occupato
-                    ? null
-                    : () => _provaAccesso(invia, ctrl.text),
+                onPressed: _occupato ? null : () => _provaAccesso(invia, ctrl.text),
                 child: Text(t('tg.continue')),
               ),
             ],
@@ -344,8 +342,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
     );
   }
 
-  Future<void> _provaAccesso(
-      Future<String?> Function(String) invia, String valore) async {
+  Future<void> _provaAccesso(Future<String?> Function(String) invia, String valore) async {
     if (valore.trim().isEmpty) return;
     setState(() {
       _occupato = true;
@@ -376,9 +373,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(icona,
-                        size: 18,
-                        color: attiva ? NobuTheme.gold : NobuTheme.textDim),
+                    Icon(icona, size: 18, color: attiva ? NobuTheme.gold : NobuTheme.textDim),
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
@@ -394,10 +389,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Container(
-                  height: 2,
-                  color: attiva ? NobuTheme.gold : Colors.transparent,
-                ),
+                Container(height: 2, color: attiva ? NobuTheme.gold : Colors.transparent),
               ],
             ),
           ),
@@ -409,15 +401,22 @@ class _TelegramScreenState extends State<TelegramScreen> {
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
       child: Row(
         children: [
-          scheda(t('tg.view.channels'), Icons.forum_rounded, !_vistaLibreria && !_vistaListe,
-              () => setState(() => _vistaLibreria = _vistaListe = false)),
-          scheda(t('tg.view.library'), Icons.video_library_rounded, _vistaLibreria && !_vistaListe,
-              () => setState(() {
-                    _vistaLibreria = true;
-                    _vistaListe = false;
-                  })),
-          scheda(t('mpl.tab'), Icons.queue_music_rounded, _vistaListe,
-              () => setState(() => _vistaListe = true)),
+          scheda(
+            t('tg.view.channels'),
+            Icons.forum_rounded,
+            !_vistaLibreria && !_vistaListe,
+            () => setState(() => _vistaLibreria = _vistaListe = false),
+          ),
+          scheda(
+            t('tg.view.library'),
+            Icons.video_library_rounded,
+            _vistaLibreria && !_vistaListe,
+            () => setState(() {
+              _vistaLibreria = true;
+              _vistaListe = false;
+            }),
+          ),
+          scheda(t('mpl.tab'), Icons.queue_music_rounded, _vistaListe, () => setState(() => _vistaListe = true)),
         ],
       ),
     );
@@ -438,8 +437,25 @@ class _TelegramScreenState extends State<TelegramScreen> {
                   subtitle: t('tg.channels', {'n': canali.length}),
                   actions: [
                     if (canali.isNotEmpty) ...[
+                      ListenableBuilder(
+                        listenable: ControlloTotale.instance,
+                        builder: (context, _) => FilledButton.icon(
+                          key: const Key('controllo-totale'),
+                          onPressed: () => apriControlloTotale(context, widget.repo, widget.state),
+                          icon: ControlloTotale.instance.lavora
+                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.auto_fix_high_rounded, size: 18),
+                          label: Text(t('ct.btn')),
+                        ),
+                      ),
                       _tastoCerca(canali),
                       _tastoCopia(),
+                      OutlinedButton.icon(
+                        key: const Key('dividi-canali'),
+                        onPressed: _dividi,
+                        icon: const Icon(Icons.rule_folder_rounded, size: 18),
+                        label: Text(t('split.btn')),
+                      ),
                     ],
                     TextButton.icon(
                       onPressed: _scegliDaIscritti,
@@ -455,34 +471,28 @@ class _TelegramScreenState extends State<TelegramScreen> {
                 ),
               ),
             ),
-            if (_messaggio.isNotEmpty)
-              SliverToBoxAdapter(child: _statoLavoro()),
+            if (_messaggio.isNotEmpty) SliverToBoxAdapter(child: _statoLavoro()),
             const SliverToBoxAdapter(child: RiordinoInCorso()),
             const SliverToBoxAdapter(child: CopieInCorso()),
+            const SliverToBoxAdapter(child: ArchiviInCorso()),
+            SliverToBoxAdapter(child: SpostamentiInCorso(repo: widget.repo)),
             if (canali.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
-                child: _pannello(
-                  icona: Icons.forum_outlined,
-                  titolo: t('tg.empty.title'),
-                  testo: t('tg.empty.body'),
-                ),
+                child: _pannello(icona: Icons.forum_outlined, titolo: t('tg.empty.title'), testo: t('tg.empty.body')),
               )
             else
               SliverPadding(
                 padding: const EdgeInsets.all(24),
                 sliver: SliverGrid(
-                  gridDelegate:
-                      const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 320,
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    // Sul telefono uno per riga: in due il nome si taglia.
+                    maxCrossAxisExtent: MediaQuery.sizeOf(context).width < 640 ? 640 : 320,
                     mainAxisSpacing: 14,
                     crossAxisSpacing: 14,
-                    mainAxisExtent: 96,
+                    mainAxisExtent: 124,
                   ),
-                  delegate: SliverChildBuilderDelegate(
-                    (_, i) => _cardCanale(canali[i]),
-                    childCount: canali.length,
-                  ),
+                  delegate: SliverChildBuilderDelegate((_, i) => _cardCanale(canali[i]), childCount: canali.length),
                 ),
               ),
           ],
@@ -498,27 +508,20 @@ class _TelegramScreenState extends State<TelegramScreen> {
       child: Row(
         children: [
           if (_occupato) ...[
-            const SizedBox(
-              width: 15,
-              height: 15,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+            const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2)),
             const SizedBox(width: 12),
           ],
           Expanded(
-            child: Text(_messaggio,
-                style: const TextStyle(color: NobuTheme.gold, fontSize: 13.5)),
+            child: Text(_messaggio, style: const TextStyle(color: NobuTheme.gold, fontSize: 13.5)),
           ),
-          if (_occupato)
-            TextButton(
-              onPressed: () => setState(() => _annulla = true),
-              child: Text(t('tg.stop')),
-            ),
+          if (_occupato) TextButton(onPressed: () => setState(() => _annulla = true), child: Text(t('tg.stop'))),
         ],
       ),
     );
   }
 
+  /// Il nome sta da solo sulla prima riga, intero: e' da li' che si capisce
+  /// che canale e'. Sotto, i comandi.
   Widget _cardCanale(TgChannel c) {
     return Material(
       color: NobuTheme.surface,
@@ -527,78 +530,101 @@ class _TelegramScreenState extends State<TelegramScreen> {
         borderRadius: BorderRadius.circular(16),
         onTap: () => setState(() => _aperto = c),
         child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: NobuTheme.gold.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.send_rounded, color: NobuTheme.gold),
-              ),
-              const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Row(
                   children: [
-                    Text(c.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 15)),
-                    const SizedBox(height: 3),
-                    Text(
-                      c.itemCount == 0
-                          ? t('tg.never')
-                          : t('library.items', {'n': c.itemCount}),
-                      style: const TextStyle(
-                          color: NobuTheme.textDim, fontSize: 12.5),
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: NobuTheme.gold.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.send_rounded, color: NobuTheme.gold, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            c.title,
+                            key: Key('nome-canale-${c.chatId}'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, height: 1.2),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            c.itemCount == 0 ? t('tg.never') : t('library.items', {'n': c.itemCount}),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
-              // Come leggere le schede del canale: e' la scelta che cambia di
-              // piu' il risultato, quindi sta in vista e non in un sottomenu.
-              PopupMenuButton<String>(
-                tooltip: t('tg.kind'),
-                initialValue: c.kind,
-                onSelected: (k) async {
-                  await widget.repo.setTgChannelKind(c.id, k);
-                },
-                itemBuilder: (_) => [
-                  for (final k in const ['auto', 'film', 'serie'])
-                    PopupMenuItem(value: k, child: Text(t('tg.kind.$k'))),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Chip(
-                    label: Text(t('tg.kind.${c.kind}'),
-                        style: const TextStyle(fontSize: 11.5)),
-                    visualDensity: VisualDensity.compact,
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-                    backgroundColor: NobuTheme.surface,
+              Row(
+                children: [
+                  // Come leggere le schede del canale: e' la scelta che cambia di
+                  // piu' il risultato, quindi sta in vista e non in un sottomenu.
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: PopupMenuButton<String>(
+                        tooltip: t('tg.kind'),
+                        initialValue: c.kind,
+                        onSelected: (k) async {
+                          await widget.repo.setTgChannelKind(c.id, k);
+                        },
+                        itemBuilder: (_) => [
+                          for (final k in const ['auto', 'film', 'serie'])
+                            PopupMenuItem(value: k, child: Text(t('tg.kind.$k'))),
+                        ],
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Chip(
+                            label: Text(
+                              t('tg.kind.${c.kind}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+                            backgroundColor: NobuTheme.surface,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              IconButton(
-                tooltip: t('tg.sync'),
-                onPressed: _occupato ? null : () => _indicizza(c),
-                icon: const Icon(Icons.refresh_rounded, size: 20),
-              ),
-              IconButton(
-                key: Key('doppi-${c.chatId}'),
-                tooltip: t('admin.doubles'),
-                onPressed: () => mostraDoppiCanale(context, widget.repo, c.chatId),
-                icon: const Icon(Icons.copy_all_rounded, size: 20),
-              ),
-              IconButton(
-                tooltip: t('tg.remove'),
-                onPressed: () => _rimuovi(c),
-                icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                  for (final (chiave, testo, icona, vai) in [
+                    (null, 'tg.sync', Icons.refresh_rounded, _occupato ? null : () => _indicizza(c)),
+                    (
+                      Key('doppi-${c.chatId}'),
+                      'admin.doubles',
+                      Icons.copy_all_rounded,
+                      () => mostraDoppiCanale(context, widget.repo, c.chatId),
+                    ),
+                    (null, 'tg.remove', Icons.delete_outline_rounded, () => _rimuovi(c)),
+                  ])
+                    IconButton(
+                      key: chiave,
+                      tooltip: t(testo),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: vai,
+                      icon: Icon(icona, size: 20),
+                    ),
+                ],
               ),
             ],
           ),
@@ -609,43 +635,54 @@ class _TelegramScreenState extends State<TelegramScreen> {
 
   /// «Cerco gli album: 120 di 800», mentre succede in sottofondo.
   Widget _cercaAlbum(TgChannel c) => ListenableBuilder(
-        listenable: MusicTagger.instance,
-        builder: (_, _) {
-          final mt = MusicTagger.instance;
-          if (!mt.inCorso || mt.canale != c.chatId) return const SizedBox.shrink();
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                    t(mt.leggendo ? 'admin.phase.songs' : 'admin.phase.tags',
-                        {'n': mt.fatti, 'tot': mt.totali}),
-                    style: const TextStyle(color: NobuTheme.gold, fontSize: 13.5)),
-                const SizedBox(height: 6),
-                LinearProgressIndicator(
-                    minHeight: 3, value: mt.totali == 0 ? null : mt.fatti / mt.totali),
-              ],
+    listenable: MusicTagger.instance,
+    builder: (_, _) {
+      final mt = MusicTagger.instance;
+      if (!mt.inCorso || mt.canale != c.chatId) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              t(mt.leggendo ? 'admin.phase.songs' : 'admin.phase.tags', {'n': mt.fatti, 'tot': mt.totali}),
+              style: const TextStyle(color: NobuTheme.gold, fontSize: 13.5),
             ),
-          );
-        },
+            const SizedBox(height: 6),
+            LinearProgressIndicator(minHeight: 3, value: mt.totali == 0 ? null : mt.fatti / mt.totali),
+          ],
+        ),
       );
+    },
+  );
 
   Widget _tastoCerca(List<TgChannel> dove) => OutlinedButton.icon(
-        key: const Key('cerca-canali'),
-        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => CercaCanali(repo: widget.repo, canali: dove))),
-        icon: const Icon(Icons.search_rounded, size: 18),
-        label: Text(t('nav.search')),
-      );
+    key: const Key('cerca-canali'),
+    onPressed: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CercaCanali(repo: widget.repo, canali: dove),
+      ),
+    ),
+    icon: const Icon(Icons.search_rounded, size: 18),
+    label: Text(t('nav.search')),
+  );
 
-  Widget _tastoCopia([Canale? verso]) => OutlinedButton.icon(
-        key: const Key('copia-canale'),
-        onPressed: () =>
-            copiaDaCanale(context, repo: widget.repo, state: widget.state, canale: verso),
-        icon: const Icon(Icons.forward_to_inbox_rounded, size: 18),
-        label: Text(t('copy.btn')),
-      );
+  Future<void> _dividi() async {
+    final avvisi = ScaffoldMessenger.of(context);
+    final fatto = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => DividiCanaliDialog(repo: widget.repo, state: widget.state),
+    );
+    if (fatto != null) avvisi.showSnackBar(SnackBar(content: Text(fatto)));
+  }
+
+  Widget _tastoCopia([Canale? verso, bool musica = false]) => OutlinedButton.icon(
+    key: const Key('copia-canale'),
+    onPressed: () => copiaDaCanale(context, repo: widget.repo, state: widget.state, canale: verso, musica: musica),
+    icon: const Icon(Icons.forward_to_inbox_rounded, size: 18),
+    label: Text(t('copy.btn')),
+  );
 
   Widget _vistaCanale(TgChannel c) {
     return StreamBuilder<List<MediaItem>>(
@@ -671,22 +708,22 @@ class _TelegramScreenState extends State<TelegramScreen> {
                     if (musica)
                       OutlinedButton.icon(
                         key: const Key('riorganizza-musica'),
-                        onPressed: _occupato
-                            ? null
-                            : () => mostraRiorganizzaMusica(context, widget.repo, c),
+                        onPressed: _occupato ? null : () => mostraRiorganizzaMusica(context, widget.repo, c),
                         icon: const Icon(Icons.album_rounded, size: 18),
                         label: Text(t('music.reorg')),
                       ),
                     OutlinedButton.icon(
                       key: const Key('carica-disco'),
-                      onPressed: () => caricaDalDisco(context,
-                          repo: widget.repo,
-                          state: widget.state,
-                          canale: (id: c.chatId, name: c.title)),
+                      onPressed: () => caricaDalDisco(
+                        context,
+                        repo: widget.repo,
+                        state: widget.state,
+                        canale: (id: c.chatId, name: c.title),
+                      ),
                       icon: const Icon(Icons.drive_folder_upload_rounded, size: 18),
                       label: Text(t('disk.btn.channel')),
                     ),
-                    _tastoCopia((id: c.chatId, name: c.title)),
+                    _tastoCopia((id: c.chatId, name: c.title), musica),
                     FilledButton.icon(
                       onPressed: _occupato ? null : () => _indicizza(c),
                       icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -696,10 +733,10 @@ class _TelegramScreenState extends State<TelegramScreen> {
                 ),
               ),
             ),
-            if (_messaggio.isNotEmpty)
-              SliverToBoxAdapter(child: _statoLavoro()),
+            if (_messaggio.isNotEmpty) SliverToBoxAdapter(child: _statoLavoro()),
             if (musica) SliverToBoxAdapter(child: RiordinoInCorso(chat: c.chatId)),
             SliverToBoxAdapter(child: CopieInCorso(chat: c.chatId)),
+            SliverToBoxAdapter(child: ArchiviInCorso(chat: c.chatId)),
             if (musica) SliverToBoxAdapter(child: _cercaAlbum(c)),
             if (items.isEmpty)
               SliverFillRemaining(
@@ -723,8 +760,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
                 sliver: SliverGrid(
                   gridDelegate: const GrigliaCopertine(),
                   delegate: SliverChildBuilderDelegate(
-                    (_, i) => PosterCard(
-                        media: items[i], repo: widget.repo, width: 170),
+                    (_, i) => PosterCard(media: items[i], repo: widget.repo, width: 170),
                     childCount: items.length,
                   ),
                 ),
@@ -750,26 +786,19 @@ class _TelegramScreenState extends State<TelegramScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(t('tg.add.body'),
-                  style: const TextStyle(
-                      color: NobuTheme.textDim, fontSize: 13.5)),
+              Text(t('tg.add.body'), style: const TextStyle(color: NobuTheme.textDim, fontSize: 13.5)),
               const SizedBox(height: 12),
               TextField(
                 controller: ctrl,
                 autofocus: true,
-                decoration:
-                    const InputDecoration(hintText: '@canale · t.me/…'),
+                decoration: const InputDecoration(hintText: '@canale · t.me/…'),
               ),
             ],
           ),
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(t('add.cancel'))),
-          FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(t('add.ok'))),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(t('add.cancel'))),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(t('add.ok'))),
         ],
       ),
     );
@@ -806,51 +835,9 @@ class _TelegramScreenState extends State<TelegramScreen> {
   /// Elenco delle chat a cui l'utente e' gia' iscritto: piu' comodo che
   /// ricordarsi gli username.
   Future<void> _scegliDaIscritti() async {
-    setState(() {
-      _occupato = true;
-      _messaggio = t('tg.loading');
-    });
-    final chat = await _tg.chatIscritte();
-    if (!mounted) return;
-    setState(() {
-      _occupato = false;
-      _messaggio = '';
-    });
-    if (chat.isEmpty) {
-      setState(() => _messaggio = t('tg.notfound'));
-      return;
-    }
-    final scelta = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: NobuTheme.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(t('tg.pick')),
-        content: SizedBox(
-          width: 420,
-          height: 420,
-          child: ListView.builder(
-            itemCount: chat.length,
-            itemBuilder: (_, i) => ListTile(
-              leading: const Icon(Icons.send_rounded, color: NobuTheme.gold),
-              title: Text((chat[i]['title'] as String?) ?? '—'),
-              onTap: () => Navigator.of(ctx).pop(chat[i]),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(t('add.cancel'))),
-        ],
-      ),
-    );
-    if (scelta == null) return;
-    final canale = await widget.repo.addTgChannel(
-      chatId: (scelta['id'] as num).toInt(),
-      title: (scelta['title'] as String?) ?? '—',
-    );
-    await _indicizza(canale);
+    final scelta = await scegliCanaleTelegram(context, titolo: t('tg.pick'));
+    if (scelta == null || !mounted) return;
+    await _indicizza(await widget.repo.addTgChannel(chatId: scelta.id, title: scelta.name));
   }
 
   /// Legge la cronologia del canale e ne salva i file come titoli.
@@ -870,8 +857,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
       interrotto: () => _annulla,
       onLetti: (letti, quanti) {
         if (mounted) {
-          setState(() =>
-              _messaggio = t('tg.indexing.found', {'n': letti, 'f': quanti}));
+          setState(() => _messaggio = t('tg.indexing.found', {'n': letti, 'f': quanti}));
         }
       },
       onLetturaFinita: (quanti) {
@@ -879,8 +865,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
       },
       onOrganizza: (fatti, totale) {
         if (mounted) {
-          setState(() =>
-              _messaggio = t('tg.organizing.n', {'n': fatti, 'tot': totale}));
+          setState(() => _messaggio = t('tg.organizing.n', {'n': fatti, 'tot': totale}));
         }
       },
     );
@@ -890,12 +875,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
       _messaggio = esito == null
           // Lo sta gia' leggendo il controllo in sottofondo: non serve rifarlo.
           ? t('tg.already_reading')
-          : t('tg.indexed.full', {
-              'f': esito.file,
-              'n': esito.titoli,
-              's': esito.serie,
-              'e': esito.episodi,
-            });
+          : t('tg.indexed.full', {'f': esito.file, 'n': esito.titoli, 's': esito.serie, 'e': esito.episodi});
     });
   }
 
@@ -906,15 +886,10 @@ class _TelegramScreenState extends State<TelegramScreen> {
         backgroundColor: NobuTheme.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(t('tg.remove.confirm', {'t': c.title})),
-        content: Text(t('tg.remove.body'),
-            style: const TextStyle(color: NobuTheme.textDim)),
+        content: Text(t('tg.remove.body'), style: const TextStyle(color: NobuTheme.textDim)),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(t('add.cancel'))),
-          FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(t('detail.delete'))),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(t('add.cancel'))),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(t('detail.delete'))),
         ],
       ),
     );

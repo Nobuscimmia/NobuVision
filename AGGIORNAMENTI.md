@@ -5,6 +5,131 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.24 — 28 dicembre 2026
+
+### Corretto: l'app si bloccava (cursore che gira, niente clic)
+- Con **tanti file in coda**, un file da riprovare più tardi la cui ora era già passata mentre il suo sito
+  scaricava un altro file faceva ripartire la coda **migliaia di volte al secondo**: l'app restava aperta ma non
+  rispondeva più, anche appena avviata. Ora quel file aspetta tranquillo e parte appena il sito è libero.
+- Anche la fila dei bot (SeriAndo, Wicked, il Pirata) rileggeva tutte le copie in corso a ogni giro: ora le
+  guarda una volta ogni tanto.
+
+### Controllo totale
+- In **Telegram** c'è il tasto **«Controllo totale»** in alto: legge **tutti i tuoi canali** e prima ti fa vedere
+  cosa ha trovato, senza cambiare niente: quante **copie doppie** ci sono (nello stesso canale e fra canali
+  diversi) e quanto spazio si libera, quali **titoli sono nel canale sbagliato** e quante **serie e anime** hai.
+- Con **«Fai tutto»**: toglie le copie doppie (di ogni file resta quella nel canale giusto per il suo tipo, se no
+  quella che usa l'app), **sposta** ogni titolo nel canale del suo tipo come «Un canale per tipo…» (film coi film,
+  anime con gli anime, anime film con gli anime film…), e per ogni serie e anime cerca su StreamingCommunity e
+  AnimeSaturn **le puntate che mancano** e le mette in coda: scendono e salgono nel canale giusto.
+- Togli la spunta a un canale per non toccarlo. I canali di altri (dove non puoi cancellare) si guardano e basta.
+  Le copie tolte non si recuperano; gli spostamenti copiano prima e cancellano dopo. Va avanti anche chiudendo la
+  finestra o l'app; «Ferma» lo ferma finché non premi «Riprendi».
+
+### Bot: uscite nuove e inoltro automatico
+- Sulla pagina di **ogni bot** c'è **«Inoltra da solo i file nuovi»**: quello che il bot manda **d'ora in poi**
+  (anche se lo chiedi dal telefono o da Telegram) va da solo nel canale del suo tipo, con la scheda, saltando
+  quello che hai già. La chat vecchia non si tocca. Si guarda ogni 10 minuti mentre l'app è aperta.
+- Sul Pirata, su SeriAndo e su Wicked c'è **«Uscite nuove in automatico»**: i film ogni 6 ore (usciti negli
+  ultimi 3 mesi), le serie e gli anime una volta al giorno (con puntate nuove nelle ultime 2 settimane: le puntate
+  che mancano passano nel canale). Le uscite nuove passano davanti al resto della fila.
+- Su DeezLoad c'è **«Dischi nuovi dei tuoi artisti»**: una volta al giorno guarda cosa hanno pubblicato negli
+  ultimi 2 mesi gli artisti che hai nel canale della musica e lo chiede al bot.
+
+### Bot: la musica da DeezLoad
+- Nella sezione **Bot** c'è **DeezLoad** (@deezload2bot), il bot che manda gli mp3 dei dischi di Deezer. Sulla sua
+  pagina: **«Cerca musica…»** per **artista, album o brano** (i dati pubblici di Deezer). Un artista si apre e
+  mostra tutti i suoi dischi, prima gli album, poi EP, raccolte e singoli; **«Scarica»** su un disco,
+  **«Scarica tutto»** sull'artista, e sul brano **«Scarica l'album»**.
+- Accanto a ogni disco c'è **quante canzoni hai già** nel canale della musica; quelli completi hanno il segno e
+  non si richiedono. Le canzoni che arrivano vanno nel canale della musica **sotto la scheda del disco**
+  (copertina, anno, generi, link) con la didascalia di ogni brano (numero, artista, album): le stesse che usano
+  il lettore musicale e NobuMusic. Quelle che c'erano già si saltano.
+- **«Scarica tutto il catalogo»**: parte dagli artisti delle classifiche e dei generi di Deezer, poi passa a
+  quelli simili a ognuno, e di ogni artista chiede tutti i dischi che mancano, uno alla volta. Quando il bot dice
+  che per oggi basta si ferma e **riparte dopo mezzanotte**, anche dopo aver chiuso l'app.
+- L'app manda al bot il link del disco; se il bot non lo prende, passa dalla sua ricerca (@DeezLoadApp) come
+  quando lo scegli a mano in Telegram.
+
+### Bot: «Scarica tutto il catalogo»
+- Sulla pagina del Pirata, di SeriAndo e di Wicked c'è il tasto **«Scarica tutto il catalogo»**: un tocco e la fila
+  parte nel tuo canale film, serie o anime e va avanti **senza fine**, piano piano. Prima chiede i titoli più
+  conosciuti, poi **un anno alla volta**, dal più recente fino al 1930. Salta sempre quello che hai già.
+- Rispetta i limiti del bot: quando dice che per oggi basta si ferma e riparte da sola dopo mezzanotte, anche dopo
+  aver chiuso e riaperto l'app. Sotto i tasti si legge a che anno è arrivata.
+- Si chiedono solo i titoli con qualche voto su TMDB: quelli sconosciuti il bot quasi mai li ha, e ogni domanda è
+  un uso del giorno. Anche nella finestra «Chiedi tutti…» c'è «Tutto il catalogo», e fra i numeri «Senza limite».
+
+### SeriAndo: «Entra e copia» da solo
+- Quando chiedi una serie a SeriAndo e il bot risponde col canale, non c'è più il tasto da premere né la finestra
+  da confermare: l'app **entra nel canale da sola** e **copia nel tuo canale delle serie le puntate che mancano**,
+  con le schede e senza doppi. Sotto la ricerca leggi quanti file sono in copia.
+- Il canale delle serie è quello di «Un canale per tipo…»; se non l'hai ancora scelto te lo chiede una volta sola.
+- **Finita la copia l'app esce dal canale** (se prima non c'eri), anche se nel frattempo chiudi e riapri l'app.
+- Vale anche per il tasto «Entra e copia» sotto un invito nella chat. Si copiano le serie riconosciute con
+  sicurezza; per scegliere a mano resta «Inoltra in un canale…».
+
+## 0.4.23 — 28 dicembre 2026
+
+### Bot: film, serie e anime dai bot di Telegram
+- Nuova sezione **Bot** nella barra a sinistra (sul telefono in «Altro»). Chiedi al bot, i file arrivano nella sua
+  chat dentro l'app e da lì li inoltri in un tuo canale: **«Inoltra in un canale…»** con le schede e senza doppi,
+  oppure un file alla volta con la freccia, così com'è. Mai scaricati, mai «Inoltrato da».
+- **Il Pirata della Rete** (film): cerchi il film, premi «Chiedi» e l'app manda il comando giusto e preme «Guarda»
+  per te. Si possono sceglierne più d'uno: va uno alla volta e si ferma quando il bot dice che gli usi di oggi
+  sono finiti.
+- **SeriAndo TV** (serie): scrivi il titolo, l'app passa dal suo menu («/start» → «Cerca» → il nome, scegliendo la
+  serie giusta se ne propone più d'una); il bot risponde con un canale che ha tutte le stagioni; «Entra e copia»
+  ti iscrive e apre la copia nei tuoi canali.
+- **Wicked Archivio** (anime): «Apri l'app del bot» la apre nel browser già collegata al tuo account; gli
+  episodi scelti arrivano nella chat.
+- Puoi aggiungere **qualunque altro bot** col suo nome: la chat funziona come su Telegram (scrivere, premere i
+  pulsanti, entrare negli inviti).
+- **«Chiedi tutti i film…» / «Chiedi tutte le serie…» / «Chiedi tutti gli anime…»**, sulla pagina di ciascuno dei
+  tre bot: prende i titoli da un elenco di TMDB (i più conosciuti, i popolari adesso, i più votati o un anno), fino
+  a quanti ne vuoi, e li chiede **uno alla volta**, con una pausa fra l'uno e l'altro (15 secondi – 2 minuti).
+  **Salta quello che è già nei tuoi canali.** Ogni file arrivato va nel canale scelto sotto la sua scheda.
+  Quando il bot dice che gli usi di oggi sono finiti la fila si ferma e **riparte da sola dopo mezzanotte**; anche
+  ad app chiusa e riaperta continua da dove era. Sotto i tasti si vede come procede, con «Ferma» e «Riprendi».
+  - Il Pirata: un film alla volta; se il film era già stato mandato in chat non lo richiede (ogni domanda è un uso).
+  - SeriAndo: entra nel canale della serie, copia le puntate che mancano e, finita la copia, ne esce (se prima non
+    c'eri) — Telegram non lascia stare in più di 500 canali.
+  - Wicked: episodio per episodio, doppiato in italiano se c'è, se no sottotitolato, ognuno sotto la scheda della
+    sua stagione; le stagioni dopo la prima («Titolo 2») vanno in Stagione 2. Usa l'app del bot con l'accesso del
+    tuo account, come quando la apri tu.
+- Un bot che vieta l'inoltro dei suoi file non si copia. Idea presa da TeeJay di KiraOkabe, riscritta da capo.
+
+### Copiare la musica da un altro canale, anche dagli archivi .zip e .rar
+- **Telegram → Copia da un altro canale…**: scelto il canale di partenza si dice **Film, serie e anime** o
+  **Musica** (dentro un canale di musica si va dritti alla musica).
+- Le **canzoni sciolte** le copia Telegram, senza scaricare niente e senza «Inoltrato da», album per album e
+  con la scheda. Restano nel formato in cui sono.
+- Gli **archivi** li apre l’app, uno alla volta: scarica, tira fuori le canzoni, riconosce album e copertine,
+  converte in **.mp3 a 320 kbps** quello che non lo è già, carica e cancella dal disco quello che ha scaricato.
+  Con un interruttore si tengono i formati originali.
+- Gli archivi in più parti, quelli con la **password** (scritta nel canale o data da te), gli archivi dentro
+  altri archivi e gli album in un file unico col suo .cue.
+- Le canzoni già nel canale si saltano. Se l’app si chiude riprende da dov’era, senza riscaricare né doppi.
+- Gli archivi non riusciti restano elencati col motivo e il tasto **Riprova**. Dopo tre archivi di fila chiusi
+  da password si ferma, invece di scaricarli tutti per niente.
+- Sul PC per i .rar serve **7-Zip** installato (senza, si aprono solo quelli semplici) e per la conversione
+  **ffmpeg**. Sul telefono si aprono solo i .zip e non si converte.
+
+### Un canale per ogni tipo
+- **Telegram → Un canale per tipo…**: film, serie, anime film, anime serie, animazione film e animazione serie.
+  Gli **anime** sono i cartoni giapponesi, l’**animazione** gli altri. L’app propone i canali dal loro nome.
+- **Dividi da solo quello che arriva**: scaricamenti e canali automatici mandano ogni titolo nel canale del suo
+  tipo. Vale solo fra i canali scelti qui.
+- **Cerca i titoli fuori posto**: elenca quelli nel canale sbagliato, con le caselle. Dopo una conferma li sposta
+  uno alla volta: prima copia tutto, poi toglie l’originale. I titoli non riconosciuti non si toccano; quelli
+  incerti, o già presenti nel canale giusto, non sono spuntati.
+- «Carica dal disco» e «Copia da un altro canale» usano gli stessi canali.
+
+### Nella sezione Telegram
+- Ogni canale mostra il **nome intero**, su una riga sua. Sul telefono ce n’è uno per riga.
+- **Trova tutti i canali**: l’elenco si fermava alle chat già caricate e saltava quelle archiviate, quindi a chi
+  segue molti canali ne mancavano. Ora li legge tutti, e «Dai miei canali» ha la ricerca per nome.
+
 ## 0.4.22 — 28 dicembre 2026
 
 ### Caricare su Telegram i film e le serie di un hard disk

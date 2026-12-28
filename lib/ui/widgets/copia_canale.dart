@@ -15,18 +15,35 @@ import '../../sources/telegram/copia_canali.dart';
 import '../../sources/telegram/gia_su_telegram.dart';
 import 'carica_disco.dart';
 import 'channel_picker.dart';
+import 'copia_musica.dart';
 
 /// Chiede da quale canale e apre la finestra. Con [canale] va tutto li' (si
-/// puo' cambiare).
+/// puo' cambiare). Con [da] non lo chiede: e' quello (anche la chat con un
+/// bot).
 Future<void> copiaDaCanale(BuildContext context,
-    {required MediaRepository repo, required AppState state, Canale? canale}) async {
+    {required MediaRepository repo,
+    required AppState state,
+    Canale? canale,
+    Canale? da,
+    bool musica = false}) async {
   final avvisi = ScaffoldMessenger.of(context);
   void di(String s) => avvisi
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(duration: const Duration(seconds: 7), content: Text(s)));
-  final da = await scegliCanaleTelegram(context, titolo: t('copy.from'));
-  if (da == null || !context.mounted) return;
-  if (da.id == canale?.id) return di(t('admin.err.samechannel'));
+  final origine = da ?? await scegliCanaleTelegram(context, titolo: t('copy.from'));
+  if (origine == null || !context.mounted) return;
+  if (origine.id == canale?.id) return di(t('admin.err.samechannel'));
+  final cosa = musica ? true : await _filmOMusica(context);
+  if (cosa == null || !context.mounted) return;
+  if (cosa) {
+    final fatto = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => CopiaMusicaDialog(state: state, da: origine, canale: canale),
+    );
+    if (fatto != null) di(fatto);
+    return;
+  }
   final e = await showDialog<EsitoDisco>(
     context: context,
     barrierDismissible: false,
@@ -36,13 +53,36 @@ Future<void> copiaDaCanale(BuildContext context,
       canale: canale,
       origine: OrigineCanale(
         CopiaCanali(principale: repo, chiaveTmdb: () => state.tmdbApiKey),
-        da,
+        origine,
         gia: GiaSuTelegram.instance,
       ),
     ),
   );
   if (e != null) di(e.testo);
 }
+
+/// false = film e serie, true = musica, null = ci ha ripensato.
+Future<bool?> _filmOMusica(BuildContext context) => showDialog<bool>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        backgroundColor: NobuTheme.surface,
+        title: Text(t('mcopy.what')),
+        children: [
+          for (final (m, icona, chiave) in const [
+            (false, Icons.movie_rounded, 'mcopy.what.video'),
+            (true, Icons.library_music_rounded, 'mcopy.what.music'),
+          ])
+            ListTile(
+              key: Key(chiave),
+              leading: Icon(icona, color: NobuTheme.gold),
+              title: Text(t(chiave)),
+              subtitle: Text(t('$chiave.sub'),
+                  style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5)),
+              onTap: () => Navigator.pop(ctx, m),
+            ),
+        ],
+      ),
+    );
 
 class OrigineCanale extends OrigineTitoli {
   OrigineCanale(this.copia, this.da, {required this.gia});

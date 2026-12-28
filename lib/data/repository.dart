@@ -941,6 +941,8 @@ class MediaRepository {
       ..remove('original_title')
       ..remove('runtime')
       ..remove('collection')
+      ..remove('original_language')
+      ..remove('format')
       ..addAll(d.extra);
     // Id presso il provider (TMDB, AniList...).
     if (d.providerId != null) dati['provider_id'] = d.providerId;

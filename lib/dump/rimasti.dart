@@ -151,7 +151,10 @@ class Rimasti extends ChangeNotifier {
           }
           final j = _lavoroDi(s);
           if (j != null && j.attivo) continue; // ci sta gia' lavorando la coda
-          final su = await canale(s.d.chatId);
+          final m = s.media;
+          final su = await canale(m == null || _coda.smista == null
+              ? s.d.chatId
+              : await _coda.smista!(m, s.d.chatId));
           if (su == null) continue; // non si sa: meglio non fare niente
           final nome = p.basename(f.path);
           final pesi = {

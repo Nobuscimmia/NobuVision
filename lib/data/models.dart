@@ -65,6 +65,12 @@ extension MediaItemX on MediaItem {
   /// Titolo originale, se diverso da quello mostrato.
   String get originalTitle => (_meta['original_title'] as String?) ?? '';
 
+  /// Lingua originale secondo TMDB («ja», «en»); '' = non si sa.
+  String get linguaOriginale => (_meta['original_language'] as String?) ?? '';
+
+  /// Il formato secondo AniList: `TV`, `MOVIE`, `OVA`...; '' = non si sa.
+  String get formato => (_meta['format'] as String?) ?? '';
+
   /// Durata in minuti secondo il provider (0 = non si sa).
   int get runtimeMinutes => (_meta['runtime'] as num?)?.toInt() ?? 0;
 

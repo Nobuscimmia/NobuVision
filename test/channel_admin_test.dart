@@ -21,14 +21,14 @@ MsgCanale scheda(int id) => MsgCanale(id, scheda: true);
 MsgCanale vid(int id, {int r = 0}) => MsgCanale(id, file: true, replyTo: r);
 
 FileSerie ep(int s, int e, List<int> pezzi, {String doc = '', String nome = ''}) => FileSerie(
-      ref: 'r${pezzi.join('-')}',
-      season: s,
-      episode: e,
-      pezzi: pezzi,
-      doc: doc,
-      lingua: linguaDaNome(nome),
-      altezza: altezzaDaNome(nome),
-    );
+  ref: 'r${pezzi.join('-')}',
+  season: s,
+  episode: e,
+  pezzi: pezzi,
+  doc: doc,
+  lingua: linguaDaNome(nome),
+  altezza: altezzaDaNome(nome),
+);
 
 /// Un canale finto: messaggi con un "documento", copie, cancellazioni.
 class FakeMsg {
@@ -56,7 +56,14 @@ class FakeTg implements TelegramCanale {
   List<FakeMsg> _c(int c) => chat.putIfAbsent(c, () => []);
 
   @override
-  Future<int> copia({required int da, required int msg, required int verso, int rispondiA = 0, bool silenzioso = true, String? testo}) async {
+  Future<int> copia({
+    required int da,
+    required int msg,
+    required int verso,
+    int rispondiA = 0,
+    bool silenzioso = true,
+    String? testo,
+  }) async {
     final m = _c(da).where((x) => x.id == msg).firstOrNull;
     if (m == null) throw const MessaggioSparito('Message not found');
     final id = prossimo++;
@@ -101,8 +108,8 @@ class FakeTg implements TelegramCanale {
   Future<void> pausa(Duration d) async {}
 
   List<MsgCanale> canale(int c) => [
-        for (final m in _c(c)) MsgCanale(m.id, scheda: m.scheda, file: !m.scheda, replyTo: m.replyTo),
-      ];
+    for (final m in _c(c)) MsgCanale(m.id, scheda: m.scheda, file: !m.scheda, replyTo: m.replyTo),
+  ];
 
   String docDi(int c, int id) => _c(c).firstWhere((m) => m.id == id).doc;
 }
@@ -118,7 +125,11 @@ void main() {
     test('una stagione gia\' in ordine non si tocca', () {
       final piano = pianificaRiordino(
         canale: [scheda(10), vid(11, r: 10), vid(12, r: 10), vid(13, r: 10)],
-        file: [ep(1, 1, [11]), ep(1, 2, [12]), ep(1, 3, [13])],
+        file: [
+          ep(1, 1, [11]),
+          ep(1, 2, [12]),
+          ep(1, 3, [13]),
+        ],
       );
       expect(piano.inOrdine, isTrue);
       expect(piano.messaggi, 0);
@@ -128,7 +139,12 @@ void main() {
     test('ultima del canale e in ordine fino a un punto: si ripubblica la coda', () {
       final piano = pianificaRiordino(
         canale: [scheda(10), vid(11, r: 10), vid(12, r: 10), vid(13, r: 10), vid(14, r: 10)],
-        file: [ep(1, 1, [11]), ep(1, 2, [12]), ep(1, 4, [13]), ep(1, 3, [14])],
+        file: [
+          ep(1, 1, [11]),
+          ep(1, 2, [12]),
+          ep(1, 4, [13]),
+          ep(1, 3, [14]),
+        ],
       );
       final s = piano.daSistemare.single;
       expect(s.modo, ModoRiordino.coda);
@@ -140,7 +156,10 @@ void main() {
     test('mischiata con un\'altra serie: locandina nuova e tutto, la vecchia via', () {
       final piano = pianificaRiordino(
         canale: [scheda(10), vid(11, r: 10), vid(12), vid(13, r: 10), vid(14)],
-        file: [ep(1, 1, [11]), ep(1, 2, [13])],
+        file: [
+          ep(1, 1, [11]),
+          ep(1, 2, [13]),
+        ],
       );
       final s = piano.daSistemare.single;
       expect(s.modo, ModoRiordino.intera);
@@ -155,7 +174,10 @@ void main() {
       final piano = pianificaRiordino(
         // 15 risponde a 10 ma la libreria non lo conosce (puntata senza numero)
         canale: [scheda(10), vid(11, r: 10), vid(12), vid(13, r: 10), vid(15, r: 10)],
-        file: [ep(1, 1, [11]), ep(1, 2, [13])],
+        file: [
+          ep(1, 1, [11]),
+          ep(1, 2, [13]),
+        ],
       );
       expect(piano.daSistemare.single.locandineVecchie, isEmpty);
     });
@@ -163,7 +185,10 @@ void main() {
     test('senza locandina', () {
       final piano = pianificaRiordino(
         canale: [vid(11), vid(12)],
-        file: [ep(1, 1, [11]), ep(1, 2, [12])],
+        file: [
+          ep(1, 1, [11]),
+          ep(1, 2, [12]),
+        ],
       );
       final s = piano.daSistemare.single;
       expect(s.motivo, MotivoDisordine.senzaLocandina);
@@ -173,7 +198,11 @@ void main() {
     test('lo stesso documento due volte: la copia in piu\' si cancella', () {
       final piano = pianificaRiordino(
         canale: [scheda(10), vid(11, r: 10), vid(12, r: 10), vid(13, r: 10)],
-        file: [ep(1, 1, [11], doc: 'A'), ep(1, 2, [12], doc: 'B'), ep(1, 2, [13], doc: 'B')],
+        file: [
+          ep(1, 1, [11], doc: 'A'),
+          ep(1, 2, [12], doc: 'B'),
+          ep(1, 2, [13], doc: 'B'),
+        ],
       );
       final s = piano.daSistemare.single;
       expect(s.motivo, MotivoDisordine.doppioni);
@@ -184,7 +213,10 @@ void main() {
     test('i pezzi di un file devono stare di fila', () {
       final piano = pianificaRiordino(
         canale: [scheda(10), vid(11, r: 10), vid(12, r: 10), vid(13, r: 10)],
-        file: [ep(1, 1, [11, 13]), ep(1, 2, [12])],
+        file: [
+          ep(1, 1, [11, 13]),
+          ep(1, 2, [12]),
+        ],
       );
       expect(piano.inOrdine, isFalse);
       // E1 non e' intero in testa al blocco: niente coda, si rifa' tutto
@@ -195,7 +227,11 @@ void main() {
     test('versioni dello stesso episodio in qualunque ordine; ripubblicando ITA prima di SUB', () {
       final inOrdine = pianificaRiordino(
         canale: [scheda(10), vid(11, r: 10), vid(12, r: 10), vid(13, r: 10)],
-        file: [ep(1, 1, [11], nome: 'Show 1x01 SUB ITA'), ep(1, 1, [12], nome: 'Show 1x01 ITA'), ep(1, 2, [13])],
+        file: [
+          ep(1, 1, [11], nome: 'Show 1x01 SUB ITA'),
+          ep(1, 1, [12], nome: 'Show 1x01 ITA'),
+          ep(1, 2, [13]),
+        ],
       );
       expect(inOrdine.inOrdine, isTrue);
 
@@ -214,12 +250,22 @@ void main() {
       // S1: 100 + 101,102, poi la sua E3 (202) finita in mezzo a S2
       final piano = pianificaRiordino(
         canale: [
-          scheda(100), vid(101, r: 100), vid(102, r: 100),
-          scheda(200), vid(201, r: 200), vid(202, r: 100), vid(203, r: 200), vid(204, r: 200),
+          scheda(100),
+          vid(101, r: 100),
+          vid(102, r: 100),
+          scheda(200),
+          vid(201, r: 200),
+          vid(202, r: 100),
+          vid(203, r: 200),
+          vid(204, r: 200),
         ],
         file: [
-          ep(1, 1, [101]), ep(1, 2, [102]), ep(1, 3, [202]),
-          ep(2, 1, [201]), ep(2, 2, [203]), ep(2, 3, [204]),
+          ep(1, 1, [101]),
+          ep(1, 2, [102]),
+          ep(1, 3, [202]),
+          ep(2, 1, [201]),
+          ep(2, 2, [203]),
+          ep(2, 3, [204]),
         ],
       );
       final s1 = piano.stagioni.firstWhere((s) => s.season == 1);
@@ -244,7 +290,10 @@ void main() {
     test('il piano diventa una lista di passi', () {
       final piano = pianificaRiordino(
         canale: [scheda(10), vid(11, r: 10), vid(12), vid(13, r: 10), vid(14)],
-        file: [ep(1, 1, [11]), ep(1, 2, [13])],
+        file: [
+          ep(1, 1, [11]),
+          ep(1, 2, [13]),
+        ],
       );
       final l = lavoroDaRiordino(piano, chat: -1001, mediaId: 7, titolo: 'Show');
       expect(l.passi.map((x) => x['op']), ['locandina', 'copia', 'copia', 'cancella']);
@@ -267,8 +316,11 @@ void main() {
           scheda(30), vid(31, r: 30), // un'altra serie: la sua locandina resta
         ],
         file: [
-          ep(2, 2, [22], doc: 'b'), ep(2, 1, [21], doc: 'a'), ep(2, 1, [23], doc: 'a'),
-          ep(1, 2, [12]), ep(1, 1, [11]),
+          ep(2, 2, [22], doc: 'b'),
+          ep(2, 1, [21], doc: 'a'),
+          ep(2, 1, [23], doc: 'a'),
+          ep(1, 2, [12]),
+          ep(1, 1, [11]),
         ],
       );
       expect(piano.gruppi.map((g) => g.season), [1, 2]);
@@ -288,7 +340,10 @@ void main() {
     test('un film con la scheda vicina (non in risposta)', () {
       final piano = pianificaSpostamento(
         canale: [scheda(5), vid(6), vid(7)],
-        file: [ep(1, 1, [6]), ep(1, 2, [7])],
+        file: [
+          ep(1, 1, [6]),
+          ep(1, 2, [7]),
+        ],
         locandineNote: {1: 5},
       );
       expect(piano.gruppi.single.locandina, 5);
@@ -330,36 +385,50 @@ void main() {
       final lib = await repo.ensureLibrary('Serie TV', 'series');
       final serieRef = tgSeriesRef(chat, 'show');
       final id = await repo.upsertRemote(
-          sourceType: 'tg', sourceRef: serieRef, libraryId: lib, title: 'Show', type: 'series');
+        sourceType: 'tg',
+        sourceRef: serieRef,
+        libraryId: lib,
+        title: 'Show',
+        type: 'series',
+      );
       for (final (n, msg) in [(2, 11), (1, 12), (3, 13)]) {
         await repo.upsertRemoteEpisode(mediaId: id, sourceRef: tgRef(chat, msg), season: 1, episode: n);
       }
       final prof = await db.into(db.profiles).insert(ProfilesCompanion.insert(uuid: 'u1', name: 'Io'));
-      await db.into(db.profileStates).insert(ProfileStatesCompanion.insert(
-          profileId: prof, itemKey: 'tg|$serieRef#${tgRef(chat, 12)}', watched: const Value(true)));
+      await db
+          .into(db.profileStates)
+          .insert(
+            ProfileStatesCompanion.insert(
+              profileId: prof,
+              itemKey: 'tg|$serieRef#${tgRef(chat, 12)}',
+              watched: const Value(true),
+            ),
+          );
       return (tg, id);
     }
 
     Future<List<FileSerie>> fileInLibreria(FakeTg tg, int id) async => [
-          for (final e in await repo.episodesOf(id))
-            FileSerie(
-              ref: e.sourceRef,
-              season: e.season,
-              episode: e.episode,
-              pezzi: parseTgRef(e.sourceRef)!.pieces,
-              doc: tg.docDi(chat, parseTgRef(e.sourceRef)!.pieces.first),
-            ),
-        ];
+      for (final e in await repo.episodesOf(id))
+        FileSerie(
+          ref: e.sourceRef,
+          season: e.season,
+          episode: e.episode,
+          pezzi: parseTgRef(e.sourceRef)!.pieces,
+          doc: tg.docDi(chat, parseTgRef(e.sourceRef)!.pieces.first),
+        ),
+    ];
 
     Future<LavoroCanale> lavoro(FakeTg tg, int id) async {
       final piano = pianificaRiordino(canale: tg.canale(chat), file: await fileInLibreria(tg, id));
       expect(piano.daSistemare.single.modo, ModoRiordino.intera);
-      return lavoroDaRiordino(piano, chat: chat, mediaId: id, titolo: 'Show',
-          scheda: {'titolo': 'Show', 'tv': true});
+      return lavoroDaRiordino(piano, chat: chat, mediaId: id, titolo: 'Show', scheda: {'titolo': 'Show', 'tv': true});
     }
 
     void senzaDoppioni(FakeTg tg) {
-      final docs = [for (final m in tg.chat[chat]!) if (!m.scheda) m.doc];
+      final docs = [
+        for (final m in tg.chat[chat]!)
+          if (!m.scheda) m.doc,
+      ];
       expect(docs.toSet().length, docs.length, reason: 'mai due copie dello stesso file: $docs');
     }
 
@@ -413,8 +482,7 @@ void main() {
       expect(await admin.esegui(ripreso, repo: repo), EsitoLavoro.fatto);
       expect(tg.copie, copiePrima + 1, reason: 'la copia gia\' fatta si riusa: ne manca solo una');
       senzaDoppioni(tg);
-      expect(pianificaRiordino(canale: tg.canale(chat), file: await fileInLibreria(tg, id)).inOrdine,
-          isTrue);
+      expect(pianificaRiordino(canale: tg.canale(chat), file: await fileInLibreria(tg, id)).inOrdine, isTrue);
     });
 
     test('se l\'originale non si cancella, la copia se ne va e ci si ferma', () async {
@@ -454,13 +522,43 @@ void main() {
           {'op': 'copia', 'gruppo': 's1', 'da': 5, 'ref': 'r', 'pezzo': 0, 'pezzi': 2, 'stato': 'copiato', 'nuovo': 9},
         ],
         locandine: {'s1': 4},
-        nuovi: {'r': [9, 0]},
+        nuovi: {
+          'r': [9, 0],
+        },
         libreriaArrivo: 3,
       );
       final admin = ChannelAdmin(cartella: tmp.path, tg: FakeTg());
       admin.salva(l);
       final letto = admin.lavoriInSospeso().single;
       expect(letto.toJson(), l.toJson());
+    });
+
+    // 28/12/2026: la fila di SeriAndo chiedeva per ogni serie «in copia» di
+    // rileggere TUTTI i lavori dal disco (35 lavori, ~1,7 MB): l'app restava
+    // ferma col cursore che gira. Ora una lettura vale per tutte.
+    test('«c\'e\' ancora una copia da questo canale?» senza rileggere il disco ogni volta', () {
+      final admin = ChannelAdmin(cartella: tmp.path, tg: FakeTg());
+      LavoroCanale da(int sorgente, String id) => LavoroCanale(
+        id: id,
+        tipo: 'copia',
+        mediaId: 0,
+        titolo: 'T',
+        sorgente: sorgente,
+        destinazione: -9,
+        passi: [
+          {'op': 'inoltra', 'gruppo': 'g', 'da': 1, 'testo': '', 'stato': 'da_fare'},
+        ],
+      );
+      final a = da(-10, 'a');
+      admin.salva(a);
+      expect(admin.copiaApertaDa(-10), isTrue);
+      expect(admin.copiaApertaDa(-11), isFalse);
+      // Un lavoro nuovo si vede subito (salvarlo rifa' il conto).
+      admin.salva(da(-11, 'b'));
+      expect(admin.copiaApertaDa(-11), isTrue);
+      // Tolto: non c'e' piu'.
+      admin.abbandona(a);
+      expect(admin.copiaApertaDa(-10), isFalse);
     });
   });
 
@@ -473,18 +571,26 @@ void main() {
       final lib = await repo.ensureLibrary('Film', 'movie');
       final vecchio = tgRef(-1, 5);
       final id = await repo.upsertRemote(
-          sourceType: 'tg', sourceRef: vecchio, libraryId: lib, title: 'Borat', type: 'movie');
+        sourceType: 'tg',
+        sourceRef: vecchio,
+        libraryId: lib,
+        title: 'Borat',
+        type: 'movie',
+      );
       await repo.upsertRemoteEpisode(mediaId: id, sourceRef: vecchio, season: 1, episode: 1);
       final prof = await db.into(db.profiles).insert(ProfilesCompanion.insert(uuid: 'u', name: 'p'));
       await db.into(db.profileStates).insert(ProfileStatesCompanion.insert(profileId: prof, itemKey: 'tg|$vecchio'));
-      await db.into(db.profileStates)
+      await db
+          .into(db.profileStates)
           .insert(ProfileStatesCompanion.insert(profileId: prof, itemKey: 'tg|$vecchio#$vecchio'));
       final nuovo = tgRef(-2, 99);
       await rimappaRiferimento(db, mediaId: id, vecchio: vecchio, nuovo: nuovo);
       expect((await repo.itemById(id))!.sourceRef, nuovo);
       expect((await repo.episodesOf(id)).single.sourceRef, nuovo);
-      expect((await db.select(db.profileStates).get()).map((s) => s.itemKey).toSet(),
-          {'tg|$nuovo', 'tg|$nuovo#$nuovo'});
+      expect((await db.select(db.profileStates).get()).map((s) => s.itemKey).toSet(), {
+        'tg|$nuovo',
+        'tg|$nuovo#$nuovo',
+      });
       await db.close();
     });
   });
@@ -498,24 +604,30 @@ void main() {
     });
 
     test('il controllo del file unito', () {
+      expect(controllaUnione(durataParti: 6000, durataUnita: 6001, byteParti: 1000, byteUnita: 1040), isNull);
       expect(
-          controllaUnione(durataParti: 6000, durataUnita: 6001, byteParti: 1000, byteUnita: 1040), isNull);
-      expect(controllaUnione(durataParti: 6000, durataUnita: 5000, byteParti: 1000, byteUnita: 1000)?.chiave,
-          'admin.err.duration');
-      expect(controllaUnione(durataParti: 6000, durataUnita: 6000, byteParti: 1000, byteUnita: 1070)?.chiave,
-          'admin.err.size');
-      expect(controllaUnione(durataParti: 6000, durataUnita: 6000, byteParti: 1000, byteUnita: 970)?.chiave,
-          'admin.err.size');
+        controllaUnione(durataParti: 6000, durataUnita: 5000, byteParti: 1000, byteUnita: 1000)?.chiave,
+        'admin.err.duration',
+      );
       expect(
-          controllaUnione(
-                  durataParti: 0,
-                  durataUnita: 0,
-                  firmaParti: ['video:h264:1920'],
-                  firmaUnita: ['video:hevc:1920'],
-                  byteParti: 1000,
-                  byteUnita: 1000)
-              ?.chiave,
-          'admin.err.tracks');
+        controllaUnione(durataParti: 6000, durataUnita: 6000, byteParti: 1000, byteUnita: 1070)?.chiave,
+        'admin.err.size',
+      );
+      expect(
+        controllaUnione(durataParti: 6000, durataUnita: 6000, byteParti: 1000, byteUnita: 970)?.chiave,
+        'admin.err.size',
+      );
+      expect(
+        controllaUnione(
+          durataParti: 0,
+          durataUnita: 0,
+          firmaParti: ['video:h264:1920'],
+          firmaUnita: ['video:hevc:1920'],
+          byteParti: 1000,
+          byteUnita: 1000,
+        )?.chiave,
+        'admin.err.tracks',
+      );
     });
 
     test('tracce, estensione, elenco e comando', () {
@@ -523,7 +635,12 @@ void main() {
         'format': {'duration': '3600.5'},
         'streams': [
           {'codec_type': 'video', 'codec_name': 'h264', 'width': 1920},
-          {'codec_type': 'video', 'codec_name': 'mjpeg', 'width': 300, 'disposition': {'attached_pic': 1}},
+          {
+            'codec_type': 'video',
+            'codec_name': 'mjpeg',
+            'width': 300,
+            'disposition': {'attached_pic': 1},
+          },
           {'codec_type': 'audio', 'codec_name': 'aac', 'channels': 2},
           {'codec_type': 'attachment', 'codec_name': 'ttf'},
         ],
@@ -545,8 +662,11 @@ void main() {
         'rights': {'can_post_messages': true, 'can_delete_messages': false},
       });
       expect((nuovo.pubblica, nuovo.cancella), (true, false));
-      final vecchio = ChannelAdmin.dirittiDaStato(
-          {'@type': 'chatMemberStatusAdministrator', 'can_post_messages': true, 'can_delete_messages': true});
+      final vecchio = ChannelAdmin.dirittiDaStato({
+        '@type': 'chatMemberStatusAdministrator',
+        'can_post_messages': true,
+        'can_delete_messages': true,
+      });
       expect((vecchio.pubblica, vecchio.cancella), (true, true));
       expect(ChannelAdmin.dirittiDaStato({'@type': 'chatMemberStatusMember'}).pubblica, isFalse);
     });
@@ -574,13 +694,20 @@ void main() {
     Future<int> serie() async {
       final lib = await repo.ensureLibrary('Serie TV', 'series');
       final id = await repo.upsertRemote(
-          sourceType: 'tg', sourceRef: tgSeriesRef(-5, 'show'), libraryId: lib, title: 'Show', type: 'series');
-      await (db.update(db.mediaItems)..where((m) => m.id.equals(id))).write(const MediaItemsCompanion(
-        overview: Value('Trama scritta a mano'),
-        favorite: Value(true),
-        metadataJson: Value('{"fetched":true,"provider":"tmdb","provider_id":42}'),
-        posterUrl: Value('https://img/x.jpg'),
-      ));
+        sourceType: 'tg',
+        sourceRef: tgSeriesRef(-5, 'show'),
+        libraryId: lib,
+        title: 'Show',
+        type: 'series',
+      );
+      await (db.update(db.mediaItems)..where((m) => m.id.equals(id))).write(
+        const MediaItemsCompanion(
+          overview: Value('Trama scritta a mano'),
+          favorite: Value(true),
+          metadataJson: Value('{"fetched":true,"provider":"tmdb","provider_id":42}'),
+          posterUrl: Value('https://img/x.jpg'),
+        ),
+      );
       await repo.upsertRemoteEpisode(mediaId: id, sourceRef: tgRef(-5, 10), season: 1, episode: 1, watched: true);
       await repo.upsertRemoteEpisode(mediaId: id, sourceRef: tgRefPieces(-5, [11, 12]), season: 1, episode: 2);
       return id;
@@ -600,7 +727,9 @@ void main() {
       expect(store.isTrashed('tg', tgRefPieces(-5, [11, 12])), isTrue);
       expect(store.isTrashed('tg', tgRef(-5, 99)), isFalse);
       expect(store.isTrashed('local', tgRef(-5, 10)), isFalse);
-      expect(voce.messaggiTelegram, {-5: [10, 11, 12]});
+      expect(voce.messaggiTelegram, {
+        -5: [10, 11, 12],
+      });
 
       // dal disco, come dopo un riavvio
       final riletto = TrashStore(percorso: '${tmp.path}/trash.json');
@@ -622,7 +751,12 @@ void main() {
       // una rilettura ha rifatto la serie con una puntata nuova
       final lib = await repo.ensureLibrary('Altro', 'series');
       final rifatto = await repo.upsertRemote(
-          sourceType: 'tg', sourceRef: tgSeriesRef(-5, 'show'), libraryId: lib, title: 'Show', type: 'series');
+        sourceType: 'tg',
+        sourceRef: tgSeriesRef(-5, 'show'),
+        libraryId: lib,
+        title: 'Show',
+        type: 'series',
+      );
       await repo.upsertRemoteEpisode(mediaId: rifatto, sourceRef: tgRef(-5, 30), season: 1, episode: 3);
 
       final dove = await store.ripristina(repo, voce);

@@ -12,9 +12,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/diag.dart';
 import '../../core/paths.dart';
 import 'channel_context.dart';
 import 'file_cache.dart';
+import '../../downloads/archivi.dart' show parteDiArchivio;
 import 'naming.dart';
 import 'tdlib.dart';
 
@@ -147,6 +149,9 @@ class TelegramService extends ChangeNotifier {
   String get errore => _errore;
   String get numeroMascherato => _numeroMascherato;
   bool get connesso => _stato == TgState.pronto;
+
+  @visibleForTesting
+  set statoPerTest(TgState s) => _stato = s;
 
   /// Il client, per chi deve parlare con TDLib direttamente (il caricatore di
   /// file). Null se non si e' collegati.
@@ -294,21 +299,42 @@ class TelegramService extends ChangeNotifier {
   }
 
   /// I canali e i gruppi a cui l'utente e' gia' iscritto: si sceglie da qui
-  /// invece di ricordarsi gli username a memoria.
-  Future<List<Map<String, dynamic>>> chatIscritte({int limit = 200}) async {
+  /// invece di ricordarsi gli username a memoria. Senza [tutte] solo i primi
+  /// duecento, i piu' recenti.
+  Future<List<Map<String, dynamic>>> chatIscritte({bool tutte = true}) async {
     final c = _client;
-    if (c == null) return [];
-    final lista = await c.chiedi(
-        {'@type': 'getChats', 'chat_list': {'@type': 'chatListMain'}, 'limit': limit});
-    if (isTdError(lista)) return [];
-    final ids = (lista['chat_ids'] as List?) ?? [];
+    return c == null ? [] : canaliDi(c, tutte: tutte);
+  }
+
+  /// **`getChats` da' solo le chat che TDLib ha gia' caricato.** Le altre
+  /// vanno chieste con `loadChats`, a pacchetti, finche' risponde 404 (elenco
+  /// finito); e quelle archiviate stanno in un elenco a parte. Senza, a chi
+  /// segue molti canali ne mancava una parte.
+  @visibleForTesting
+  static Future<List<Map<String, dynamic>>> canaliDi(TdPorta c, {bool tutte = true}) async {
+    final ids = <int>{};
+    for (final nome in ['chatListMain', if (tutte) 'chatListArchive']) {
+      final lista = {'@type': nome};
+      for (var giro = 0; giro < (tutte ? 100 : 1); giro++) {
+        final r = await c.chiedi({'@type': 'loadChats', 'chat_list': lista, 'limit': 100});
+        if (!isTdError(r)) continue;
+        if (r['code'] != 404) diag('canali: elenco $nome non finito (${tdErrorMessage(r)})');
+        break;
+      }
+      final r = await c.chiedi({'@type': 'getChats', 'chat_list': lista, 'limit': tutte ? 100000 : 200});
+      if (isTdError(r)) continue;
+      ids.addAll([for (final x in (r['chat_ids'] as List?) ?? const []) (x as num).toInt()]);
+    }
     final out = <Map<String, dynamic>>[];
-    for (final id in ids) {
-      final chat = await c.chiedi({'@type': 'getChat', 'chat_id': id});
-      if (isTdError(chat)) continue;
-      final tipo = (chat['type'] as Map?)?['@type'];
-      // Solo canali e supergruppi: le chat con le persone non c'entrano.
-      if (tipo == 'chatTypeSupergroup') out.add(chat);
+    final tutti = ids.toList();
+    for (var i = 0; i < tutti.length; i += 50) {
+      for (final chat in await Future.wait([
+        for (final id in tutti.skip(i).take(50)) c.chiedi({'@type': 'getChat', 'chat_id': id}),
+      ])) {
+        if (isTdError(chat)) continue;
+        // Solo canali e supergruppi: le chat con le persone non c'entrano.
+        if ((chat['type'] as Map?)?['@type'] == 'chatTypeSupergroup') out.add(chat);
+      }
     }
     return out;
   }
@@ -399,6 +425,7 @@ class TelegramService extends ChangeNotifier {
     void Function(int letti, int trovati)? onProgress,
     bool Function()? interrotto,
     List<TgCard>? schede,
+    List<TgMedia>? archivi,
   }) async {
     final c = _client;
     if (c == null) return [];
@@ -448,8 +475,11 @@ class TelegramService extends ChangeNotifier {
           letti++;
           if (inViaggio(m)) continue;
           final media = mediaDaMessaggio(m);
+          final archivio = media != null || archivi == null ? null : archivioDaMessaggio(m);
           if (media != null) {
             trovati.add(media);
+          } else if (archivio != null) {
+            archivi!.add(archivio);
           } else if (schede != null) {
             // Le schede (locandina + didascalia) dicono a cosa appartengono i
             // file che le circondano: si raccolgono insieme ai file.
@@ -587,6 +617,65 @@ class TelegramService extends ChangeNotifier {
       disc: brano?.disc,
       docId: ((file['remote'] as Map?)?['unique_id'] as String?) ?? '',
     );
+  }
+
+  /// Un `.zip`, `.rar` o `.7z` (o una sua parte), se il messaggio lo e'. Non
+  /// entra fra i contenuti del canale: serve solo a chi copia la musica. Pura.
+  static TgMedia? archivioDaMessaggio(Map<String, dynamic> m) {
+    final content = m['content'] as Map<String, dynamic>?;
+    if (content?['@type'] != 'messageDocument') return null;
+    final d = content!['document'] as Map<String, dynamic>;
+    final nome = (d['file_name'] as String?) ?? '';
+    if (parteDiArchivio(nome) == null) return null;
+    final file = d['document'] as Map<String, dynamic>;
+    return TgMedia(
+      chatId: (m['chat_id'] as int?) ?? 0,
+      messageId: (m['id'] as int?) ?? 0,
+      fileId: (file['id'] as int?) ?? 0,
+      title: nome,
+      type: 'archivio',
+      size: (file['expected_size'] as int?) ?? (file['size'] as int?) ?? 0,
+      fileName: nome,
+      caption: ((content['caption'] as Map?)?['text'] as String?)?.trim() ?? '',
+      replyTo: rispostaA(m),
+      docId: ((file['remote'] as Map?)?['unique_id'] as String?) ?? '',
+    );
+  }
+
+  /// Scarica l'archivio del messaggio [msg] e lo SPOSTA in [dove]: fra i file
+  /// di Telegram non ne resta una copia. false = il messaggio non c'e' piu'.
+  Future<bool> scaricaArchivio(int chat, int msg, String dove,
+      {void Function(double)? onProgress, bool Function()? interrotto}) async {
+    final c = _client;
+    if (c == null || !connesso) throw const SocketException('Telegram non collegato');
+    final r = await c.chiedi({'@type': 'getMessage', 'chat_id': chat, 'message_id': msg});
+    if (isTdError(r)) {
+      if (tdErrorMessage(r).toLowerCase().contains('not found')) return false;
+      throw SocketException(tdErrorMessage(r));
+    }
+    final a = archivioDaMessaggio(r);
+    if (a == null) return false;
+    final guardia = Timer.periodic(const Duration(milliseconds: 500), (g) {
+      if (!(interrotto?.call() ?? false)) return;
+      g.cancel();
+      unawaited(fermaDownload(a.fileId));
+    });
+    final String? preso;
+    try {
+      preso = await scarica(a.fileId, onProgress: onProgress);
+    } finally {
+      guardia.cancel();
+    }
+    if (preso == null || !File(preso).existsSync()) {
+      throw const SocketException('scaricamento non riuscito');
+    }
+    try {
+      File(preso).renameSync(dove);
+    } on FileSystemException {
+      await File(preso).copy(dove); // un altro disco
+    }
+    c.invia({'@type': 'deleteFile', 'file_id': a.fileId});
+    return true;
   }
 
   /// Il messaggio a cui [m] risponde, 0 se nessuno. TDLib l'ha scritto in due

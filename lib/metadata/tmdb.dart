@@ -323,6 +323,7 @@ class TmdbProvider {
         // Il titolo originale solo se dice qualcosa in piu' di quello italiano.
         if (originale != null && originale.isNotEmpty && originale != ufficiale)
           'original_title': originale,
+        if (d['original_language'] case final String l when l.isNotEmpty) 'original_language': l,
         if (minuti != null && minuti > 0) 'runtime': minuti,
         if (saga != null && saga['id'] != null)
           'collection': {'id': saga['id'], 'name': saga['name']},

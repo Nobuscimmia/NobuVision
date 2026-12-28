@@ -66,9 +66,7 @@ class Andamento {
     }
   }
 
-  double get _secondi => _misure.length < 2
-      ? 0
-      : _misure.last.$1.difference(_misure.first.$1).inMilliseconds / 1000;
+  double get _secondi => _misure.length < 2 ? 0 : _misure.last.$1.difference(_misure.first.$1).inMilliseconds / 1000;
 
   /// Byte al secondo (0 = non si sa ancora).
   double get velocita {
@@ -208,8 +206,8 @@ class DownloadJob {
     this.opera = '',
     this.ricreato = false,
     String? id,
-  })  : creato = creato ?? DateTime.now(),
-        id = id ?? '$mediaId|${episodeId ?? 0}';
+  }) : creato = creato ?? DateTime.now(),
+       id = id ?? '$mediaId|${episodeId ?? 0}';
 
   /// Il nome del lavoro, fissato alla nascita (un episodio e il suo film
   /// padre sono due scaricamenti diversi). Non cambia nemmeno se il titolo
@@ -221,11 +219,9 @@ class DownloadJob {
   /// chiave del dump, che ha la stessa forma.
   String get _fonte => origine.isNotEmpty ? origine : gruppo;
 
-  bool get attivo =>
-      stato == DownloadStato.inCorso || stato == DownloadStato.inCaricamento;
+  bool get attivo => stato == DownloadStato.inCorso || stato == DownloadStato.inCaricamento;
   bool get inAttesa => stato == DownloadStato.inCoda || attivo;
-  bool get conProblemi =>
-      stato == DownloadStato.fallito || stato == DownloadStato.uploadFallito;
+  bool get conProblemi => stato == DownloadStato.fallito || stato == DownloadStato.uploadFallito;
 
   /// Ha avuto il suo turno e sta salendo su Telegram. Si salva: se l'app viene
   /// chiusa adesso, alla riapertura Telegram riprende QUESTO file prima di ogni
@@ -233,73 +229,68 @@ class DownloadJob {
   bool salendo = false;
 
   Map<String, dynamic> toJson() => {
-        'm': mediaId,
-        if (episodeId != null) 'e': episodeId,
-        if (id != '$mediaId|${episodeId ?? 0}') 'id': id,
-        if (origine.isNotEmpty) 'o': origine,
-        if (tipo.isNotEmpty) 'tp': tipo,
-        if (anno > 0) 'y': anno,
-        if (stagione > 0) 'st': stagione,
-        if (puntata > 0) 'pu': puntata,
-        if (opera.isNotEmpty) 'op': opera,
-        if (ricreato) 'ric': true,
-        't': titolo,
-        's': stato.name,
-        if (percorso != null) 'f': percorso,
-        if (esitoUpload != null) 'u': esitoUpload!.name,
-        if (chatId != null) 'c': chatId,
-        if (elimina != null) 'x': elimina,
-        if (dumpId.isNotEmpty) 'd': dumpId,
-        if (gruppo.isNotEmpty) 'g': gruppo,
-        if (errore.isNotEmpty) 'err': errore,
-        if (senzaAudio) 'muto': true,
-        if (subito) 'sub': true,
-        if (salendo && (stato == DownloadStato.inCaricamento || stato == DownloadStato.inCoda))
-          'sal': true,
-        if (ricarichi > 0) 'rc': ricarichi,
-        if (rinvii > 0) 'rv': rinvii,
-        if (nonPrimaDi != null) 'np': nonPrimaDi!.millisecondsSinceEpoch,
-        'il': creato.millisecondsSinceEpoch,
-        if (finito != null) 'fin': finito!.millisecondsSinceEpoch,
-      };
+    'm': mediaId,
+    if (episodeId != null) 'e': episodeId,
+    if (id != '$mediaId|${episodeId ?? 0}') 'id': id,
+    if (origine.isNotEmpty) 'o': origine,
+    if (tipo.isNotEmpty) 'tp': tipo,
+    if (anno > 0) 'y': anno,
+    if (stagione > 0) 'st': stagione,
+    if (puntata > 0) 'pu': puntata,
+    if (opera.isNotEmpty) 'op': opera,
+    if (ricreato) 'ric': true,
+    't': titolo,
+    's': stato.name,
+    if (percorso != null) 'f': percorso,
+    if (esitoUpload != null) 'u': esitoUpload!.name,
+    if (chatId != null) 'c': chatId,
+    if (elimina != null) 'x': elimina,
+    if (dumpId.isNotEmpty) 'd': dumpId,
+    if (gruppo.isNotEmpty) 'g': gruppo,
+    if (errore.isNotEmpty) 'err': errore,
+    if (senzaAudio) 'muto': true,
+    if (subito) 'sub': true,
+    if (salendo && (stato == DownloadStato.inCaricamento || stato == DownloadStato.inCoda)) 'sal': true,
+    if (ricarichi > 0) 'rc': ricarichi,
+    if (rinvii > 0) 'rv': rinvii,
+    if (nonPrimaDi != null) 'np': nonPrimaDi!.millisecondsSinceEpoch,
+    'il': creato.millisecondsSinceEpoch,
+    if (finito != null) 'fin': finito!.millisecondsSinceEpoch,
+  };
 
   static DownloadJob? fromJson(Map<String, dynamic> j) {
     try {
-      var stato = DownloadStato.values.firstWhere((s) => s.name == j['s'],
-          orElse: () => DownloadStato.inCoda);
+      var stato = DownloadStato.values.firstWhere((s) => s.name == j['s'], orElse: () => DownloadStato.inCoda);
       // Quello che era a meta' quando l'app si e' chiusa ricomincia.
       if (stato == DownloadStato.inCorso || stato == DownloadStato.inCaricamento) {
         stato = DownloadStato.inCoda;
       }
       return DownloadJob(
-        mediaId: (j['m'] as num).toInt(),
-        episodeId: (j['e'] as num?)?.toInt(),
-        id: j['id'] as String?,
-        origine: j['o'] as String? ?? '',
-        tipo: j['tp'] as String? ?? '',
-        anno: (j['y'] as num?)?.toInt() ?? 0,
-        stagione: (j['st'] as num?)?.toInt() ?? 0,
-        puntata: (j['pu'] as num?)?.toInt() ?? 0,
-        opera: j['op'] as String? ?? '',
-        ricreato: j['ric'] as bool? ?? false,
-        titolo: j['t'] as String? ?? '',
-        stato: stato,
-        percorso: j['f'] as String?,
-        esitoUpload: j['u'] == null
-            ? null
-            : EsitoUpload.values.firstWhere((e) => e.name == j['u'],
-                orElse: () => EsitoUpload.errore),
-        chatId: (j['c'] as num?)?.toInt(),
-        elimina: j['x'] as bool?,
-        dumpId: j['d'] as String? ?? '',
-        gruppo: j['g'] as String? ?? '',
-        errore: j['err'] as String? ?? '',
-        senzaAudio: j['muto'] as bool? ?? false,
-        creato: DateTime.fromMillisecondsSinceEpoch((j['il'] as num?)?.toInt() ?? 0),
-        finito: j['fin'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch((j['fin'] as num).toInt()),
-      )
+          mediaId: (j['m'] as num).toInt(),
+          episodeId: (j['e'] as num?)?.toInt(),
+          id: j['id'] as String?,
+          origine: j['o'] as String? ?? '',
+          tipo: j['tp'] as String? ?? '',
+          anno: (j['y'] as num?)?.toInt() ?? 0,
+          stagione: (j['st'] as num?)?.toInt() ?? 0,
+          puntata: (j['pu'] as num?)?.toInt() ?? 0,
+          opera: j['op'] as String? ?? '',
+          ricreato: j['ric'] as bool? ?? false,
+          titolo: j['t'] as String? ?? '',
+          stato: stato,
+          percorso: j['f'] as String?,
+          esitoUpload: j['u'] == null
+              ? null
+              : EsitoUpload.values.firstWhere((e) => e.name == j['u'], orElse: () => EsitoUpload.errore),
+          chatId: (j['c'] as num?)?.toInt(),
+          elimina: j['x'] as bool?,
+          dumpId: j['d'] as String? ?? '',
+          gruppo: j['g'] as String? ?? '',
+          errore: j['err'] as String? ?? '',
+          senzaAudio: j['muto'] as bool? ?? false,
+          creato: DateTime.fromMillisecondsSinceEpoch((j['il'] as num?)?.toInt() ?? 0),
+          finito: j['fin'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['fin'] as num).toInt()),
+        )
         ..subito = j['sub'] as bool? ?? false
         ..salendo = j['sal'] as bool? ?? false
         ..ricarichi = (j['rc'] as num?)?.toInt() ?? 0
@@ -327,7 +318,8 @@ class DownloadQueue extends ChangeNotifier {
   /// [file] e' dove la coda si ricorda. Senza (i test), vive in memoria.
   void init(MediaRepository repo, {String? file}) {
     _repo = repo;
-    _file = file ??
+    _file =
+        file ??
         (Platform.environment.containsKey('FLUTTER_TEST') || appDir == null
             ? null
             : p.join(appDir!, 'download_queue.json'));
@@ -337,8 +329,7 @@ class DownloadQueue extends ChangeNotifier {
     // che la causa non c'e' piu' si riprova da soli, senza far cercare a chi
     // usa l'app il tasto giusto.
     for (final j in _coda) {
-      if (j.stato == DownloadStato.uploadFallito &&
-          j.errore.contains('InputFile is not specified')) {
+      if (j.stato == DownloadStato.uploadFallito && j.errore.contains('InputFile is not specified')) {
         j
           ..stato = DownloadStato.inCoda
           ..errore = ''
@@ -426,8 +417,10 @@ class DownloadQueue extends ChangeNotifier {
       ..velocita = 0
       ..resta = null
       ..progresso = const DownloadProgresso(fatti: 0, totali: 0);
-    diag('download: ${j.titolo}: $perche, riprovo fra ${fra.inMinutes} minuti '
-        '(${j.rinvii} di ${rinviiSito.length})');
+    diag(
+      'download: ${j.titolo}: $perche, riprovo fra ${fra.inMinutes} minuti '
+      '(${j.rinvii} di ${rinviiSito.length})',
+    );
     _salva();
     notifyListeners();
     _svegliaRinvii();
@@ -452,8 +445,7 @@ class DownloadQueue extends ChangeNotifier {
     final disco = discoDi(originale);
     final quando = adessoSono().add(attesaDisco);
     for (final x in _coda) {
-      final suo = x == j ||
-          x.dalDisco && x.stato == DownloadStato.inCoda && discoDi(x.percorso ?? '') == disco;
+      final suo = x == j || x.dalDisco && x.stato == DownloadStato.inCoda && discoDi(x.percorso ?? '') == disco;
       if (!suo) continue;
       x
         ..stato = DownloadStato.inCoda
@@ -478,50 +470,59 @@ class DownloadQueue extends ChangeNotifier {
   bool aggiungiDalDisco(MediaItem m, Episode? ep, String percorso, {required int chatId}) {
     final id = '${m.id}|${ep?.id ?? 0}';
     if (_coda.any((j) => j.id == id && j.inAttesa)) return false;
-    aggiungiFile(DownloadJob(
-      mediaId: m.id,
-      episodeId: ep?.id,
-      titolo: ep == null ? m.title : '${m.title} S${ep.season}E${ep.episode}',
-      origine: '${m.sourceType}|${m.sourceRef}',
-      opera: ep == null ? '' : m.title,
-      tipo: m.type,
-      anno: m.year,
-      stagione: ep?.season ?? 0,
-      puntata: ep?.episode ?? 0,
-      percorso: percorso,
-      chatId: chatId,
-      elimina: false,
-    ));
+    aggiungiFile(
+      DownloadJob(
+        mediaId: m.id,
+        episodeId: ep?.id,
+        titolo: ep == null ? m.title : '${m.title} S${ep.season}E${ep.episode}',
+        origine: '${m.sourceType}|${m.sourceRef}',
+        opera: ep == null ? '' : m.title,
+        tipo: m.type,
+        anno: m.year,
+        stagione: ep?.season ?? 0,
+        puntata: ep?.episode ?? 0,
+        percorso: percorso,
+        chatId: chatId,
+        elimina: false,
+      ),
+    );
     return true;
   }
 
   /// Rende il nome ai file del disco che un caricamento interrotto ha lasciato
   /// rinominati, se la coda non li deve piu' mandare.
-  void _rendiNomi() => nomi.sistema((originale) =>
-      _coda.any((j) => j.dalDisco && j.inAttesa && j.percorso == originale));
+  void _rendiNomi() =>
+      nomi.sistema((originale) => _coda.any((j) => j.dalDisco && j.inAttesa && j.percorso == originale));
 
   /// Un timer per il primo rinvio che scade.
   void _svegliaRinvii() {
     _timerRinvii?.cancel();
     _timerRinvii = null;
+    // Solo le ore ANCORA DA VENIRE. Un file la cui ora e' gia' passata puo'
+    // partire, e se non parte e' perche' il suo sito sta scaricando un altro
+    // file (o i posti sono pieni): ripartira' quando quello finisce, perche'
+    // ogni scarico finito richiama la coda. Contarlo qui faceva scattare il
+    // timer a zero secondi senza fine: con migliaia di file in coda l'app non
+    // rispondeva piu' ai clic.
+    final ora = adessoSono();
     DateTime? prima;
     final sitiInCoda = <String>{};
     for (final j in _coda) {
       if (j.stato != DownloadStato.inCoda) continue;
       sitiInCoda.add(j.sito);
       final q = j.nonPrimaDi;
-      if (q == null) continue;
+      if (q == null || !q.isAfter(ora)) continue;
       if (prima == null || q.isBefore(prima)) prima = q;
     }
     // Anche la fine del riposo di un sito che ha ancora file in coda.
+    _sitoRiposaFino.removeWhere((_, fino) => !fino.isAfter(ora));
     _sitoRiposaFino.forEach((sito, fino) {
       if (!sitiInCoda.contains(sito)) return;
       if (prima == null || fino.isBefore(prima!)) prima = fino;
     });
     if (prima == null) return;
-    final fra = prima!.difference(adessoSono());
-    _timerRinvii = Timer(
-        fra.isNegative ? Duration.zero : fra + const Duration(milliseconds: 200), () {
+    final fra = prima!.difference(ora);
+    _timerRinvii = Timer(fra + const Duration(milliseconds: 200), () {
       _timerRinvii = null;
       notifyListeners();
       _lavora();
@@ -601,6 +602,10 @@ class DownloadQueue extends ChangeNotifier {
     if (caricamentiInsieme != null) this.caricamentiInsieme = caricamentiInsieme;
   }
 
+  /// «Ogni tipo nel suo canale»: dove va davvero un titolo destinato a [chat].
+  /// [generale]: e' il canale di tutti gli scaricamenti, non quello di un dump.
+  Future<int> Function(MediaItem media, int chat, {bool generale})? smista;
+
   /// Chi carica davvero. Sostituibile nei test.
   Future<EsitoUpload> Function({
     required int chatId,
@@ -610,12 +615,13 @@ class DownloadQueue extends ChangeNotifier {
     String didascalia,
     void Function(int fatti, int totali)? onProgress,
     bool Function()? interrotto,
-  }) caricatore = TelegramUploader.instance.caricaOpera;
+  })
+  caricatore = TelegramUploader.instance.caricaOpera;
   String Function() erroreCaricatore = () => TelegramUploader.instance.ultimoErrore;
 
   /// Chi scarica davvero. Sostituibile nei test.
-  Future<String?> Function(DownloadJob j, MediaItem media, Episode? ep,
-      void Function(DownloadProgresso) onProgress)? scaricatorePerTest;
+  Future<String?> Function(DownloadJob j, MediaItem media, Episode? ep, void Function(DownloadProgresso) onProgress)?
+  scaricatorePerTest;
 
   final List<DownloadJob> _coda = [];
   bool _inPausa = false;
@@ -695,11 +701,9 @@ class DownloadQueue extends ChangeNotifier {
   }
 
   /// I lavori che aspettano, ma che non partiranno: il loro dump e' in pausa.
-  int get trattenuti =>
-      _coda.where((j) => j.stato == DownloadStato.inCoda && _fermo(j)).length;
+  int get trattenuti => _coda.where((j) => j.stato == DownloadStato.inCoda && _fermo(j)).length;
 
-  bool _fermo(DownloadJob j) =>
-      !j.subito && ((sospeso?.call(j) ?? false) || _aspettaLaSuaOra(j));
+  bool _fermo(DownloadJob j) => !j.subito && ((sospeso?.call(j) ?? false) || _aspettaLaSuaOra(j));
 
   /// Chi aspetta il suo turno per salire su Telegram, nell'ordine in cui e'
   /// arrivato; quanti stanno salendo adesso; e di quali opere.
@@ -789,26 +793,20 @@ class DownloadQueue extends ChangeNotifier {
   int get inAttesa => _coda.where((j) => j.inAttesa).length;
 
   /// Quanti lavori di un dump aspettano ancora.
-  int inAttesaDi(String dumpId) =>
-      _coda.where((j) => j.dumpId == dumpId && j.inAttesa).length;
+  int inAttesaDi(String dumpId) => _coda.where((j) => j.dumpId == dumpId && j.inAttesa).length;
 
   bool giaInCoda(int mediaId, {int? episodeId}) {
     final id = '$mediaId|${episodeId ?? 0}';
-    return _coda.any((j) =>
-        j.id == id &&
-        (j.inAttesa ||
-            j.stato == DownloadStato.uploadFallito ||
-            j.stato == DownloadStato.fatto));
+    return _coda.any(
+      (j) => j.id == id && (j.inAttesa || j.stato == DownloadStato.uploadFallito || j.stato == DownloadStato.fatto),
+    );
   }
 
   /// Il lavoro in coda (o gia' finito) che risponde a [quale]: quelli falliti
   /// non contano, si possono rimettere.
   DownloadJob? lavoroDi(bool Function(DownloadJob) quale) {
     for (final j in _coda) {
-      if ((j.inAttesa ||
-              j.stato == DownloadStato.uploadFallito ||
-              j.stato == DownloadStato.fatto) &&
-          quale(j)) {
+      if ((j.inAttesa || j.stato == DownloadStato.uploadFallito || j.stato == DownloadStato.fatto) && quale(j)) {
         return j;
       }
     }
@@ -842,26 +840,28 @@ class DownloadQueue extends ChangeNotifier {
         ? media.title
         // Il brano di un album si chiama col suo nome, non «S1E3».
         : brano
-            ? '${media.title} · ${episodio.title.trim().isEmpty ? episodio.episode : episodio.title.trim()}'
-            : '${media.title} S${episodio.season}E${episodio.episode}';
+        ? '${media.title} · ${episodio.title.trim().isEmpty ? episodio.episode : episodio.title.trim()}'
+        : '${media.title} S${episodio.season}E${episodio.episode}';
     // Gia' sceso una volta (e mai arrivato sul canale)? Si carica quello.
     final gia = _suDisco(media, episodio);
-    _coda.add(DownloadJob(
-      mediaId: media.id,
-      episodeId: episodio?.id,
-      titolo: titolo,
-      chatId: chatId,
-      elimina: elimina,
-      dumpId: dumpId,
-      gruppo: gruppo,
-      origine: '${media.sourceType}|${media.sourceRef}',
-      tipo: media.type,
-      anno: media.year,
-      stagione: episodio?.season ?? 0,
-      puntata: episodio?.episode ?? 0,
-      opera: brano ? media.title : '',
-      percorso: gia,
-    )..subito = subito);
+    _coda.add(
+      DownloadJob(
+        mediaId: media.id,
+        episodeId: episodio?.id,
+        titolo: titolo,
+        chatId: chatId,
+        elimina: elimina,
+        dumpId: dumpId,
+        gruppo: gruppo,
+        origine: '${media.sourceType}|${media.sourceRef}',
+        tipo: media.type,
+        anno: media.year,
+        stagione: episodio?.season ?? 0,
+        puntata: episodio?.episode ?? 0,
+        opera: brano ? media.title : '',
+        percorso: gia,
+      )..subito = subito,
+    );
     if (_inBlocco) return true;
     _salva();
     notifyListeners();
@@ -951,10 +951,7 @@ class DownloadQueue extends ChangeNotifier {
   List<DownloadJob> togliNonPartiti(bool Function(DownloadJob) quali) {
     final tolti = [
       for (final j in _coda)
-        if (!j.attivo &&
-            (j.stato == DownloadStato.inCoda || j.stato == DownloadStato.fallito) &&
-            quali(j))
-          j
+        if (!j.attivo && (j.stato == DownloadStato.inCoda || j.stato == DownloadStato.fallito) && quali(j)) j,
     ];
     if (tolti.isEmpty) return tolti;
     final via = tolti.toSet();
@@ -1008,9 +1005,8 @@ class DownloadQueue extends ChangeNotifier {
         if (e.id == j.episodeId) ep = e;
       }
     }
-    final vecchio = j.percorso ??
-        (media == null || (j.episodeId != null && ep == null) ? null : _suDisco(media, ep)) ??
-        '';
+    final vecchio =
+        j.percorso ?? (media == null || (j.episodeId != null && ep == null) ? null : _suDisco(media, ep)) ?? '';
     if (vecchio.isNotEmpty) {
       final daButtare = <String>{vecchio};
       try {
@@ -1066,9 +1062,11 @@ class DownloadQueue extends ChangeNotifier {
       _inPausa = dati['pausa'] as bool? ?? false;
       _coda
         ..clear()
-        ..addAll(((dati['lavori'] as List?) ?? const [])
-            .map((e) => DownloadJob.fromJson((e as Map).cast<String, dynamic>()))
-            .whereType<DownloadJob>());
+        ..addAll(
+          ((dati['lavori'] as List?) ?? const [])
+              .map((e) => DownloadJob.fromJson((e as Map).cast<String, dynamic>()))
+              .whereType<DownloadJob>(),
+        );
       _rendiNomi();
     } catch (e) {
       diag('coda: file non letto ($e), si riparte vuoti');
@@ -1077,9 +1075,7 @@ class DownloadQueue extends ChangeNotifier {
 
   /// Sceso, ma non ancora arrivato sul canale.
   static bool _daCaricare(DownloadJob j) =>
-      j.stato == DownloadStato.uploadFallito &&
-      j.percorso != null &&
-      File(j.percorso!).existsSync();
+      j.stato == DownloadStato.uploadFallito && j.percorso != null && File(j.percorso!).existsSync();
 
   void _salva() {
     final f = _file;
@@ -1093,17 +1089,19 @@ class DownloadQueue extends ChangeNotifier {
       // 300 file, e chi li aveva chiesti non lo veniva mai a sapere.
       final finiti = _coda.where((j) => !j.inAttesa).toList();
       if (finiti.length > 300) {
-        final daTogliere =
-            finiti.take(finiti.length - 300).where((j) =>
-                !_daCaricare(j) && !(j.dumpId.isEmpty && j.stato == DownloadStato.fallito))
+        final daTogliere = finiti
+            .take(finiti.length - 300)
+            .where((j) => !_daCaricare(j) && !(j.dumpId.isEmpty && j.stato == DownloadStato.fallito))
             .toSet();
         _coda.removeWhere(daTogliere.contains);
       }
       final tmp = File('$f.tmp');
-      tmp.writeAsStringSync(jsonEncode({
-        'pausa': _inPausa,
-        'lavori': [for (final j in _coda) j.toJson()],
-      }));
+      tmp.writeAsStringSync(
+        jsonEncode({
+          'pausa': _inPausa,
+          'lavori': [for (final j in _coda) j.toJson()],
+        }),
+      );
       // Prima si scrive accanto e poi si scambia: se l'app muore a meta'
       // scrittura resta il file di prima, non mezzo file.
       tmp.renameSync(f);
@@ -1141,9 +1139,7 @@ class DownloadQueue extends ChangeNotifier {
   void _avanza(DownloadJob j, DownloadProgresso pr) {
     j.progresso = pr;
     final ora = DateTime.now();
-    final byte = pr.byte > 0
-        ? pr.byte
-        : (pr.fase == '' || pr.fase == 'upload' ? pr.fatti : 0);
+    final byte = pr.byte > 0 ? pr.byte : (pr.fase == '' || pr.fase == 'upload' ? pr.fatti : 0);
     j.andamento.segna(ora, pr.frazione, byte);
     j
       ..velocita = j.andamento.velocita
@@ -1168,7 +1164,7 @@ class DownloadQueue extends ChangeNotifier {
     while (!_inPausa) {
       final inScarico = [
         for (final j in _coda)
-          if (j.stato == DownloadStato.inCorso) j
+          if (j.stato == DownloadStato.inCorso) j,
       ];
       final tetto = scarichiInsieme() < 1 ? 1 : scarichiInsieme();
       if (inScarico.length >= tetto) break;
@@ -1212,10 +1208,12 @@ class DownloadQueue extends ChangeNotifier {
       if (prossimo == null) break;
       // Segnato SUBITO: il prossimo giro del ciclo deve gia' vederlo partito.
       prossimo.stato = DownloadStato.inCorso;
-      unawaited(_esegui(prossimo).whenComplete(() {
-        _smistaCaricamenti();
-        _lavora();
-      }));
+      unawaited(
+        _esegui(prossimo).whenComplete(() {
+          _smistaCaricamenti();
+          _lavora();
+        }),
+      );
     }
   }
 
@@ -1237,8 +1235,7 @@ class DownloadQueue extends ChangeNotifier {
       final media = await repo.itemById(j.mediaId) ?? await _ricrea(j, repo);
       if (media == null) {
         if (await _colpaDellaRete(j)) return;
-        _chiudi(j, DownloadStato.fallito,
-            errore: 'non so piu da dove scaricarlo: aggiungilo di nuovo dal sito');
+        _chiudi(j, DownloadStato.fallito, errore: 'non so piu da dove scaricarlo: aggiungilo di nuovo dal sito');
         return;
       }
       Episode? ep;
@@ -1319,13 +1316,14 @@ class DownloadQueue extends ChangeNotifier {
       }
       if (percorso == null) {
         if (j.stato == DownloadStato.inCorso && !await _colpaDellaRete(j)) {
-          if (perche.startsWith(Downloader.serverSpento) &&
-              _rinvia(j, Downloader.serverSpento, soloIlServer: true)) {
+          if (perche.startsWith(Downloader.serverSpento) && _rinvia(j, Downloader.serverSpento, soloIlServer: true)) {
             return;
           }
-          _chiudi(j,
-              j.daAnnullare ? DownloadStato.annullato : DownloadStato.fallito,
-              errore: j.daAnnullare ? '' : perche);
+          _chiudi(
+            j,
+            j.daAnnullare ? DownloadStato.annullato : DownloadStato.fallito,
+            errore: j.daAnnullare ? '' : perche,
+          );
         }
         return;
       }
@@ -1365,22 +1363,20 @@ class DownloadQueue extends ChangeNotifier {
     final tipo = j.tipo.isNotEmpty
         ? j.tipo
         : !serie
-            ? 'movie'
-            : tipoFonte == 'mw'
-                ? 'manga'
-                : const {'as', 'au', 'mp'}.contains(tipoFonte)
-                    ? 'anime'
-                    : 'series';
+        ? 'movie'
+        : tipoFonte == 'mw'
+        ? 'manga'
+        : const {'as', 'au', 'mp'}.contains(tipoFonte)
+        ? 'anime'
+        : 'series';
     try {
-      final libreria = await repo.ensureLibrary(
-          switch (tipo) {
-            'movie' => 'Film',
-            'anime' => 'Anime',
-            'manga' => 'Manga',
-            'music' => 'Musica',
-            _ => 'Serie TV',
-          },
-          tipo);
+      final libreria = await repo.ensureLibrary(switch (tipo) {
+        'movie' => 'Film',
+        'anime' => 'Anime',
+        'manga' => 'Manga',
+        'music' => 'Musica',
+        _ => 'Serie TV',
+      }, tipo);
       final id = await repo.upsertRemote(
         sourceType: tipoFonte,
         sourceRef: riferimento,
@@ -1407,8 +1403,7 @@ class DownloadQueue extends ChangeNotifier {
         final st = j.stagione > 0 ? j.stagione : int.tryParse(puntata?.group(2) ?? '') ?? 0;
         final pu = j.puntata > 0 ? j.puntata : int.tryParse(puntata?.group(3) ?? '') ?? 0;
         if (j.dalDisco) {
-          await repo.upsertRemoteEpisode(
-              mediaId: id, sourceRef: j.percorso ?? '', season: st, episode: pu);
+          await repo.upsertRemoteEpisode(mediaId: id, sourceRef: j.percorso ?? '', season: st, episode: pu);
         } else {
           await leggiEpisodi(repo, media).timeout(const Duration(seconds: 90));
         }
@@ -1428,8 +1423,7 @@ class DownloadQueue extends ChangeNotifier {
     }
   }
 
-  Future<(String?, String, bool)> _scaricaVideo(
-      DownloadJob j, MediaItem media, Episode? ep) async {
+  Future<(String?, String, bool)> _scaricaVideo(DownloadJob j, MediaItem media, Episode? ep) async {
     // Si passa dallo STESSO risolutore del player: quello che si riesce a
     // riprodurre si riesce a scaricare, senza codice per sorgente.
     //
@@ -1439,8 +1433,7 @@ class DownloadQueue extends ChangeNotifier {
     // scaricamento partiva piu', la X non faceva niente (il flag lo legge solo
     // il Downloader, che non era ancora partito), e il lavoro restava "in
     // corso" fino al riavvio dell'app.
-    final tetto = SourceRegistry.handlerFor(media.sourceType)?.resolveTimeout ??
-        const Duration(seconds: 40);
+    final tetto = SourceRegistry.handlerFor(media.sourceType)?.resolveTimeout ?? const Duration(seconds: 40);
     final target = await resolvePlayback(media, ep).timeout(tetto);
     // Annullato mentre si risolveva: non si comincia a scaricare.
     if (j.daAnnullare) return (null, '', false);
@@ -1483,25 +1476,27 @@ class DownloadQueue extends ChangeNotifier {
     final suTelegram = parseTgRef(rif);
     if (suTelegram != null) {
       final tg = TelegramService.instance;
-      final file = tg.connesso
-          ? await tg.mediaDiMessaggio(suTelegram.chat, suTelegram.pieces.first)
-          : null;
+      final file = tg.connesso ? await tg.mediaDiMessaggio(suTelegram.chat, suTelegram.pieces.first) : null;
       final preso = file == null || file.fileId == 0
           ? null
-          : await tg.scarica(file.fileId,
-              onProgress: (v) => _avanza(
-                  j, DownloadProgresso(fatti: (v * 100).round(), totali: 100)));
+          : await tg.scarica(
+              file.fileId,
+              onProgress: (v) => _avanza(j, DownloadProgresso(fatti: (v * 100).round(), totali: 100)),
+            );
       if (preso == null || j.daAnnullare) {
         if (!j.daAnnullare) {
-          _chiudi(j, DownloadStato.fallito,
-              errore: tg.connesso ? 'il file non e piu sul canale' : 'Telegram non e collegato');
+          _chiudi(
+            j,
+            DownloadStato.fallito,
+            errore: tg.connesso ? 'il file non e piu sul canale' : 'Telegram non e collegato',
+          );
         }
         return null;
       }
       final qui = p.join(
-          (await Downloader.instance.cartella()).path,
-          nomeFileSicuro(j.titolo,
-              estensione: 'cbz', chiave: '${j.mediaId}-${ep?.id ?? 0}'));
+        (await Downloader.instance.cartella()).path,
+        nomeFileSicuro(j.titolo, estensione: 'cbz', chiave: '${j.mediaId}-${ep?.id ?? 0}'),
+      );
       await File(preso).copy(qui);
       return qui;
     }
@@ -1532,8 +1527,7 @@ class DownloadQueue extends ChangeNotifier {
   }
 
   /// Registra il file e, se e' quello che si e' scelto, lo carica su Telegram.
-  Future<void> _concludi(DownloadJob j, MediaRepository repo, MediaItem media,
-      Episode? ep, String percorso) async {
+  Future<void> _concludi(DownloadJob j, MediaRepository repo, MediaItem media, Episode? ep, String percorso) async {
     j.percorso = percorso;
     final episodeId = ep?.id ?? j.episodeId;
 
@@ -1552,10 +1546,11 @@ class DownloadQueue extends ChangeNotifier {
     // Quello che si scarica DA un canale e' gia' su Telegram: ricaricarlo ne
     // farebbe un doppione. Chi lo scarica lo vuole qui, per quando manca la
     // rete.
-    final canale = j.chatId ??
-        (_destinazione() == 'telegram' && media.sourceType != 'tg'
-            ? _canaleUpload()
-            : null);
+    var canale = j.chatId ?? (_destinazione() == 'telegram' && media.sourceType != 'tg' ? _canaleUpload() : null);
+    // Per i file del disco il canale l'ha gia' scelto l'utente.
+    if (canale != null && smista != null && (!j.dalDisco || j.dumpId.isNotEmpty)) {
+      canale = await smista!(media, canale, generale: j.chatId == null);
+    }
     if (canale == null) {
       _chiudi(j, DownloadStato.fatto);
       return;
@@ -1571,7 +1566,12 @@ class DownloadQueue extends ChangeNotifier {
     _lavora();
     // In fila per salire. L'opera e' quella a cui appartiene il file su quel
     // canale: una serie intera e' un'opera sola.
-    final opera = '$canale|${j.gruppo.isNotEmpty ? j.gruppo : j.origine.isNotEmpty ? j.origine : 'm${j.mediaId}'}';
+    final opera =
+        '$canale|${j.gruppo.isNotEmpty
+            ? j.gruppo
+            : j.origine.isNotEmpty
+            ? j.origine
+            : 'm${j.mediaId}'}';
     final turno = Completer<void>();
     _inFilaPerSalire.add((j, opera, turno));
     j.progresso = const DownloadProgresso(fatti: 0, totali: 0, fase: 'codaupload');
@@ -1582,8 +1582,7 @@ class DownloadQueue extends ChangeNotifier {
       notifyListeners();
       if (j.dalDisco) {
         // Il nome che avra' su Telegram lo porta solo mentre sale.
-        final prestato = nomi.presta(
-            percorso, telegramFileName(nomePer(media, ep), p.extension(percorso)));
+        final prestato = nomi.presta(percorso, telegramFileName(nomePer(media, ep), p.extension(percorso)));
         try {
           await _carica(j, repo, media, ep, prestato, canale, episodeId);
         } finally {
@@ -1603,8 +1602,15 @@ class DownloadQueue extends ChangeNotifier {
     }
   }
 
-  Future<void> _carica(DownloadJob j, MediaRepository repo, MediaItem titolo,
-      Episode? ep, String percorso, int canale, int? episodeId) async {
+  Future<void> _carica(
+    DownloadJob j,
+    MediaRepository repo,
+    MediaItem titolo,
+    Episode? ep,
+    String percorso,
+    int canale,
+    int? episodeId,
+  ) async {
     if (j.daAnnullare) {
       _chiudi(j, DownloadStato.annullato);
       return;
@@ -1638,23 +1644,26 @@ class DownloadQueue extends ChangeNotifier {
     // L'errore di QUESTO caricamento: con piu' file che salgono insieme non
     // si puo' piu' chiedere al caricatore "l'ultimo errore".
     final dettaglio = EsitoCaricamento();
-    final esito = await TelegramUploader.inZonaPropria(dettaglio, () => caricatore(
-      chatId: canale,
-      percorso: percorso,
-      scheda: schedaPer(media, ep),
-      nome: nomePer(media, ep),
-      didascalia: didascaliaFile(
+    final esito = await TelegramUploader.inZonaPropria(
+      dettaglio,
+      () => caricatore(
+        chatId: canale,
+        percorso: percorso,
+        scheda: schedaPer(media, ep),
+        nome: nomePer(media, ep),
+        didascalia: didascaliaFile(
           brano
               ? (ep.title.trim().isEmpty ? j.titolo : ep.title.trim())
               : serie && ep.title.isNotEmpty
-                  ? '${j.titolo} - ${ep.title}'
-                  : j.titolo,
+              ? '${j.titolo} - ${ep.title}'
+              : j.titolo,
           info: tecnica,
-          byte: peso),
-      interrotto: () => j.daAnnullare,
-      onProgress: (fatti, totali) => _avanza(
-          j, DownloadProgresso(fatti: fatti, totali: totali, fase: 'upload')),
-    ));
+          byte: peso,
+        ),
+        interrotto: () => j.daAnnullare,
+        onProgress: (fatti, totali) => _avanza(j, DownloadProgresso(fatti: fatti, totali: totali, fase: 'upload')),
+      ),
+    );
     j.esitoUpload = esito;
     if (esito == EsitoUpload.annullato) {
       _chiudi(j, DownloadStato.annullato);
@@ -1670,8 +1679,11 @@ class DownloadQueue extends ChangeNotifier {
       // Il file resta sul disco e in libreria: lo scaricamento e' riuscito, e'
       // il caricamento che no. Si segna cosi' invece di dire "fallito", che
       // farebbe credere di aver perso anche il file.
-      _chiudi(j, DownloadStato.uploadFallito,
-          errore: dettaglio.errore.isNotEmpty ? dettaglio.errore : erroreCaricatore());
+      _chiudi(
+        j,
+        DownloadStato.uploadFallito,
+        errore: dettaglio.errore.isNotEmpty ? dettaglio.errore : erroreCaricatore(),
+      );
       return;
     }
 
@@ -1745,8 +1757,7 @@ UploadCard schedaPer(MediaItem media, Episode? ep) {
   // in libreria: quello cambia se il titolo viene tolto e rimesso (un canale
   // automatico lo fa a ogni controllo) e le puntate nuove si ritroverebbero
   // ognuna con una scheda sua.
-  final opera = media.tmdbId?.toString() ??
-      'r${improntaStabile('${media.sourceType}|${media.sourceRef}')}';
+  final opera = media.tmdbId?.toString() ?? 'r${improntaStabile('${media.sourceType}|${media.sourceRef}')}';
   // Un album: una scheda sola (l'artista, il genere, da dove viene) e sotto,
   // in risposta, i brani.
   if (media.isAudio) {
@@ -1784,11 +1795,11 @@ UploadCard schedaPer(MediaItem media, Episode? ep) {
 /// I nomi di un ruolo («director», «cast», «studio») fra le persone del
 /// titolo. Una voce puo' contenerne piu' d'uno, separati da virgole.
 List<String> _persone(MediaItem media, String ruolo) => [
-      for (final p in media.people)
-        if (p['role'] == ruolo)
-          for (final n in (p['name'] ?? '').split(','))
-            if (n.trim().isNotEmpty) n.trim(),
-    ];
+  for (final p in media.people)
+    if (p['role'] == ruolo)
+      for (final n in (p['name'] ?? '').split(','))
+        if (n.trim().isNotEmpty) n.trim(),
+];
 
 /// Il nome del file su Telegram: «Titolo S01E02» o «Titolo (2019)». E' da
 /// questo nome (e dalla scheda a cui risponde) che NobuVision, rileggendo il
@@ -1829,8 +1840,7 @@ int improntaStabile(String testo) {
 /// rinominato da un caricamento interrotto. Ritorna il suo percorso, o null.
 String? fileColNomeDiTelegram(String percorso, String nome) {
   try {
-    final candidato = File(p.join(
-        p.dirname(percorso), telegramFileName(nome, p.extension(percorso))));
+    final candidato = File(p.join(p.dirname(percorso), telegramFileName(nome, p.extension(percorso))));
     return candidato.existsSync() && candidato.lengthSync() > 0 ? candidato.path : null;
   } catch (_) {
     return null;
