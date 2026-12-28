@@ -5,7 +5,10 @@ import 'poster_image.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
+import '../../sources/telegram/gia_su_telegram.dart';
 import '../screens/detail_screen.dart';
+import 'scarica_veloce.dart';
+import 'su_telegram.dart';
 
 /// Card poster 2:3 con hover/focus animato (mouse, touch e D-pad TV).
 class PosterCard extends StatefulWidget {
@@ -106,10 +109,40 @@ class _PosterCardState extends State<PosterCard> {
                       ),
                       // Le due etichette (idea di TeeJay): la qualita' migliore
                       // e le lingue, per scegliere senza aprire la scheda.
-                      if (m.qualityLabel.isNotEmpty || m.langsLabel.isNotEmpty)
+                      // Prima di loro: sta gia' su un canale Telegram?
+                      if (m.sourceType != 'tg')
                         Positioned(
                           left: 6,
                           right: 6,
+                          // In alto, come nel Catalogo. Se li' c'e' gia' un altro
+                          // segno, sopra il tasto «Scarica»: su un telefono i
+                          // due non ci stanno affiancati.
+                          top: _altoLibero(m) ? 6 : null,
+                          bottom: _altoLibero(m) ? null : (m.inProgress ? 10 : 6) +
+                              (ScaricaVeloce.perTitolo(m)
+                                  ? ScaricaVeloce.lato + 5
+                                  : m.qualityLabel.isNotEmpty || m.langsLabel.isNotEmpty
+                                      ? 20
+                                      : 0),
+                          child: IgnorePointer(
+                            child: Align(
+                              alignment: Alignment.bottomLeft,
+                              child: ListenableBuilder(
+                                listenable: GiaSuTelegram.instance,
+                                builder: (_, _) {
+                                  final x = GiaSuTelegram.instance.diTitolo(m);
+                                  return x == null
+                                      ? const SizedBox.shrink()
+                                      : EtichettaSuTelegram(x);
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (m.qualityLabel.isNotEmpty || m.langsLabel.isNotEmpty)
+                        Positioned(
+                          left: 6,
+                          right: ScaricaVeloce.perTitolo(m) ? ScaricaVeloce.lato + 10 : 6,
                           bottom: m.inProgress ? 10 : 6,
                           child: IgnorePointer(
                             child: Wrap(
@@ -123,6 +156,13 @@ class _PosterCardState extends State<PosterCard> {
                               ],
                             ),
                           ),
+                        ),
+                      if (ScaricaVeloce.perTitolo(m))
+                        Positioned(
+                          right: 6,
+                          bottom: m.inProgress ? 10 : 6,
+                          child: ScaricaVeloce.titolo(m,
+                              key: ValueKey('scarica-${m.id}'), repo: widget.repo),
                         ),
                       // Puntate nuove dall'ultima volta che si e' aperta la scheda.
                       if (m.newEpisodes > 0)
@@ -197,6 +237,8 @@ class _PosterCardState extends State<PosterCard> {
       ),
     );
   }
+
+  bool _altoLibero(MediaItem m) => !m.watched && !m.favorite && m.newEpisodes == 0;
 
   Widget _poster(MediaItem m) {
     final fallback = DecoratedBox(

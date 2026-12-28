@@ -11,7 +11,7 @@ import 'paths.dart';
 /// Impostazioni persistenti (lingua, modalità TV, domini, qualità) salvate
 /// come JSON in [appDir] — che vale su desktop E su Android/iOS.
 class AppState extends ChangeNotifier {
-  static const appVersion = '0.4.16';
+  static const appVersion = '0.4.21';
 
   File? _file;
   Map<String, dynamic> _data = {};
@@ -145,6 +145,24 @@ class AppState extends ChangeNotifier {
     await _save();
   }
 
+  /// Guardare da soli se su GitHub e' uscita una versione nuova.
+  bool get aggAutomatico => (_data['update_check'] as bool?) ?? true;
+
+  Future<void> setAggAutomatico(bool v) async {
+    _data['update_check'] = v;
+    await _save();
+    notifyListeners();
+  }
+
+  /// La versione di cui si e' chiusa la striscia «e' uscita la…».
+  String get aggNascosto => (_data['update_hidden'] as String?) ?? '';
+
+  Future<void> setAggNascosto(String v) async {
+    _data['update_hidden'] = v;
+    await _save();
+    notifyListeners();
+  }
+
   /// Salta da solo sigla iniziale e titoli di coda quando se ne sanno i tempi.
   bool get autoSkip => (_data['auto_skip'] as bool?) ?? true;
 
@@ -250,6 +268,15 @@ class AppState extends ChangeNotifier {
 
   Future<void> setDownloadParallel(int n) async {
     _data['download_parallel'] = n.clamp(1, 4);
+    await _save();
+    notifyListeners();
+  }
+
+  /// Quanti film guardati da Telegram restano sul disco (0 = tutti).
+  int get filmTenuti => ((_data['tg_films_kept'] as num?)?.toInt() ?? 3).clamp(0, 50);
+
+  Future<void> setFilmTenuti(int n) async {
+    _data['tg_films_kept'] = n.clamp(0, 50);
     await _save();
     notifyListeners();
   }

@@ -5,6 +5,125 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.21 — 28 dicembre 2026
+
+### L’app si aggiorna da sola da GitHub
+- Quando su GitHub esce una versione nuova, in cima all’app compare **«È uscita NobuVision …»**: si
+  vedono le novità e con **Scarica e installa** l’app fa il resto. Il controllo si fa all’avvio e ogni
+  sei ore; a mano sta in **Impostazioni → Informazioni → Cerca aggiornamenti**, dove si può anche
+  spegnere quello automatico.
+- Su Windows si conferma la richiesta di amministratore: NobuVision si chiude, si aggiorna e si riapre.
+  Su Android si conferma l’installazione; la prima volta Android chiede di permetterla a NobuVision.
+- Il file parte solo se coincide, al byte, con quello pubblicato. Uno scarico interrotto riprende.
+
+### «Scarica più titoli…»: scegliere da un elenco
+- In **Catalogo** e in **Cerca**, sopra i risultati. Apre la lista dei titoli a schermo con le caselle:
+  «Tutti i film», «Tutti», «Nessuno», oppure uno per uno.
+- I film già su Telegram sono segnati e restano fuori (un interruttore li rimette); così quelli già in
+  coda o già scaricati. «Su Telegram?» si può spuntare a mano, ma «Tutti» non lo prende.
+- Di una serie, un anime o un manga vanno in coda solo le puntate o i capitoli che mancano.
+- Lavora sui titoli che si vedono: una ricerca, o una pagina del catalogo.
+
+### «Scarica» direttamente dalla copertina
+- In **Catalogo**, **Libreria**, **Cerca** e **Home** ogni copertina ha un tasto rotondo in basso a
+  destra. Un film va subito in coda; di una serie, un anime o un manga si apre la scelta delle
+  puntate, senza passare dalla scheda.
+- L’orologio vuol dire «in coda», la spunta «già scaricato».
+- Non c’è sui titoli dei canali Telegram (ci sono già), sui file del disco e sui libri.
+
+### Niente più titoli doppi mentre si carica
+- Un film appena caricato si vedeva due volte finché non si rileggeva il canale: l’app contava anche il
+  messaggio provvisorio che Telegram usa durante il caricamento.
+- Se un caricamento si interrompeva, quel doppione restava per sempre, invisibile dalle altre app di
+  Telegram. All’avvio l’app toglie da sola quelli già in libreria; il punto a cui eri arrivato e il
+  «visto» passano alla voce giusta.
+- Un film poteva prendere titolo e locandina di quello caricato accanto («Fidanzata in affitto» come
+  secondo «American Pie»). Corretto, e quelli già sbagliati tornano col loro nome.
+- «Togli i file doppi» riconosce anche lo stesso file salito una volta col nome giusto e una col nome
+  provvisorio («Titolo-19758-0.mp4»).
+
+### Un film messo in coda a mano e non riuscito non sparisce più
+- La coda ricorda gli ultimi 300 lavori finiti. Coi dump attivi un film chiesto a mano e fallito usciva
+  dall’elenco senza avvisare. Ora resta lì finché non lo si riprova o si toglie.
+
+### «Su Telegram»: i titoli che hai già sono segnati
+- In **Catalogo**, **Libreria** e **Cerca** la copertina porta l’etichetta azzurra **Su Telegram** se
+  quel film, quella serie, quell’anime o quel manga sta già in uno dei canali dell’app. Col punto di
+  domanda (**Su Telegram?**) quando il nome è lo stesso ma l’anno non basta a esserne sicuri.
+- Sulla scheda del titolo c’è scritto in quale canale sta, col tasto **Apri da Telegram**.
+- Premendo **Scarica** su un titolo che c’è già, l’app chiede prima.
+- Nella scelta delle puntate quelle già sul canale sono escluse: «Tutti» prende solo le mancanti.
+  Un interruttore in cima le rimette fra quelle da scegliere.
+- Due film con lo stesso nome ma anni diversi restano distinti, e così l’anime doppiato («(ITA)») e
+  quello sottotitolato. La musica non viene confrontata.
+- Un file scaricato **da** un canale Telegram resta sul disco: prima veniva caricato di nuovo.
+
+---
+
+## 0.4.20 — 28 dicembre 2026
+
+### StreamingCommunity: un dump arrivato in fondo non sembra più un guasto
+- Il sito mostra solo le prime 20 pagine di ogni elenco (circa 1200 titoli). Alla ventunesima l’app
+  leggeva l’errore come «il sito non risponde», metteva il dump in pausa e riprovava per sempre.
+- Ora il dump risulta **Finito**, con la spiegazione sotto. Si vede in **Scaricati**.
+
+---
+
+## 0.4.19 — 27 dicembre 2026
+
+### I film di Telegram non riempiono più il disco
+- Guardando un film da un canale, sul PC ne restava una copia intera, per sempre: in due settimane 29
+  film, 15 GB. Ora si tengono solo gli **ultimi 3 film o puntate**; gli altri si tolgono da soli e si
+  rivedono riaprendoli dal canale.
+- Il numero si cambia in **Impostazioni → Scaricamenti → «Film di Telegram tenuti su questo
+  dispositivo»** (1, 3, 5, 10 o tutti). Lì si vede quanto occupano, e c’è **«Svuota adesso»**.
+- Dal canale non si cancella niente. Un film che si sta guardando non si tocca, e nemmeno uno il cui
+  messaggio non c’è più sul canale: la copia sul PC potrebbe essere l’ultima.
+- Si tolgono anche i film cominciati e mai finiti di scaricare, fermi da più di un giorno.
+
+### Impostazioni sui telefoni stretti
+- Alcuni pulsanti (NobuStream, codice e «Sincronizza ora») uscivano dal bordo dello schermo: ora vanno a capo.
+
+---
+
+## 0.4.18 — 26 dicembre 2026
+
+### Anime: italiano o giapponese, non tutti e due
+AnimeSaturn tiene la stessa serie in due schede («Naruto Shippuden» e «Naruto Shippuden (ITA)») e il
+dump le scaricava tutte e due.
+- Per dump e canali automatici si sceglie la **lingua**: «Italiano, se c’è» (di base), «Giapponese con
+  sottotitoli», «Solo in italiano» o «Tutte e due». Si cambia anche a dump avviato, da Download.
+- Se una versione è già sul canale, l’altra si salta e resta nell’elenco col tasto per prenderla.
+- **«Completa in giapponese»**: se il doppiaggio si ferma prima (One Piece: 958 puntate su 1180), le
+  puntate che mancano arrivano in giapponese. Solo nei dump: in un canale automatico finirebbero doppie.
+- Su ogni serie dell’elenco c’è **«Altra lingua»**: anche a metà, si può continuare nell’altra senza
+  rifare le puntate già caricate.
+- Scaricando a mano dalla scheda, se ci sono tutte e due le versioni l’app chiede quale.
+- Le serie già sul canale in due lingue restano: NobuVision non cancella niente da sola.
+
+---
+
+## 0.4.17 — 25 dicembre 2026
+
+### Cerca nei canali Telegram
+- Tasto **«Cerca»** in alto, sia nell’elenco dei canali (cerca in tutti) sia dentro un canale.
+- Si trova per **titolo, titolo originale, cast, regia, artista, canzone o puntata, genere, anno,
+  saga, qualità, lingua, voto, durata e parole della trama**. Anche insieme: «pacino crime»,
+  «horror 1980-1989», «anni 90 commedia».
+- Coi tasti sotto la casella si cerca in un dato solo. Voto = da quel numero in su, Durata = fino
+  a quei minuti. Prima di scrivere si vedono i generi, gli attori e i registi più presenti.
+- Sotto ogni copertina c’è scritto perché è uscita («Cast: Al Pacino»). Le canzoni si suonano da lì.
+- Anche «Libreria» e la pagina «Cerca» (su Libreria) ora trovano per cast, regia e gli altri dati.
+- Del cast ci sono i primi 6 nomi, quelli che l’app salva nella scheda.
+
+### StreamingCommunity non si ferma più per un film solo
+- Un film stava su un server spento: l’app provava per minuti, poi passava a ffmpeg, che restava
+  appeso anche un’ora. Dietro aspettavano tutti gli altri film del sito.
+- Ora quel film si **rimanda da solo** (dopo 30 minuti, poi 3, 12, 24 e 24 ore) e gli altri scendono
+  subito. Se ffmpeg non va avanti per 3 minuti viene chiuso.
+
+---
+
 ## 0.4.16 — 24 dicembre 2026
 
 ### La musica dei canali grandi arriva in fondo

@@ -1,6 +1,8 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
+import '../../share/aggiorna_github.dart';
+import '../widgets/aggiornamento.dart';
 import '../../core/app_state.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
@@ -8,6 +10,7 @@ import '../../data/repository.dart';
 import '../../metadata/metadata_service.dart';
 import '../../sources/nobustream.dart';
 import '../../sources/registry.dart';
+import '../../sources/telegram/copie_film.dart';
 import '../../sources/telegram/telegram_service.dart';
 import '../widgets/screen_header.dart';
 import '../../profiles/profiles.dart';
@@ -104,6 +107,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Align(alignment: Alignment.centerLeft, child: controllo),
             ),
           ],
+        );
+      },
+    );
+  }
+
+  /// Un campo da riempire coi suoi pulsanti accanto; su un telefono stretto i
+  /// pulsanti vanno sotto, perche' in certe lingue da soli riempiono la riga.
+  Widget _campoEPulsanti(Widget campo, List<Widget> pulsanti) {
+    return LayoutBuilder(
+      builder: (context, vincoli) {
+        final gruppo = Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: pulsanti,
+        );
+        if (vincoli.maxWidth >= 420) {
+          return Row(children: [
+            Expanded(child: campo),
+            const SizedBox(width: 12),
+            gruppo,
+          ]);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [campo, const SizedBox(height: 10), gruppo],
         );
       },
     );
@@ -409,20 +438,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _nobuController,
-                      style: const TextStyle(fontSize: 13.5),
-                      decoration: const InputDecoration(
-                        hintText: 'http://192.168.1.10:18080',
-                        isDense: true,
-                      ),
-                      onSubmitted: (_) => _syncNobuStream(),
-                    ),
+              child: _campoEPulsanti(
+                TextField(
+                  controller: _nobuController,
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: const InputDecoration(
+                    hintText: 'http://192.168.1.10:18080',
+                    isDense: true,
                   ),
-                  const SizedBox(width: 12),
+                  onSubmitted: (_) => _syncNobuStream(),
+                ),
+                [
                   FilledButton.icon(
                     onPressed: _syncing ? null : _syncNobuStream,
                     icon: _syncing
@@ -461,6 +487,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               descrizione: t('settings.quality.desc'),
               controllo: DropdownButton<String>(
                 value: state.streamQuality,
+                // Sul telefono occupa la riga, cosi' le voci lunghe non escono.
+                isExpanded: MediaQuery.sizeOf(context).width < kLarghezzaStretta,
                 underline: const SizedBox.shrink(),
                 borderRadius: BorderRadius.circular(14),
                 items: [
@@ -511,22 +539,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _syncController,
-                      textCapitalization: TextCapitalization.characters,
-                      style: const TextStyle(
-                          fontSize: 15, letterSpacing: 2, fontFamily: 'monospace'),
-                      decoration: InputDecoration(
-                        hintText: t('settings.sync.code'),
-                        isDense: true,
-                      ),
-                      onSubmitted: (_) => _saveSyncCode(),
-                    ),
+              child: _campoEPulsanti(
+                TextField(
+                  controller: _syncController,
+                  textCapitalization: TextCapitalization.characters,
+                  style: const TextStyle(
+                      fontSize: 15, letterSpacing: 2, fontFamily: 'monospace'),
+                  decoration: InputDecoration(
+                    hintText: t('settings.sync.code'),
+                    isDense: true,
                   ),
-                  const SizedBox(width: 8),
+                  onSubmitted: (_) => _saveSyncCode(),
+                ),
+                [
                   Tooltip(
                     message: t('settings.sync.generate'),
                     child: IconButton(
@@ -538,7 +563,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           color: NobuTheme.gold),
                     ),
                   ),
-                  const SizedBox(width: 4),
                   FilledButton(
                     onPressed: _saveSyncCode,
                     child: Text(t('settings.save')),
@@ -548,7 +572,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-              child: Row(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                spacing: 14,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   FilledButton.icon(
                     onPressed: _syncing2 ? null : _syncLan,
@@ -561,16 +590,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         : const Icon(Icons.sync_rounded, size: 18),
                     label: Text(t('settings.sync.now')),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
+                  if (_syncStatus2.isNotEmpty)
+                    Text(
                       _syncStatus2,
                       style: const TextStyle(
                           color: NobuTheme.textDim, fontSize: 12.5),
                     ),
-                  ),
                 ],
-              ),
+              )),
             ),
           ],
         ),
@@ -598,6 +625,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               isThreeLine: true,
             ),
+            RigheAggiornamento(state: state, agg: AggiornaApp.instance),
             // Gran parte di cio' che c'e' dalla 0.2.0 in poi (schede dei canali,
             // pezzi, richieste e bot, disco virtuale, sync, profili, telecomando)
             // viene dalle idee di TeeJay, l'app di KiraOkabe.
@@ -692,6 +720,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: state.setEliminaDopoUpload,
           ),
         ],
+        _FilmTenuti(state: state, riga: _rigaControllo),
         // L'avviso di quello che i canali automatici mettono sui canali.
         SwitchListTile(
           key: const Key('imp-avvisi-arrivi'),
@@ -781,6 +810,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(children: children),
+      ),
+    );
+  }
+}
+
+/// «Film di Telegram tenuti sul PC»: quanti, quanto occupano adesso, e il
+/// tasto per toglierli tutti.
+class _FilmTenuti extends StatefulWidget {
+  final AppState state;
+  final Widget Function({
+    required IconData icona,
+    required String titolo,
+    String? descrizione,
+    required Widget controllo,
+  }) riga;
+  const _FilmTenuti({required this.state, required this.riga});
+
+  @override
+  State<_FilmTenuti> createState() => _FilmTenutiState();
+}
+
+class _FilmTenutiState extends State<_FilmTenuti> {
+  ({int film, int byte})? _ora;
+  bool _svuoto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    CopieFilm.instance.addListener(_conta);
+    _conta();
+  }
+
+  @override
+  void dispose() {
+    CopieFilm.instance.removeListener(_conta);
+    super.dispose();
+  }
+
+  Future<void> _conta() async {
+    final x = await CopieFilm.instance.occupazione();
+    if (mounted) setState(() => _ora = x);
+  }
+
+  Future<void> _cambia(int? n) async {
+    if (n == null) return;
+    await widget.state.setFilmTenuti(n);
+    await CopieFilm.instance.riordina();
+  }
+
+  Future<void> _svuota() async {
+    final avvisi = ScaffoldMessenger.of(context);
+    if (!TelegramService.instance.connesso) {
+      avvisi.showSnackBar(SnackBar(content: Text(t('settings.dl.channel.nologin'))));
+      return;
+    }
+    setState(() => _svuoto = true);
+    final n = await CopieFilm.instance.riordina(tieni: 0);
+    await _conta();
+    if (mounted) setState(() => _svuoto = false);
+    avvisi.showSnackBar(SnackBar(content: Text(t('films.emptied', {'n': n}))));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ora = _ora;
+    final scelte = {1, 3, 5, 10, 0, widget.state.filmTenuti}.toList()
+      ..sort((a, b) => a == 0 ? 1 : (b == 0 ? -1 : a.compareTo(b)));
+    final gb = ora == null ? '' : (ora.byte / 1e9).toStringAsFixed(1);
+    return widget.riga(
+      icona: Icons.movie_filter_rounded,
+      titolo: t('films.kept'),
+      descrizione: t('films.kept.desc') +
+          (ora == null ? '' : '\n${t('films.now', {'n': ora.film, 'gb': gb})}'),
+      controllo: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          DropdownButton<int>(
+            key: const Key('imp-film-tenuti'),
+            value: widget.state.filmTenuti,
+            underline: const SizedBox.shrink(),
+            borderRadius: BorderRadius.circular(14),
+            items: [
+              for (final n in scelte)
+                DropdownMenuItem(
+                    value: n, child: Text(n == 0 ? t('films.all') : t('films.last', {'n': n}))),
+            ],
+            onChanged: _cambia,
+          ),
+          TextButton(
+            key: const Key('imp-film-svuota'),
+            onPressed: _svuoto || (ora?.byte ?? 0) == 0 ? null : _svuota,
+            child: Text(t('films.empty')),
+          ),
+        ],
       ),
     );
   }

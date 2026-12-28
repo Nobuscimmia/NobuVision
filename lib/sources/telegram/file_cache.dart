@@ -63,6 +63,19 @@ class TgFileCache {
     return (size: size, name: nome);
   }
 
+  /// I messaggi di ogni grandezza: serve a ritrovare di chi e' un file gia'
+  /// sul disco, di cui si sa solo quanto e' grande.
+  Map<int, List<({int chat, int msg})>> perGrandezza() {
+    final out = <int, List<({int chat, int msg})>>{};
+    for (final e in _carica().entries) {
+      final k = e.key.split(':');
+      final chat = int.tryParse(k.first), msg = int.tryParse(k.last);
+      if (chat == null || msg == null || e.value.isEmpty) continue;
+      out.putIfAbsent((e.value[0] as num).toInt(), () => []).add((chat: chat, msg: msg));
+    }
+    return out;
+  }
+
   void metti(int chat, int msg, int size, String name) {
     if (size <= 0) return;
     final d = _carica();

@@ -109,6 +109,8 @@ class MegaplaySource extends MediaSource {
           lingua: o.lingua,
           // Una sola variante, sempre la stessa (verificato su piu' titoli).
           qualita: '1080p',
+          tipo: SourceResult.video,
+          anno: o.anime.year ?? 0,
           add: (repo) => MegaplayScraper.instance.addToLibrary(repo, o),
         ),
     ];
@@ -196,6 +198,8 @@ class VidmolySource extends MediaSource {
           ].join(' · '),
           lingua: o.lingua,
           qualita: o.qualita,
+          tipo: o.item.isTv ? 'series' : 'movie',
+          anno: o.item.year ?? 0,
           add: (repo) => VidmolyScraper.instance.addToLibrary(repo, o),
         ),
     ];
@@ -291,6 +295,8 @@ class UhdMoviesSource extends MediaSource {
           // Per le serie e' la grandezza di UNA puntata (la scheda dice
           // quella), e la riga sotto il titolo lo scrive.
           dimensione: o.size,
+          tipo: o.post.tv ? 'series' : 'movie',
+          anno: o.post.year ?? 0,
           add: (repo) => UhdMoviesScraper.instance.addToLibrary(repo, o),
         ),
     ];

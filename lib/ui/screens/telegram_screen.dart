@@ -14,6 +14,7 @@ import '../../sources/telegram/live.dart';
 import '../../sources/telegram/musica.dart';
 import '../../sources/telegram/telegram_service.dart';
 import '../../sources/registry.dart';
+import 'cerca_canali.dart';
 import 'channel_tools.dart';
 import 'library_screen.dart';
 import 'musica_liste.dart';
@@ -434,6 +435,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
                   title: t('nav.telegram'),
                   subtitle: t('tg.channels', {'n': canali.length}),
                   actions: [
+                    if (canali.isNotEmpty) _tastoCerca(canali),
                     TextButton.icon(
                       onPressed: _scegliDaIscritti,
                       icon: const Icon(Icons.list_rounded, size: 18),
@@ -623,6 +625,14 @@ class _TelegramScreenState extends State<TelegramScreen> {
         },
       );
 
+  Widget _tastoCerca(List<TgChannel> dove) => OutlinedButton.icon(
+        key: const Key('cerca-canali'),
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => CercaCanali(repo: widget.repo, canali: dove))),
+        icon: const Icon(Icons.search_rounded, size: 18),
+        label: Text(t('nav.search')),
+      );
+
   Widget _vistaCanale(TgChannel c) {
     return StreamBuilder<List<MediaItem>>(
       stream: widget.repo.watchMedia(libraryId: c.libraryId),
@@ -643,6 +653,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
                     icon: const Icon(Icons.arrow_back_rounded),
                   ),
                   actions: [
+                    if (items.isNotEmpty) _tastoCerca([c]),
                     if (musica)
                       OutlinedButton.icon(
                         key: const Key('riorganizza-musica'),
@@ -690,7 +701,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
                     maxCrossAxisExtent: 170,
                     mainAxisSpacing: 18,
                     crossAxisSpacing: 14,
-                    childAspectRatio: 2 / 3.7,
+                    childAspectRatio: 2 / 3.8,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (_, i) => PosterCard(

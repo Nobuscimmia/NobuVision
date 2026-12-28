@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../core/diag.dart';
+import '../../dump/lingua.dart';
 import 'cookie_jar.dart';
 import 'redirects.dart';
 import '../tracks.dart';
@@ -207,6 +208,34 @@ class AnimeSaturnScraper {
     final r = await _get('$base/filter?key=${Uri.encodeQueryComponent(query)}');
     if (r.statusCode != 200) return [];
     return parseSearch(r.body);
+  }
+
+  /// L'altra scheda dello stesso anime: quella «(ITA)» se [titolo] e' in
+  /// giapponese, quella in giapponese se [titolo] e' «(ITA)». null = non c'e'.
+  /// Lancia se il sito non risponde.
+  ///
+  /// La ricerca del sito guarda se il testo sta DENTRO il nome: cercare
+  /// «Nana (ITA)» da' una riga sola, mentre «Nana» ne da' decine (Nanatsu no
+  /// Taizai...) su piu' pagine. Quindi l'italiano si trova al primo colpo e
+  /// per il giapponese si sfoglia qualche pagina.
+  Future<AsAnime?> altraVersione(String titolo) async {
+    final nome = senzaLingua(titolo);
+    final cercate = eInItaliano(titolo) ? nome : '$nome (ITA)';
+    final pagine = eInItaliano(titolo) ? 5 : 1;
+    final visti = <String>{};
+    for (var p = 1; p <= pagine; p++) {
+      final r = await _get('$base/filter?key=${Uri.encodeQueryComponent(cercate)}'
+          '${p > 1 ? '&page=$p' : ''}');
+      if (r.statusCode != 200) throw Exception('AnimeSaturn: HTTP ${r.statusCode}');
+      final trovati = parseSearch(r.body);
+      var nuovi = 0;
+      for (final a in trovati) {
+        if (dueVersioni(a.title, titolo)) return a;
+        if (visti.add(a.slug)) nuovi++;
+      }
+      if (nuovi < 20) break; // ultima pagina (sono da 30), o sempre la stessa
+    }
+    return null;
   }
 
   /// Estrae le card `<a href="/anime/slug" class="ac...">` con poster+titolo.

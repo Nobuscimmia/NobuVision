@@ -15,6 +15,9 @@ import '../../data/repository.dart';
 import '../../sources/registry.dart';
 import 'dump_dialog.dart';
 import '../widgets/screen_header.dart';
+import '../widgets/scarica_elenco.dart';
+import '../widgets/scarica_veloce.dart';
+import '../widgets/su_telegram.dart';
 import 'detail_screen.dart';
 
 class CatalogScreen extends StatefulWidget {
@@ -138,7 +141,18 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   child: CircularProgressIndicator(color: NobuTheme.gold)),
             ),
           )
-        else
+        else ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TastoScaricaElenco(
+                    repo: widget.repo,
+                    voci: () => vociDaRisultati(_risultati, widget.repo)),
+              ),
+            ),
+          ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
             sliver: SliverGrid(
@@ -154,6 +168,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ),
             ),
           ),
+        ],
         if (!_caricando && _risultati.isNotEmpty)
           SliverToBoxAdapter(child: _paginazione()),
       ],
@@ -346,7 +361,21 @@ class _CatalogScreenState extends State<CatalogScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: _copertina(r)),
+            Expanded(
+              child: Stack(fit: StackFit.expand, children: [
+                ConSegnoTelegram(
+                    cerca: () => risultatoSuTelegram(r), child: _copertina(r)),
+                if (ScaricaVeloce.perRisultato(r))
+                  Positioned(
+                    right: 6,
+                    bottom: 6,
+                    // La chiave e' il titolo: cambiando pagina il tasto non si
+                    // deve portare dietro lo stato di quello di prima.
+                    child: ScaricaVeloce.risultato(r,
+                        key: ValueKey('scarica-${r.title}-${r.subtitle}'), repo: widget.repo),
+                  ),
+              ]),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
               child: Column(

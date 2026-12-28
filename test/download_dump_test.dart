@@ -6,13 +6,13 @@ import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:nobuvision/data/db/database.dart';
-import 'package:nobuvision/data/models.dart';
 import 'package:nobuvision/data/repository.dart';
 import 'package:nobuvision/downloads/download_queue.dart';
 import 'package:nobuvision/downloads/downloader.dart';
@@ -191,6 +191,11 @@ class SitoFinto extends MediaSource {
   List<List<(String, String, int)>> pagine = [];
   var letture = 0;
   bool giu = false;
+
+  /// Oltre questa pagina il sito non fa vedere altro.
+  int? tetto;
+  @override
+  int? get pagineMassime => tetto;
 
   @override
   String get id => 'sito';
@@ -980,6 +985,40 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
       expect((await repo.itemById(m.id))!.localPath, endsWith('.mp4'));
     });
 
+    test('un film messo a mano e fallito non sparisce quando i dump finiscono centinaia di file', () async {
+      Map<String, dynamic> l(int i, String stato, String dump) =>
+          DownloadJob(mediaId: i, episodeId: null, titolo: 'T$i', dumpId: dump).toJson()..['s'] = stato;
+      final f = File('${Directory.systemTemp.createTempSync('coda300').path}/coda.json')
+        ..writeAsStringSync(jsonEncode({
+          'pausa': false,
+          'lavori': [
+            l(1, 'fallito', ''),
+            l(2, 'fallito', 'd1'),
+            l(3, 'inCoda', ''),
+            for (var i = 10; i < 330; i++) l(i, 'fatto', 'd1'),
+          ],
+        }));
+      final altra = DownloadQueue.perTest()..init(repo, file: f.path);
+      altra.pausa(true); // salva, e salvando sfoltisce
+      expect(altra.lavori.where((j) => j.stato == DownloadStato.fatto).length, 300);
+      expect(altra.lavori.any((j) => j.mediaId == 1), isTrue, reason: 'chiesto a mano: resta da riprovare');
+      expect(altra.lavori.any((j) => j.mediaId == 2), isFalse, reason: 'questo lo ricorda il dump');
+      expect(altra.lavori.any((j) => j.mediaId == 3), isTrue);
+      f.parent.deleteSync(recursive: true);
+    });
+
+    test('un film scaricato DA un canale resta sul disco: ricaricarlo ne farebbe un doppione', () async {
+      coda.collegaImpostazioni(
+          destinazione: () => 'telegram', canaleUpload: () => -100777, eliminaDopoUpload: () => true);
+      final m = await film('Dal canale');
+      await (repo.db.update(repo.db.mediaItems)..where((x) => x.id.equals(m.id)))
+          .write(const MediaItemsCompanion(sourceType: Value('tg')));
+      coda.aggiungi((await repo.itemById(m.id))!);
+      await finche(() => coda.lavori.single.stato == DownloadStato.fatto);
+      expect(caricati, isEmpty);
+      expect((await repo.itemById(m.id))!.localPath, endsWith('.mp4'));
+    });
+
     test('caricamento non riuscito: si dice perche, e «Riprova» NON riscarica', () async {
       coda.collegaImpostazioni(
           destinazione: () => 'telegram', canaleUpload: () => -100777, eliminaDopoUpload: () => true);
@@ -1415,6 +1454,19 @@ Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'film.mp4':
         coda.pausa(false);
         await Future<void>.delayed(const Duration(milliseconds: 100));
         expect(caricati, isEmpty);
+      });
+
+      test('il sito mostra solo le prime pagine: il dump e finito, e dice perche', () async {
+        sito.tetto = 2;
+        final d = dump.crea(sorgente: sito, chatId: -1, chatName: 'x');
+        await finche(() => d.stato == DumpStato.finito);
+        expect(d.nota, DumpManager.notaTetto);
+        expect(d.riprovaAlle, isNull);
+        // Un catalogo finito prima del tetto e' finito e basta.
+        sito.tetto = 20;
+        final d2 = dump.crea(sorgente: sito, chatId: -2, chatName: 'y');
+        await finche(() => d2.stato == DumpStato.finito);
+        expect(d2.nota, isEmpty);
       });
 
       test('un sito che non risponde: pausa con il motivo, non un dump "finito"', () async {

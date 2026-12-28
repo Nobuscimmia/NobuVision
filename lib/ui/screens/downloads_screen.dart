@@ -24,11 +24,14 @@ import '../../downloads/downloader.dart';
 import '../../downloads/ffmpeg.dart';
 import '../../downloads/formato.dart';
 import '../../dump/dump.dart';
+import '../../dump/lingua.dart';
+import '../../sources/registry.dart';
 import '../../dump/rimasti.dart';
 import '../../sources/telegram/card_refresh.dart';
 import '../../sources/telegram/uploader.dart';
 import '../widgets/channel_picker.dart';
 import '../widgets/screen_header.dart';
+import '../widgets/lingua_anime.dart';
 import 'dump_dialog.dart';
 
 class DownloadsScreen extends StatefulWidget {
@@ -823,11 +826,16 @@ String descrizioneAvanzamento(DownloadJob j) {
 /// La scheda di un dump: a che punto e', i comandi, e l'elenco dei titoli.
 /// Perche' un dump e' fermo e, se ci riprova da solo, a che ora.
 String _notaDi(DumpPlan d) {
+  if (d.nota == DumpManager.notaTetto) return t(d.nota);
   final r = d.riprovaAlle;
   if (d.stato != DumpStato.inPausa || r == null) return d.nota;
   final ora = '${r.hour.toString().padLeft(2, '0')}:${r.minute.toString().padLeft(2, '0')}';
   return '${d.nota}\n${t('dump.retry.at', {'ora': ora})}';
 }
+
+/// La scheda di un dump, da sola: per le prove.
+@visibleForTesting
+Widget schedaDumpPerProva(DumpPlan d) => _DumpCard(d);
 
 class _DumpCard extends StatelessWidget {
   final DumpPlan d;
@@ -871,6 +879,7 @@ class _DumpCard extends StatelessWidget {
                     })}',
                 style: const TextStyle(color: Colors.white70, fontSize: 12.5),
               ),
+              if (_dueLingue(d)) _rigaLingua(d),
               if (d.fileTotali > 0) ...[
                 const SizedBox(height: 6),
                 ClipRRect(
@@ -898,6 +907,7 @@ class _DumpCard extends StatelessWidget {
             Wrap(
               spacing: 8,
               children: [
+                if (_dueLingue(d)) _tastoLingua(context, d),
                 if (d.stato == DumpStato.attivo)
                   TextButton.icon(
                     onPressed: () => gestore.pausa(d),
@@ -952,10 +962,45 @@ class _DumpCard extends StatelessWidget {
       DumpTitoloStato.saltato => (Icons.skip_next_rounded, NobuTheme.textDim),
     };
     final conto = x.totali > 1 ? '${x.fatti}/${x.totali}' : '';
-    final nota = [conto, x.nota].where((s) => s.isNotEmpty).join(' · ');
+    // Quelle sulla lingua sono chiavi di traduzione.
+    final perche = x.nota.startsWith('dump.lang.')
+        ? t(x.nota)
+        : x.nota.isEmpty && x.dopo > 0
+            ? t('dump.lang.rest')
+            : x.nota;
+    final nota = [conto, perche].where((s) => s.isNotEmpty).join(' · ');
+    // Di quelli non presi per un errore del sito non si sa niente.
+    final lingua = _dueLingue(d) && !x.chiave.startsWith('err|') && x.dopo == 0;
+    final tasti = [
+      if (lingua)
+        Builder(
+          builder: (context) => TextButton.icon(
+            key: Key('altra-lingua-${x.chiave}'),
+            onPressed: () => altraLinguaDelTitolo(context, d, x),
+            icon: const Icon(Icons.translate_rounded, size: 16),
+            label: Text(t(x.altra.isEmpty
+                ? 'dump.lang.other'
+                : x.altra == x.titolo
+                    ? 'dump.lang.do.take'
+                    : eInItaliano(x.altra)
+                        ? 'dump.lang.also.ita'
+                        : 'dump.lang.also.jap')),
+          ),
+        ),
+      if (x.ko.isNotEmpty)
+        TextButton.icon(
+          key: Key('riscarica-titolo-${x.chiave}'),
+          onPressed: () => DumpManager.instance.riscarica(d, x),
+          icon: const Icon(Icons.download_rounded, size: 16),
+          label: Text(t('dl.redo')),
+        ),
+    ];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
+      child: LayoutBuilder(builder: (context, spazio) {
+        // Sul telefono i tasti vanno sotto, se no il titolo sparisce.
+        final sotto = tasti.isNotEmpty && spazio.maxWidth < 620;
+        final riga = Row(
         children: [
           Icon(icona, color: colore, size: 18),
           const SizedBox(width: 10),
@@ -975,18 +1020,35 @@ class _DumpCard extends StatelessWidget {
                   textAlign: TextAlign.right,
                   style: const TextStyle(color: NobuTheme.textDim, fontSize: 12)),
             ),
-          if (x.ko.isNotEmpty)
-            TextButton.icon(
-              key: Key('riscarica-titolo-${x.chiave}'),
-              onPressed: () => DumpManager.instance.riscarica(d, x),
-              icon: const Icon(Icons.download_rounded, size: 16),
-              label: Text(t('dl.redo')),
-            ),
+          if (!sotto) ...tasti,
         ],
-      ),
+        );
+        if (!sotto) return riga;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [riga, Wrap(alignment: WrapAlignment.end, children: tasti)],
+        );
+      }),
     );
   }
 }
+
+/// La fonte di questo dump tiene gli anime in due lingue?
+bool _dueLingue(DumpPlan d) => SourceRegistry.byId(d.sourceId)?.dueLingue ?? false;
+
+/// «Lingua: ...», sulla riga chiusa: si vede senza aprire niente.
+Widget _rigaLingua(DumpPlan d) => Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(t('dump.lang.row', {'l': nomeLingua(d.lingua)}),
+          style: const TextStyle(color: NobuTheme.gold, fontSize: 12.5)),
+    );
+
+Widget _tastoLingua(BuildContext context, DumpPlan d) => TextButton.icon(
+      key: Key('lingua-${d.id}'),
+      onPressed: () => cambiaLinguaDump(context, d),
+      icon: const Icon(Icons.translate_rounded, size: 18),
+      label: Text(t('dump.lang.change')),
+    );
 
 /// «Metti i metadati nelle schede già sul canale»: il pulsante e, mentre
 /// lavora, a che punto e'. Non mostra niente se su quel canale l'app non ha
@@ -1116,6 +1178,7 @@ class _AutoCard extends StatelessWidget {
                 }),
                 style: const TextStyle(color: NobuTheme.textDim, fontSize: 12),
               ),
+              if (_dueLingue(d)) _rigaLingua(d),
               if (d.nota.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
@@ -1136,6 +1199,7 @@ class _AutoCard extends StatelessWidget {
             Wrap(
               spacing: 8,
               children: [
+                if (_dueLingue(d)) _tastoLingua(context, d),
                 TextButton.icon(
                   onPressed: () => gestore.controllaOra(d),
                   icon: const Icon(Icons.refresh_rounded, size: 18),

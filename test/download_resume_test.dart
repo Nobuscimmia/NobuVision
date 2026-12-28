@@ -262,4 +262,58 @@ void main() {
     expect(await d.pulisciAvanzi(eta: Duration.zero), 4);
     expect(dir.listSync().map((e) => e.path).toSet(), {diretto.path, finito.path, altro.path});
   });
+
+  // 25 dicembre 2026: «streaming community ha smesso di scaricare». Un film
+  // stava su un server spento; dopo i pezzi si passava a ffmpeg, che ci e'
+  // rimasto appeso un'ora alla volta, e dietro c'era tutta la coda del sito.
+  test('il server del video e spento: ci si ferma presto, senza passare a ffmpeg', () async {
+    Ffmpeg.instance.imposta('ffmpeg-che-non-esiste'); // se partisse, darebbe un altro errore
+    addTearDown(() => Ffmpeg.instance.imposta(null));
+    final sito = SitoHls(1100);
+    d.client = MockClient((req) async {
+      if (req.url.path.endsWith('.m3u8')) return http.Response(sito.lista('A'), 200);
+      throw http.ClientException('SocketException: HTTP connection timed out after 0:00:10.00');
+    });
+    var rinnovi = 0;
+    final percorso = await d.scarica(
+        url: 'https://cdn.test/v/lista.m3u8?t=A',
+        headers: const {},
+        titolo: 'Vacanze di Natale',
+        rinnova: () async {
+          rinnovi++;
+          return (url: 'https://cdn.test/v/lista.m3u8?t=B', headers: const <String, String>{});
+        });
+    expect(percorso, isNull);
+    expect(d.ultimoErrore, startsWith(Downloader.serverSpento));
+    expect(rinnovi, Downloader.ripreseServerSpento - 1);
+    expect(dir.listSync(), isEmpty);
+  });
+
+  test('ffmpeg che non va avanti viene chiuso', () async {
+    Ffmpeg.instance.dimentica();
+    if (await Ffmpeg.instance.trova() == null) return markTestSkipped('ffmpeg non c e');
+    final prima = Ffmpeg.instance.pazienza;
+    Ffmpeg.instance.pazienza = const Duration(seconds: 3);
+    // La lista arriva, i pezzi no: la connessione resta aperta e muta.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() async {
+      Ffmpeg.instance.pazienza = prima;
+      await server.close(force: true);
+    });
+    server.listen((q) {
+      if (!q.uri.path.endsWith('.m3u8')) return;
+      q.response
+        ..headers.set('content-type', 'application/vnd.apple.mpegurl')
+        ..write(SitoHls(5).lista('A'))
+        ..close();
+    });
+    final s = Stopwatch()..start();
+    final esito = await Ffmpeg.instance.hlsInMp4(
+        video: 'http://127.0.0.1:${server.port}/v/lista.m3u8',
+        audio: const [],
+        headers: const {},
+        output: '${dir.path}/x.mp4');
+    expect(esito, 'il flusso non va avanti');
+    expect(s.elapsed, lessThan(const Duration(seconds: 15)));
+  });
 }

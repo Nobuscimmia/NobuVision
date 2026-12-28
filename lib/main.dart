@@ -30,6 +30,8 @@ import 'downloads/sottofondo.dart';
 import 'cast/dlna.dart';
 import 'sources/telegram/telegram_service.dart';
 import 'sources/telegram/uploader.dart';
+import 'sources/telegram/copie_film.dart';
+import 'sources/telegram/gia_su_telegram.dart';
 import 'sources/telegram/card_refresh.dart';
 import 'sources/catalog.dart';
 import 'sources/episode_refresh.dart';
@@ -60,6 +62,7 @@ import 'sources/scrapers/mangaworld.dart';
 import 'sources/scrapers/streamingcommunity.dart';
 import 'sources/scrapers/tmdb_titoli.dart';
 import 'sync/lan.dart';
+import 'share/aggiorna_github.dart';
 import 'ui/shell.dart';
 
 /// Serve a mostrare una finestra da codice che non ha un BuildContext:
@@ -141,6 +144,7 @@ Future<void> main() async {
   }
 
   TelegramUploader.instance.accendiTelegram = accendiTelegram;
+  CopieFilm.instance.quanti = () => state.filmTenuti;
   // Solo quando PASSA a collegato (il servizio avvisa di continuo, anche per
   // l'avanzamento dei file): una volta per collegamento, non a raffica.
   var eraCollegato = false;
@@ -150,6 +154,8 @@ Future<void> main() async {
       DumpManager.instance.telegramPronto();
       // I file scesi e mai saliti: si ritrovano e si caricano da soli.
       Rimasti.instance.avvia();
+      // Le copie dei film guardati: restano solo gli ultimi.
+      CopieFilm.instance.avvia();
     }
     eraCollegato = ora;
   });
@@ -223,6 +229,8 @@ Future<void> main() async {
   LiveChannels.instance.scartato = (ref) =>
       TrashStore.instance.isTrashed('tg', ref);
   LiveChannels.instance.init(repo);
+  // Il segno «Su Telegram» su Catalogo e Libreria.
+  GiaSuTelegram.instance.init(repo);
   // Telecomando: questo dispositivo si lascia comandare da un telefono
   // abbinato (codice a 4 cifre la prima volta, o il codice della sync LAN).
   unawaited(
@@ -239,6 +247,8 @@ Future<void> main() async {
   // Catalogo firmato nei canali e aggiornamenti dell'app (spenti finche' non
   // li si configura nelle Impostazioni).
   avviaCondivisione(repo);
+  // Le versioni nuove pubblicate su GitHub.
+  AggiornaApp.instance.avvia(() => state.aggAutomatico);
   // Le serie che si stanno seguendo si ricontrollano da sole: le puntate
   // nuove uscite sul sito entrano in libreria senza fare niente.
   EpisodeWatcher.instance.init(repo);

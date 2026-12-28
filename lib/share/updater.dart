@@ -23,6 +23,7 @@ import '../core/app_state.dart';
 import '../core/diag.dart';
 import '../core/paths.dart';
 import '../sources/telegram/telegram_service.dart';
+import 'apri_installer.dart' as installer;
 import 'share_config.dart';
 import 'signing.dart';
 import 'transport.dart';
@@ -228,16 +229,11 @@ class ShareUpdater extends ChangeNotifier {
     return punto > 0 ? nome.substring(punto).toLowerCase() : predefinita;
   }
 
-  /// Su Windows si lancia l'installer (staccato: deve poter chiudere l'app
-  /// per sostituirne i file). Su Android installare un APK da un'app chiede
-  /// un FileProvider e il permesso REQUEST_INSTALL_PACKAGES, che NobuVision
-  /// non dichiara: si apre allora il messaggio in Telegram, che l'APK lo sa
-  /// installare. Il file e' lo stesso appena controllato.
+  /// L'installer di Windows o quello di Android; se su Android non si apre,
+  /// si ripiega sul messaggio in Telegram, che l'APK lo sa installare. Il
+  /// file e' lo stesso appena controllato.
   Future<String> _apri(File f, Rilascio r) async {
-    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-      await Process.start(f.path, const [], mode: ProcessStartMode.detached);
-      return 'share.upd.started';
-    }
+    if (await installer.apriInstaller(f)) return 'share.upd.started';
     final link = linkMessaggio(store.aggChat, r.messaggio.id);
     if (link != null &&
         await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication)) {

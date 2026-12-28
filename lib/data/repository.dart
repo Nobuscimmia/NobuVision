@@ -66,6 +66,22 @@ class MediaRepository {
         ]))
       .get();
 
+  /// Le puntate (o le canzoni) di intere librerie, per titolo: la ricerca nei
+  /// canali. I capitoli dei manga no: si chiamano tutti «Capitolo 12».
+  Future<Map<int, List<Episode>>> puntateDi(List<int> librerie) async {
+    final q = db.select(db.episodes).join([
+      innerJoin(db.mediaItems, db.mediaItems.id.equalsExp(db.episodes.mediaId), useColumns: false),
+    ])
+      ..where(db.mediaItems.libraryId.isIn(librerie) & db.mediaItems.type.equals('manga').not())
+      ..orderBy([OrderingTerm.asc(db.episodes.season), OrderingTerm.asc(db.episodes.episode)]);
+    final per = <int, List<Episode>>{};
+    for (final riga in await q.get()) {
+      final e = riga.readTable(db.episodes);
+      (per[e.mediaId] ??= []).add(e);
+    }
+    return per;
+  }
+
   /// Episodio da riprendere: quello iniziato più di recente,
   /// altrimenti il primo non visto, altrimenti il primo.
   Future<Episode?> resumeEpisode(int mediaId) async {

@@ -6,6 +6,7 @@ import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
+import '../../metadata/cerca_titoli.dart';
 import '../../sources/registry.dart';
 import '../widgets/poster_card.dart';
 import '../widgets/screen_header.dart';
@@ -74,6 +75,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   /// Ricerca dentro la raccolta, genere e decennio: con qualche centinaio di
   /// titoli scorrere non basta piu'.
   final _cerca = TextEditingController();
+  final _indice = IndiceTitoli();
   String _query = '';
   Timer? _attesaDigitazione;
   String? _genere;
@@ -121,7 +123,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
             sourceType: sorgenteAttiva,
             sourceTypes: _soloQuesti,
             escludi: _escludi,
-            query: _query,
             genre: _genere,
             annoDa: _decennio,
             annoA: _decennio == null ? null : _decennio! + 9,
@@ -129,7 +130,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
             order: _order,
           ),
           builder: (context, snap) {
-            final items = snap.data ?? const <MediaItem>[];
+            var items = snap.data ?? const <MediaItem>[];
+            if (_query.isNotEmpty) {
+              // Per nome, cast, regia, genere, anno... tenendo l'ordine scelto.
+              final si = {for (final x in (_indice..carica(items)).cerca(_query)) x.m.id};
+              items = [for (final m in items) if (si.contains(m.id)) m];
+            }
             return CustomScrollView(
               slivers: [
                 SliverPadding(
@@ -435,7 +441,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           maxCrossAxisExtent: 170,
           mainAxisSpacing: 18,
           crossAxisSpacing: 14,
-          childAspectRatio: 2 / 3.7,
+          childAspectRatio: 2 / 3.8,
         ),
         delegate: SliverChildBuilderDelegate(
           (_, i) => PosterCard(

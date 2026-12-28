@@ -25,6 +25,7 @@ import 'dart:math';
 import '../../core/diag.dart';
 import 'accounts_pool.dart';
 import 'block_scheduler.dart';
+import 'copie_film.dart';
 import 'telegram_service.dart';
 
 /// Estremi richiesti da un'intestazione `Range`, gia' riportati dentro i
@@ -236,6 +237,10 @@ class TelegramStreamServer {
     // posizione `pos - inizio_i`.
     var inizio = 0;
     var pos = start;
+    // Ci si segna che questo film si sta guardando: sul disco restano solo
+    // gli ultimi (copie_film.dart).
+    final copia = CopieFilm.instance.aperto(chatId, [for (final x in ids) x!], nomeVero,
+        film: media.type == 'movie');
     try {
       for (final pz in pezzi) {
         final fine = inizio + pz.size - 1;
@@ -254,6 +259,7 @@ class TelegramStreamServer {
       // normale, non e' un errore da mostrare.
       diag('tg stream: interrotto ($e)');
     } finally {
+      CopieFilm.instance.chiuso(copia);
       try {
         await r.close();
       } catch (_) {}
@@ -341,6 +347,7 @@ class TelegramStreamServer {
     diag('tg stream: ${media.fileName} byte $start-$end');
 
     RandomAccessFile? file;
+    var mancanti = 0;
     var pos = start;
     try {
       // Si riparte da dove serve: e' questo che rende inutile scaricare tutto.
@@ -359,7 +366,17 @@ class TelegramStreamServer {
         }
         _attesa(false);
 
-        file ??= await File(percorso).open();
+        try {
+          file ??= await File(percorso).open();
+        } on PathNotFoundException {
+          // La copia non c'e' piu' (tolta per fare posto) ma Telegram la
+          // crede ancora li': gli si chiede di riscaricarla.
+          if (++mancanti > 40) rethrow;
+          await tg.infoFile(media.fileId, fresco: true);
+          if (mancanti % 10 == 1) await tg.avviaDownload(media.fileId, offset: pos);
+          await Future.delayed(const Duration(milliseconds: 250));
+          continue;
+        }
         final fino = pronto - 1 > end ? end : pronto - 1;
         final quanti = fino - pos + 1;
         if (quanti <= 0) {

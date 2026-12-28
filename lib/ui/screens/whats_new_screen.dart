@@ -25,6 +25,7 @@ enum NewsTarget {
   settings,
   downloads,
   arrivals,
+  catalog,
 }
 
 class NewsItem {
@@ -37,6 +38,14 @@ class NewsItem {
 /// Le voci, dalle più recenti. Titolo e testo stanno nelle traduzioni:
 /// `news.<id>.t` e `news.<id>.d` (il testo dice sempre anche DOVE si trova).
 const newsItems = <NewsItem>[
+  NewsItem('selfupd', Icons.system_update_alt_rounded, NewsTarget.settings),
+  NewsItem('many', Icons.checklist_rounded, NewsTarget.catalog),
+  NewsItem('quickdl', Icons.download_for_offline_rounded, NewsTarget.catalog),
+  NewsItem('ontg', Icons.send_rounded, NewsTarget.catalog),
+  NewsItem('filmkept', Icons.cleaning_services_rounded, NewsTarget.settings),
+  NewsItem('lang', Icons.translate_rounded, NewsTarget.downloads),
+  NewsItem('tgsearch', Icons.manage_search_rounded, NewsTarget.telegram),
+  NewsItem('deadserver', Icons.playlist_remove_rounded, NewsTarget.downloads),
   NewsItem('musicbig', Icons.library_music_rounded, NewsTarget.telegram),
   NewsItem('vixgone', Icons.cleaning_services_rounded, NewsTarget.downloads),
   NewsItem('musicshared', Icons.queue_music_rounded, NewsTarget.telegram),

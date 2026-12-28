@@ -19,6 +19,9 @@ import '../../sources/scrapers/internetarchive.dart';
 import '../../sources/scrapers/youtubemusic.dart';
 import '../../downloads/download_queue.dart';
 import '../widgets/poster_image.dart';
+import '../widgets/lingua_anime.dart';
+import '../widgets/su_telegram.dart';
+import '../../sources/telegram/gia_su_telegram.dart';
 import 'channel_tools.dart';
 import 'musica_liste.dart';
 import 'edit_metadata.dart';
@@ -89,10 +92,13 @@ Future<void> _confermaRimozione(
 /// One Piece. Ora si apre l'elenco con le caselle: tutto, niente, solo quello
 /// che non si e' ancora visto, una stagione intera, o le puntate una per una.
 /// Ogni puntata resta uno scaricamento a se', registrato sulla sua riga.
-Future<void> _scaricaTuttiGliEpisodi(
-    BuildContext context, MediaItem media) async {
+Future<void> scegliPuntateDaScaricare(
+    BuildContext context, MediaItem aperto) async {
   final repo = DownloadQueue.instance.repo;
   if (repo == null) return;
+  // Un anime che c'e' in italiano e in giapponese: prima si sceglie quale.
+  final media = await chiediLingua(context, repo, aperto);
+  if (media == null || !context.mounted) return;
   // Se la scheda e' stata aperta di fresco gli episodi possono non esserci
   // ancora: si caricano, altrimenti l'elenco sarebbe vuoto.
   await ensureEpisodesFor(repo, media);
@@ -140,11 +146,28 @@ class _SceltaDownload extends StatefulWidget {
 
 class _SceltaDownloadState extends State<_SceltaDownload> {
   final _scelti = <int>{};
-  late final Map<int, bool> _libero = {
-    for (final e in widget.episodi)
-      e.id: scaricabile(e,
-          inCoda: DownloadQueue.instance.giaInCoda(widget.media.id, episodeId: e.id)),
-  };
+
+  /// Le puntate che stanno gia' su un canale: non si propongono, se no «Tutte»
+  /// le scaricherebbe (e le caricherebbe) un'altra volta. L'interruttore in
+  /// cima le rimette fra quelle da scegliere.
+  late final Set<int> _suTelegram = () {
+    final x = GiaSuTelegram.instance.diTitolo(widget.media);
+    return {
+      if (x != null)
+        for (final e in widget.episodi)
+          if (x.haPuntata(e.season, e.episode)) e.id,
+    };
+  }();
+  bool _ancheTelegram = false;
+  late Map<int, bool> _libero = _conta();
+
+  Map<int, bool> _conta() => {
+        for (final e in widget.episodi)
+          e.id: scaricabile(e,
+                  inCoda:
+                      DownloadQueue.instance.giaInCoda(widget.media.id, episodeId: e.id)) &&
+              (_ancheTelegram || !_suTelegram.contains(e.id)),
+      };
   late final List<int> _stagioni =
       (widget.episodi.map((e) => e.season).toSet().toList()..sort());
 
@@ -162,11 +185,19 @@ class _SceltaDownloadState extends State<_SceltaDownload> {
     final manga = widget.media.isManga;
     return AlertDialog(
       backgroundColor: NobuTheme.surface,
-      title: Text(t(manga
-          ? 'dl.choose.chapters'
-          : widget.media.isAudio
-              ? 'dl.choose.tracks'
-              : 'dl.choose.episodes')),
+      title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(t(manga
+            ? 'dl.choose.chapters'
+            : widget.media.isAudio
+                ? 'dl.choose.tracks'
+                : 'dl.choose.episodes')),
+        // Di chi: si apre anche dalle copertine del catalogo.
+        Text(widget.media.title,
+            key: const Key('scelta-titolo'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: NobuTheme.textDim, fontSize: 14)),
+      ]),
       contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
       content: SizedBox(
         width: 520,
@@ -193,6 +224,21 @@ class _SceltaDownloadState extends State<_SceltaDownload> {
               ),
             ]),
           ),
+          if (_suTelegram.isNotEmpty)
+            SwitchListTile(
+              key: const Key('scelta-anche-telegram'),
+              dense: true,
+              activeThumbColor: NobuTheme.gold,
+              title: Text(t('ontg.choose', {'n': _suTelegram.length})),
+              subtitle: Text(t('ontg.choose.desc'),
+                  style: const TextStyle(color: NobuTheme.textDim, fontSize: 12)),
+              value: _ancheTelegram,
+              onChanged: (v) => setState(() {
+                _ancheTelegram = v;
+                _libero = _conta();
+                if (!v) _scelti.removeAll(_suTelegram);
+              }),
+            ),
           const SizedBox(height: 6),
           Flexible(
             child: ListView(shrinkWrap: true, children: [
@@ -250,7 +296,12 @@ class _SceltaDownloadState extends State<_SceltaDownload> {
       onChanged: libero ? (v) => _metti([e], v ?? false) : null,
       title: Text('${e.episode}. $titolo', maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: !libero
-          ? Text(t(e.localPath.isNotEmpty ? 'dl.choose.have' : 'dl.choose.queued'),
+          ? Text(
+              t(e.localPath.isNotEmpty
+                  ? 'dl.choose.have'
+                  : DownloadQueue.instance.giaInCoda(widget.media.id, episodeId: e.id)
+                      ? 'dl.choose.queued'
+                      : 'ontg.badge'),
               style: const TextStyle(color: NobuTheme.textDim, fontSize: 12))
           : e.watched
               ? Text(t('filter.watched'),
@@ -437,7 +488,7 @@ class _DetailBody extends StatelessWidget {
                   // "tutto il manga" non e' un file.
                   if (m.isManga) {
                     return OutlinedButton.icon(
-                      onPressed: () => _scaricaTuttiGliEpisodi(context, m),
+                      onPressed: () => scegliPuntateDaScaricare(context, m),
                       icon: const Icon(Icons.download_rounded, size: 20),
                       label: Text(t('dl.choose.chapters')),
                     );
@@ -451,7 +502,7 @@ class _DetailBody extends StatelessWidget {
                   // pulsante restava spento per sempre dicendo "Scaricato".
                   if (m.hasEpisodes) {
                     return OutlinedButton.icon(
-                      onPressed: () => _scaricaTuttiGliEpisodi(context, m),
+                      onPressed: () => scegliPuntateDaScaricare(context, m),
                       icon: const Icon(Icons.download_rounded, size: 20),
                       label: Text(t(m.isAudio ? 'dl.choose.tracks' : 'dl.choose.episodes')),
                     );
@@ -461,9 +512,11 @@ class _DetailBody extends StatelessWidget {
                   return OutlinedButton.icon(
                     onPressed: gia
                         ? null
-                        : () {
+                        : () async {
+                            final avvisi = ScaffoldMessenger.of(context);
+                            if (!await confermaSeSuTelegram(context, repo, m)) return;
                             DownloadQueue.instance.aggiungi(m);
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            avvisi.showSnackBar(
                               SnackBar(content: Text(t('dl.queued'))),
                             );
                           },
@@ -502,6 +555,7 @@ class _DetailBody extends StatelessWidget {
             ),
           ],
         ),
+        RigaSuTelegram(media: m, repo: repo),
         if (m.inProgress) ...[
           const SizedBox(height: 20),
           ClipRRect(
@@ -1029,8 +1083,14 @@ class _EpisodesSectionState extends State<_EpisodesSection> {
                                 : 'dl.one'),
                         onPressed: fatto || inCoda
                             ? null
-                            : () => DownloadQueue.instance
-                                .aggiungi(widget.media, episodio: e),
+                            : () async {
+                                if (!await confermaSeSuTelegram(
+                                    context, widget.repo, widget.media,
+                                    puntata: e)) {
+                                  return;
+                                }
+                                DownloadQueue.instance.aggiungi(widget.media, episodio: e);
+                              },
                         icon: Icon(
                           fatto
                               ? Icons.download_done_rounded

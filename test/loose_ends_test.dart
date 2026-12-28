@@ -257,6 +257,29 @@ void main() {
       await finche(() => j.stato == DownloadStato.fatto, cosa: '(fatto dopo Riprova ora)');
     });
 
+    test('un film su un server spento si rimanda da solo, e gli altri scendono subito', () async {
+      coda
+        ..riposoSito = const Duration(minutes: 2)
+        ..rinviiServer = const [Duration(minutes: 30), Duration(hours: 3)]
+        ..scaricatorePerTest = (j, media, ep, onProgress) async {
+          if (j.titolo.endsWith('E1')) {
+            Downloader.instance.ultimoErrore = '${Downloader.serverSpento} (video: segmento 1/1100)';
+            return null;
+          }
+          return (File('${dir.path}/${j.id.replaceAll('|', '-')}.mp4')..writeAsBytesSync([1])).path;
+        };
+      for (final e in puntate) {
+        coda.aggiungi(anime, episodio: e);
+      }
+      await finche(() => coda.lavori.where((j) => j.stato == DownloadStato.fatto).length == 2,
+          cosa: '(gli altri due)');
+      final spento = coda.lavori.first;
+      expect(spento.rinviato, isTrue);
+      expect(spento.errore, Downloader.serverSpento);
+      expect(spento.nonPrimaDi!.difference(DateTime.now()).inMinutes, inInclusiveRange(29, 30));
+      expect(coda.lavori.where((j) => j.conProblemi), isEmpty);
+    });
+
     test('un errore che non e del sito non si rimanda', () async {
       coda.scaricatorePerTest =
           (j, media, ep, onProgress) async => throw const FormatException('file rovinato');

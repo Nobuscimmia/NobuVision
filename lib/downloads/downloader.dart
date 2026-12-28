@@ -506,6 +506,15 @@ class Downloader {
         diag('download: annullato');
         return null;
       }
+      // Il server non accetta connessioni: ffmpeg chiederebbe gli stessi pezzi
+      // allo stesso server, uno per uno, in silenzio. Il 24 e 25 dicembre 2026
+      // un solo film cosi' ha tenuto ferma per ore la coda di
+      // StreamingCommunity. I pezzi gia' arrivati restano: si riprende da li'.
+      if (diConnessione(esito)) {
+        diag('download: $serverSpento ($esito)');
+        ultimoErrore = '$serverSpento ($esito)';
+        return null;
+      }
       diag('download: a pezzi non e andata ($esito), provo con ffmpeg diretto');
 
       // 2. Diretto.
@@ -581,6 +590,22 @@ class Downloader {
   /// Quante volte di fila si riprova a ripartire dallo stesso punto senza
   /// aver scritto nemmeno un pezzo in piu', prima di arrendersi.
   static const ripreseAVuoto = 5;
+
+  /// Lo stesso, quando il server dei pezzi non accetta nemmeno la connessione
+  /// e di pezzi non ne ha dato nessuno: e' spento, e insistere tiene solo
+  /// fermi gli altri film in coda.
+  static const ripreseServerSpento = 2;
+
+  /// Come comincia [ultimoErrore] quando a non rispondere e' il server del
+  /// video (il sito invece si'): la coda rimanda il titolo e va avanti.
+  static const serverSpento = 'il server del video non risponde';
+
+  /// Un errore di connessione, non un «no» del server. Pura.
+  static bool diConnessione(String errore) =>
+      errore.contains('SocketException') ||
+      errore.contains('ClientException') ||
+      errore.contains('HandshakeException') ||
+      errore.contains('il sito non risponde');
 
   /// Quanto si aspetta prima di una ripresa (cresce a ogni tentativo a vuoto).
   Duration attesaRipresa = const Duration(seconds: 5);
@@ -795,7 +820,8 @@ class Downloader {
       if (errore == 'annullato') return errore;
       aVuoto = arrivati > da ? 0 : aVuoto + 1;
       da = arrivati;
-      if (aVuoto >= ripreseAVuoto) return '$dove: $errore';
+      final spento = da == 0 && diConnessione(errore);
+      if (aVuoto >= (spento ? ripreseServerSpento : ripreseAVuoto)) return '$dove: $errore';
       diag('download: $dove fermo a $da/$totale ($errore), '
           'chiedo indirizzi freschi e riprendo da li');
       // Con calma: se il sito sta rifiutando, insistere subito peggiora.

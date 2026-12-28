@@ -12,7 +12,7 @@ scritto in Flutter per Windows e Android.
 
 [**⬇ Scarica per Windows e Android**](../../releases/latest) · [Come si installa](#scaricare-e-installare)
 
-![Versione](https://img.shields.io/badge/versione-0.4.16-E8B84A)
+![Versione](https://img.shields.io/badge/versione-0.4.21-E8B84A)
 ![Flutter](https://img.shields.io/badge/Flutter-3.44-02569B?logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.12-0175C2?logo=dart&logoColor=white)
 ![Piattaforme](https://img.shields.io/badge/piattaforme-Windows%20%7C%20Android%20%7C%20Android%20TV-444)
@@ -83,8 +83,10 @@ L'ultima versione si scarica dalla pagina **[Releases](../../releases/latest)**.
    e segui la procedura (in italiano o in inglese).
 4. Apri **NobuVision** dal menu Start o dall'icona sul desktop.
 
-Per aggiornare basta lanciare il nuovo installer sopra il vecchio: libreria,
-profili e impostazioni restano. Per disinstallare usa *Impostazioni → App*
+Dalla 0.4.21 l'app avvisa da sola quando esce una versione nuova, la scarica e
+la installa (a mano: **Impostazioni → Informazioni → Cerca aggiornamenti**).
+Chi ha una versione precedente lancia il nuovo installer sopra il vecchio:
+libreria, profili e impostazioni restano. Per disinstallare usa *Impostazioni → App*
 di Windows.
 
 ### Android 7.0 o successivo / Android TV

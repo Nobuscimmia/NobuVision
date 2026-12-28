@@ -351,6 +351,17 @@ class DownloadQueue extends ChangeNotifier {
   /// benissimo. Un sito che non da' un file, quasi sempre, lo da' piu' tardi.
   List<Duration> rinviiSito = const [Duration(minutes: 10), Duration(hours: 1)];
 
+  /// Lo stesso, quando il sito c'e' ma e' spento il server su cui sta QUESTO
+  /// video: puo' restarlo per un giorno intero, e intanto gli altri titoli
+  /// (che stanno altrove) scendono.
+  List<Duration> rinviiServer = const [
+    Duration(minutes: 30),
+    Duration(hours: 3),
+    Duration(hours: 12),
+    Duration(hours: 24),
+    Duration(hours: 24),
+  ];
+
   /// Dopo che un sito ha risposto a vuoto, per quanto non gli si chiede
   /// altro. Senza, in quei minuti si proverebbero (e rimanderebbero) uno dopo
   /// l'altro tutti i suoi file in coda: richieste inutili a un sito che in
@@ -379,9 +390,10 @@ class DownloadQueue extends ChangeNotifier {
 
   /// [j] non e' riuscito perche' il sito non ha dato il file: se ha ancora
   /// rinvii, torna in coda per dopo (true). Gli altri lavori vanno avanti.
-  bool _rinvia(DownloadJob j, String perche) {
+  bool _rinvia(DownloadJob j, String perche, {bool soloIlServer = false}) {
     if (j.daAnnullare) return false;
-    if (j.sito.isNotEmpty && riposoSito > Duration.zero) {
+    final rinviiSito = soloIlServer ? rinviiServer : this.rinviiSito;
+    if (!soloIlServer && j.sito.isNotEmpty && riposoSito > Duration.zero) {
       _sitoRiposaFino[j.sito] = adessoSono().add(riposoSito);
     }
     if (j.rinvii >= rinviiSito.length) {
@@ -699,6 +711,20 @@ class DownloadQueue extends ChangeNotifier {
             j.stato == DownloadStato.fatto));
   }
 
+  /// Il lavoro in coda (o gia' finito) che risponde a [quale]: quelli falliti
+  /// non contano, si possono rimettere.
+  DownloadJob? lavoroDi(bool Function(DownloadJob) quale) {
+    for (final j in _coda) {
+      if ((j.inAttesa ||
+              j.stato == DownloadStato.uploadFallito ||
+              j.stato == DownloadStato.fatto) &&
+          quale(j)) {
+        return j;
+      }
+    }
+    return null;
+  }
+
   /// Mette in coda un titolo (o un suo episodio).
   ///
   /// [chatId] e [elimina] valgono solo per questo lavoro (un dump); senza, si
@@ -829,6 +855,25 @@ class DownloadQueue extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Toglie in un colpo i lavori non partiti che rispondono a [quali], senza
+  /// avvisare nessuno: chi chiama rifa' i suoi conti. Ritorna quelli tolti.
+  /// (Uno per uno, con mille puntate, si riscriverebbe il file mille volte.)
+  List<DownloadJob> togliNonPartiti(bool Function(DownloadJob) quali) {
+    final tolti = [
+      for (final j in _coda)
+        if (!j.attivo &&
+            (j.stato == DownloadStato.inCoda || j.stato == DownloadStato.fallito) &&
+            quali(j))
+          j
+    ];
+    if (tolti.isEmpty) return tolti;
+    final via = tolti.toSet();
+    _coda.removeWhere(via.contains);
+    _salva();
+    notifyListeners();
+    return tolti;
+  }
+
   /// Riprova un lavoro andato male. Se il file e' gia' sceso e mancava solo il
   /// caricamento, si rifa' solo quello.
   ///
@@ -948,11 +993,16 @@ class DownloadQueue extends ChangeNotifier {
     try {
       // Dei finiti si tengono gli ultimi: un dump ne produce a migliaia.
       // Quelli col file ancora da caricare no, non si dimenticano: il file
-      // resterebbe sul disco senza che nessuno lo sappia piu'.
+      // resterebbe sul disco senza che nessuno lo sappia piu'. E nemmeno
+      // quelli messi A MANO e non riusciti: i falliti di un dump se li
+      // ricorda il dump, questi no — coi dump attivi sparivano nel giro di
+      // 300 file, e chi li aveva chiesti non lo veniva mai a sapere.
       final finiti = _coda.where((j) => !j.inAttesa).toList();
       if (finiti.length > 300) {
         final daTogliere =
-            finiti.take(finiti.length - 300).where((j) => !_daCaricare(j)).toSet();
+            finiti.take(finiti.length - 300).where((j) =>
+                !_daCaricare(j) && !(j.dumpId.isEmpty && j.stato == DownloadStato.fallito))
+            .toSet();
         _coda.removeWhere(daTogliere.contains);
       }
       final tmp = File('$f.tmp');
@@ -1148,6 +1198,10 @@ class DownloadQueue extends ChangeNotifier {
       }
       if (percorso == null) {
         if (j.stato == DownloadStato.inCorso && !await _colpaDellaRete(j)) {
+          if (perche.startsWith(Downloader.serverSpento) &&
+              _rinvia(j, Downloader.serverSpento, soloIlServer: true)) {
+            return;
+          }
           _chiudi(j,
               j.daAnnullare ? DownloadStato.annullato : DownloadStato.fallito,
               errore: j.daAnnullare ? '' : perche);
@@ -1362,8 +1416,13 @@ class DownloadQueue extends ChangeNotifier {
     // (serie accodata senza indicarlo) il file va registrato su QUELLA riga.
     await repo.segnaScaricato(media.id, percorso, episodeId: episodeId);
 
-    final canale =
-        j.chatId ?? (_destinazione() == 'telegram' ? _canaleUpload() : null);
+    // Quello che si scarica DA un canale e' gia' su Telegram: ricaricarlo ne
+    // farebbe un doppione. Chi lo scarica lo vuole qui, per quando manca la
+    // rete.
+    final canale = j.chatId ??
+        (_destinazione() == 'telegram' && media.sourceType != 'tg'
+            ? _canaleUpload()
+            : null);
     if (canale == null) {
       _chiudi(j, DownloadStato.fatto);
       return;

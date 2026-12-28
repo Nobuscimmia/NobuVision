@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
+    <!-- Aprire l'installazione di una versione nuova scaricata dall'app.
+         Installa sempre Android, dopo il si' dell'utente. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+
     <!-- Android TV: si dichiara il supporto leanback SENZA richiederlo, così
          lo stesso APK gira anche su telefoni e tablet. Il touchscreen va
          dichiarato non necessario, altrimenti le TV non vedono l'app. -->
@@ -52,6 +56,15 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
         </activity>
+        <provider
+            android:name=".AggiornamentiProvider"
+            android:authorities="${applicationId}.aggiornamenti"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/aggiornamenti_paths"/>
+        </provider>
         <!-- Vedi LavoroService.kt. stopWithTask: tolta l'app dalle recenti,
              il servizio se ne va con lei (Dart non c'e' piu'). -->
         <service

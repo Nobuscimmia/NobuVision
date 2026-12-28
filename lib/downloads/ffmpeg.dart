@@ -307,6 +307,9 @@ class Ffmpeg {
     _cercato = true;
   }
 
+  /// Solo per i test: si torna a cercare quello vero.
+  void dimentica() => _cercato = false;
+
   /// Dove sta ffmpeg, o null. La ricerca si fa una volta.
   Future<String?> trova() async {
     if (_cercato) return _percorso;
@@ -457,7 +460,8 @@ class Ffmpeg {
               picky: picky,
               only: only),
           onProgress,
-          interrotto);
+          interrotto,
+          fermoDopo: pazienza);
       if (esito == null) return null;
       if (esito == 'annullato') return esito;
       if (picky && esito.toLowerCase().contains('extension_picky')) continue;
@@ -466,8 +470,15 @@ class Ffmpeg {
     return 'ffmpeg';
   }
 
+  /// Quanto puo' stare un flusso senza andare avanti prima di chiuderlo.
+  Duration pazienza = const Duration(minutes: 3);
+
+  /// [fermoDopo]: se per tanto tempo non avanza ne' il video ne' il file, lo si
+  /// chiude. Solo per chi racconta il suo avanzamento (`-progress`): da un
+  /// server muto ffmpeg aspetta un pezzo dopo l'altro, per ore.
   Future<String?> _esegui(String ff, List<String> args,
-      void Function(FfProgress)? onProgress, bool Function()? interrotto) async {
+      void Function(FfProgress)? onProgress, bool Function()? interrotto,
+      {Duration? fermoDopo}) async {
     final proc = await Process.start(ff, args);
     // Deve morire CON l'app. Senza, chiudendo NobuVision (o aggiornandola) a
     // meta' scarico ffmpeg restava vivo da solo e continuava a scaricare il
@@ -476,8 +487,14 @@ class Ffmpeg {
     legaAllApp(proc.pid);
     final errori = StringBuffer();
     final lettore = FfProgressParser();
-    var annullato = false;
+    var annullato = false, fermo = false;
+    final daUltimo = Stopwatch()..start();
+    (Duration, int)? ultimo;
     final guardia = Timer.periodic(const Duration(milliseconds: 400), (_) {
+      if (!annullato && !fermo && fermoDopo != null && daUltimo.elapsed > fermoDopo) {
+        fermo = true;
+        proc.kill();
+      }
       if (!annullato && (interrotto?.call() ?? false)) {
         annullato = true;
         proc.kill();
@@ -490,11 +507,17 @@ class Ffmpeg {
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())) {
       final stato = lettore.riga(riga);
-      if (stato != null) onProgress?.call(stato);
+      if (stato == null) continue;
+      if (ultimo != (stato.time, stato.bytes)) {
+        ultimo = (stato.time, stato.bytes);
+        daUltimo.reset();
+      }
+      onProgress?.call(stato);
     }
     final codice = await proc.exitCode;
     guardia.cancel();
     if (annullato) return 'annullato';
+    if (fermo) return 'il flusso non va avanti';
     if (codice == 0) return null;
     final testo = errori.toString().trim();
     return testo.isEmpty ? 'ffmpeg ha dato errore $codice' : testo.split('\n').last.trim();

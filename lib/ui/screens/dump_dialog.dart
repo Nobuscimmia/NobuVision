@@ -17,9 +17,11 @@ import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../downloads/ffmpeg.dart';
 import '../../dump/dump.dart';
+import '../../dump/lingua.dart';
 import '../../sources/registry.dart';
 import '../../sources/telegram/telegram_service.dart';
 import '../widgets/channel_picker.dart';
+import '../widgets/lingua_anime.dart';
 
 /// Le fonti da cui si puo' fare un dump: quelle che hanno un catalogo da
 /// sfogliare o una ricerca. Telegram e i file locali no: sono gia' a casa.
@@ -108,6 +110,10 @@ class _DumpDialogState extends State<_DumpDialog> {
   /// appena messi in catalogo.
   bool _soloRecenti = true;
 
+  /// Italiano o giapponese, per i siti che hanno tutte e due le versioni.
+  LinguaAnime _lingua = LinguaAnime.italiano;
+  bool _completa = true;
+
   bool get _auto => widget.automatico;
 
   @override
@@ -178,6 +184,8 @@ class _DumpDialogState extends State<_DumpDialog> {
       ogniOre: _ore,
       partenza: _partenza,
       annoMinimo: _auto && _soloRecenti ? DateTime.now().year - 1 : 0,
+      lingua: _lingua,
+      completa: _completa,
     );
     Navigator.of(context).pop(d);
   }
@@ -269,6 +277,19 @@ class _DumpDialogState extends State<_DumpDialog> {
                   child: Text(t('dump.filters', {'f': filtri}),
                       style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5)),
                 ),
+              if (f != null && f.dueLingue) ...[
+                const SizedBox(height: 14),
+                _etichetta(t('dump.lang')),
+                SceltaLinguaAnime(
+                  lingua: _lingua,
+                  completa: _completa,
+                  automatico: _auto,
+                  onChanged: (l, c) => setState(() {
+                    _lingua = l;
+                    _completa = c;
+                  }),
+                ),
+              ],
               const SizedBox(height: 14),
               _etichetta(t('dump.channel')),
               Row(

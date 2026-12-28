@@ -3,7 +3,7 @@
 ; Prima serve la build:  flutter build windows --release
 
 #define MyAppName "NobuVision"
-#define MyAppVersion "0.4.16"
+#define MyAppVersion "0.4.21"
 #define MyAppPublisher "Nobuscimmia"
 #define MyAppExeName "nobuvision.exe"
 ; Radice del progetto (percorsi assoluti: l'installer si compila da qualsiasi cwd).
@@ -63,3 +63,6 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+; Aggiornamento partito dall'app (/SILENT): finito, la riapre da sola, con
+; l'utente di prima e non da amministratore.
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent runasoriginaluser

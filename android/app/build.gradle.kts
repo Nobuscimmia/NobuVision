@@ -40,6 +40,11 @@ kotlin {
     }
 }
 
+dependencies {
+    // FileProvider: per aprire l'APK di un aggiornamento scaricato dall'app.
+    implementation("androidx.core:core:1.13.1")
+}
+
 flutter {
     source = "../.."
 }

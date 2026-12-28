@@ -25,10 +25,12 @@ import '../../core/diag.dart';
 import '../../core/paths.dart';
 import '../../data/db/database.dart';
 import '../../data/repository.dart';
+import '../../metadata/metadata_service.dart';
 import '../../requests/requests_bot.dart';
 import '../scanned.dart';
 import 'channel_admin.dart';
 import 'channel_context.dart';
+import 'doppioni.dart';
 import 'indexer.dart';
 import 'musica.dart';
 import 'tdlib.dart';
@@ -65,6 +67,9 @@ class LiveChannels {
 
   void init(MediaRepository repo) {
     _repo = repo;
+    // I doppioni entrati con le versioni di prima.
+    unawaited(sistemaDoppioni(repo, arricchisci: MetadataService.instance.enrich)
+        .then<void>((_) {}, onError: (Object e) => diag('doppioni: non sistemati ($e)')));
     TelegramService.instance.addListener(_telegramCambiato);
     _telegramCambiato();
     // Rete di sicurezza: gli avvisi dal vivo di Telegram possono mancare (PC
@@ -409,6 +414,9 @@ class LiveChannels {
         for (final m in messaggi) {
           final id = (m['id'] as num).toInt();
           da = id;
+          // Quello che questa app sta ancora caricando entrera' col suo numero
+          // vero: leggerlo adesso vuol dire vederlo due volte.
+          if (TelegramService.inViaggio(m)) continue;
           if (id > massimo) massimo = id;
           final vecchio = id <= ultimoVisto;
           if (vecchio) {

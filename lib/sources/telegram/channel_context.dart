@@ -448,7 +448,7 @@ List<TgWork> classifyChannel(
       final vicina = primaDelFile
           ? _schedaIndietro(ordinati, i, maxFile: 3)
           : _schedaAvanti(ordinati, i, maxFile: 3);
-      if (vicina != null) {
+      if (vicina != null && !_dichiaraAltro(f, vicina)) {
         risultati.add(_Classificato(f, vicina, ClassifyMethod.schedaVicina));
         continue;
       }
@@ -489,6 +489,20 @@ bool _nomeSignificativo(String t) {
           RegExp(r'(video|vid|file|episodio|episode|puntata|ep|stagione|season|parte|part|senza titolo)'),
           ' ');
   return seriesKey(nudo).length >= 3;
+}
+
+final _nomeCompleto = RegExp(r'^(.+?)\s*\(((?:19|20)\d{2})\)\s*\.\w{2,4}$');
+
+/// Il file si chiama «Titolo (anno).mp4» — e' cosi' che li nomina l'app — e
+/// la scheda ACCANTO e' di un altro film: due caricamenti insieme mettono la
+/// scheda del secondo prima del file del primo. Se risponde a una scheda che
+/// non si e' riusciti a leggere, a maggior ragione non e' quella accanto.
+bool _dichiaraAltro(TgFile f, TgCard scheda) {
+  final m = _nomeCompleto.firstMatch(f.fileName.trim());
+  if (m == null || sameTitle(m.group(1)!, scheda.title)) return false;
+  if (f.replyTo != 0) return true;
+  final anno = scheda.year;
+  return anno != null && (anno - int.parse(m.group(2)!)).abs() > 1;
 }
 
 TgCard? _schedaIndietro(List<TgEntry> o, int i, {required int maxFile}) {

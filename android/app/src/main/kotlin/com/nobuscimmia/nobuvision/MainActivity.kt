@@ -11,10 +11,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /// Due ponti verso Dart:
 ///  - `nobuvision/device`: se stiamo girando su un televisore (serve ad
@@ -39,6 +41,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "isTv" -> result.success(isTelevision())
+                    "installaApk" ->
+                        result.success(installaApk(call.argument<String>("percorso") ?: ""))
                     else -> result.notImplemented()
                 }
             }
@@ -185,6 +189,26 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         LavoroService.istanza?.ferma()
         super.onDestroy()
+    }
+
+    /// Apre l'installazione di Android con l'APK scaricato e controllato da
+    /// Dart. Se manca il permesso «app sconosciute», e' Android a chiederlo.
+    /// Rende "" se si e' aperta, altrimenti il perche'.
+    private fun installaApk(percorso: String): String {
+        return try {
+            val uri = FileProvider.getUriForFile(
+                this, "$packageName.aggiornamenti", File(percorso),
+            )
+            startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+            )
+            ""
+        } catch (e: Exception) {
+            e.toString()
+        }
     }
 
     private fun isTelevision(): Boolean {

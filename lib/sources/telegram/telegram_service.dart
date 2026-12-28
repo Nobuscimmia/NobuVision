@@ -446,6 +446,7 @@ class TelegramService extends ChangeNotifier {
         for (final m in messaggi.cast<Map<String, dynamic>>()) {
           da = m['id'] as int;
           letti++;
+          if (inViaggio(m)) continue;
           final media = mediaDaMessaggio(m);
           if (media != null) {
             trovati.add(media);
@@ -467,6 +468,10 @@ class TelegramService extends ChangeNotifier {
   /// L'ultima [leggiCronologia] e' arrivata in fondo? No = Telegram ha smesso
   /// di rispondere a meta'.
   bool letturaIntera = true;
+
+  /// Il messaggio sta ancora salendo, o non e' mai arrivato: ha un numero
+  /// provvisorio e lo vede solo questa app. Non e' un file del canale.
+  static bool inViaggio(Map<String, dynamic> m) => m['sending_state'] != null;
 
   /// Estrae il file da un messaggio, se ne contiene uno utile.
   /// Pubblica e senza stato: e' la parte che conviene provare nei test.
@@ -742,8 +747,8 @@ class TelegramService extends ChangeNotifier {
 
   /// Stato di un file. Se TDLib ne ha gia' mandato notizia si usa quella,
   /// altrimenti si chiede.
-  Future<Map<String, dynamic>?> infoFile(int fileId) async {
-    final noto = _fileNoti[fileId];
+  Future<Map<String, dynamic>?> infoFile(int fileId, {bool fresco = false}) async {
+    final noto = fresco ? null : _fileNoti[fileId];
     if (noto != null) return noto;
     final c = _client;
     if (c == null) return null;

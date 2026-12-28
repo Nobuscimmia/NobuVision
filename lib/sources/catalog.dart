@@ -97,6 +97,9 @@ class StreamingCommunitySource extends MediaSource {
   @override
   bool get browsable => true;
 
+  @override
+  int? get pagineMassime => StreamingCommunityScraper.instance.pagineMassime;
+
   /// L'archivio del sito sa filtrare per anno di uscita.
   @override
   bool get filtraPerAnno => true;
@@ -127,6 +130,9 @@ class StreamingCommunitySource extends MediaSource {
             if (t.year != null) '${t.year}',
             if (t.rating != null) '★ ${t.rating}',
           ].join(' · '),
+          tipo: t.kind == 'movie' ? 'movie' : 'series',
+          anno: t.kind == 'movie' ? t.year ?? 0 : 0,
+          ultimoAnno: t.kind == 'movie' ? 0 : t.year ?? 0,
           add: (repo) =>
               StreamingCommunityScraper.instance.addToLibrary(repo, t),
         ),
@@ -240,9 +246,21 @@ class AnimeSaturnSource extends MediaSource {
           // Su AnimeSaturn la pagina doppiata ha "(ITA)" nel nome; le altre
           // sono in giapponese coi sottotitoli.
           lingua: a.title.contains('(ITA)') ? 'ITA' : 'SUB ITA',
+          chiave: 'as|${AnimeSaturnScraper.refForAnime(a)}',
+          tipo: SourceResult.video,
+          dueLingue: true,
           add: (repo) => AnimeSaturnScraper.instance.addToLibrary(repo, a),
         ),
     ];
+  }
+
+  @override
+  bool get dueLingue => true;
+
+  @override
+  Future<SourceResult?> altraLingua(String titolo) async {
+    final a = await AnimeSaturnScraper.instance.altraVersione(titolo);
+    return a == null ? null : _risultatiAs([a]).single;
   }
 
   static String _sottotitoloAs(AsAnime a) {
@@ -341,6 +359,9 @@ class AnimeUnitySource extends MediaSource {
             if (a.year != null) '${a.year}',
           ].join(' · '),
           lingua: a.title.contains('(ITA)') ? 'ITA' : 'SUB ITA',
+          tipo: SourceResult.video,
+          anno: a.year ?? 0,
+          dueLingue: true,
           add: (repo) => AnimeUnityScraper.instance.addToLibrary(repo, a),
         ),
     ];
@@ -488,6 +509,7 @@ class MangaWorldSource extends MediaSource {
           posterUrl: m.posterUrl,
           emoji: '📖',
           subtitle: 'Manga',
+          tipo: 'manga',
           add: (repo) => MangaWorldScraper.instance.addToLibrary(repo, m),
         ),
     ];

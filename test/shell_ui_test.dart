@@ -71,7 +71,8 @@ void main() {
     await prepara(tester, const Size(1400, 900));
     // In cima, le novita' piu' recenti (la lista e' lunga: quelle sotto si
     // costruiscono solo scorrendo, quindi qui si guardano le prime).
-    expect(find.text('La musica dei canali, per artista e album'), findsOneWidget);
+    expect(find.text('Scarica più titoli insieme'), findsOneWidget);
+    expect(find.text('Scarica direttamente dalla copertina'), findsOneWidget);
     expect(state.seenVersion, AppState.appVersion);
 
     // Quelle di prima restano, piu' giu'.

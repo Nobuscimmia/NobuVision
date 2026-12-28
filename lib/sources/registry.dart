@@ -70,6 +70,24 @@ class SourceResult {
   /// (UHDMovies) la dicono; i flussi HLS no.
   final int dimensione;
 
+  /// Come il titolo si chiamera' in libreria (`sourceType|sourceRef`), se la
+  /// fonte lo sa gia' prima di aggiungerlo. Vuoto se no.
+  final String chiave;
+
+  /// Che cos'e', come in libreria (`movie`, `series`, `anime`, `manga`),
+  /// oppure [video] se la fonte non distingue un film da una serie. Vuoto = la
+  /// fonte non lo dice: allora non si cerca fra i titoli gia' su Telegram.
+  final String tipo;
+  static const video = 'video';
+
+  /// L'anno di uscita (0 = non si sa). [ultimoAnno] e' un'altra cosa: di certe
+  /// serie il sito dice solo quando e' andata in onda l'ultima puntata.
+  final int anno;
+  final int ultimoAnno;
+
+  /// La fonte tiene l'edizione doppiata in una scheda a parte, con «(ITA)».
+  final bool dueLingue;
+
   const SourceResult({
     required this.title,
     required this.posterUrl,
@@ -79,6 +97,11 @@ class SourceResult {
     this.lingua = '',
     this.qualita = '',
     this.dimensione = 0,
+    this.chiave = '',
+    this.tipo = '',
+    this.anno = 0,
+    this.ultimoAnno = 0,
+    this.dueLingue = false,
   });
 }
 
@@ -147,6 +170,11 @@ abstract class MediaSource {
   /// Serve alla sezione Catalogo.
   bool get browsable => false;
 
+  /// Quante pagine di uno stesso elenco il sito lascia vedere, se ha un tetto
+  /// (null = non se ne conosce): chi arriva li' non ha finito il sito, ha
+  /// finito quell'elenco, e va detto.
+  int? get pagineMassime => null;
+
   /// Se il catalogo si sa filtrare per anno di uscita.
   ///
   /// Lo sanno fare in pochi (StreamingCommunity). Le chip dell'anno compaiono solo dove
@@ -175,6 +203,14 @@ abstract class MediaSource {
     int? anno,
   }) async =>
       const [];
+
+  /// La fonte tiene lo stesso titolo in due schede, una doppiata in italiano
+  /// («Nome (ITA)») e una in giapponese coi sottotitoli («Nome»).
+  bool get dueLingue => false;
+
+  /// L'altra scheda dello stesso titolo, o null se non c'e'. Se il sito non
+  /// risponde lancia: «non lo so» non e' «non c'e'».
+  Future<SourceResult?> altraLingua(String titolo) async => null;
 
   /// Cosa dare in pasto al player. `null` se non riproducibile.
   Future<PlayTarget?> resolve(MediaItem media, Episode? episode) async => null;

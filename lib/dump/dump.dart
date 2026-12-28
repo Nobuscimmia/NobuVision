@@ -30,6 +30,7 @@ import '../core/diag.dart';
 import '../core/paths.dart';
 import '../data/models.dart';
 import 'arrivi.dart';
+import 'lingua.dart';
 import '../data/repository.dart';
 import '../downloads/download_queue.dart';
 import '../downloads/downloader.dart';
@@ -71,6 +72,15 @@ class DumpTitolo {
   /// Quante volte il dump l'ha riprovato DA SOLO dopo una pausa. Dopo due
   /// non insiste (il video sul sito non c'e'): resta da riprovare a mano.
   int giri = 0;
+
+  /// Il nome dell'altra versione dello stesso anime (ITA / giapponese) che si
+  /// e' lasciata sul sito: la riga offre di prendere anche quella. Per un
+  /// titolo saltato per la lingua e' il suo stesso nome.
+  String altra = '';
+
+  /// Di questa versione si sono prese solo le puntate DOPO questa, perche'
+  /// fin li' c'e' l'altra lingua (0 = tutte).
+  int dopo = 0;
 
   DumpTitolo({
     required this.chiave,
@@ -120,6 +130,8 @@ class DumpTitolo {
         if (nuovo) 'new': true,
         if (nota.isNotEmpty) 'nota': nota,
         if (giri > 0) 'giri': giri,
+        if (altra.isNotEmpty) 'alt': altra,
+        if (dopo > 0) 'dopo': dopo,
       };
 
   static DumpTitolo fromJson(Map<String, dynamic> j) => DumpTitolo(
@@ -145,7 +157,10 @@ class DumpTitolo {
         },
         nuovo: j['new'] as bool? ?? false,
         nota: j['nota'] as String? ?? '',
-      )..giri = (j['giri'] as num?)?.toInt() ?? 0;
+      )
+        ..giri = (j['giri'] as num?)?.toInt() ?? 0
+        ..altra = j['alt'] as String? ?? ''
+        ..dopo = (j['dopo'] as num?)?.toInt() ?? 0;
 }
 
 /// Una serie che un canale automatico tiene d'occhio: cosa serve per
@@ -263,6 +278,15 @@ class DumpPlan {
   /// Le serie caricate, da tenere d'occhio: chiave dell'opera → cosa si sa.
   final Map<String, SerieSeguita> serie;
 
+  /// Un anime che c'e' sia in italiano sia in giapponese: quale prendere.
+  /// Conta solo per le fonti con [MediaSource.dueLingue].
+  LinguaAnime lingua;
+
+  /// Se il doppiaggio si ferma prima (One Piece: 958 puntate in italiano su
+  /// 1180), prendere le altre in giapponese. Un canale automatico non lo fa:
+  /// le puntate doppiate escono settimane dopo, e finirebbero doppie.
+  bool completa;
+
   DumpPlan({
     required this.id,
     required this.sourceId,
@@ -290,13 +314,16 @@ class DumpPlan {
     this.prossimoControllo,
     Set<String>? visti,
     Map<String, SerieSeguita>? serie,
+    this.lingua = LinguaAnime.italiano,
+    this.completa = true,
   })  : elenco = elenco ?? [],
         creato = creato ?? DateTime.now(),
         visti = visti ?? <String>{},
         serie = serie ?? {};
 
   /// Titoli davvero presi (i saltati non contano per il limite).
-  int get presi => elenco.where((t) => t.totali > 0).length;
+  /// (Le puntate che completano una serie gia' presa non sono un titolo in piu'.)
+  int get presi => elenco.where((t) => t.totali > 0 && t.dopo == 0).length;
   int get fatti => elenco.where((t) => t.stato == DumpTitoloStato.fatto).length;
   int get conErrori =>
       elenco.where((t) => t.stato == DumpTitoloStato.conErrori).length;
@@ -324,6 +351,8 @@ class DumpPlan {
         if (riprovaAlle != null) 'ri': riprovaAlle!.millisecondsSinceEpoch,
         if (tentativi > 0) 'tent': tentativi,
         'il': creato.millisecondsSinceEpoch,
+        if (lingua != LinguaAnime.italiano) 'lin': lingua.name,
+        if (!completa) 'cmp': false,
         'elenco': [for (final t in elenco) t.toJson()],
         if (continuo) ...{
           'auto': true,
@@ -376,6 +405,8 @@ class DumpPlan {
         visti: {...((j['visti'] as List?) ?? const []).cast<String>()},
         serie: ((j['serie'] as Map?) ?? const {}).map((k, v) => MapEntry(
             '$k', SerieSeguita.fromJson((v as Map).cast<String, dynamic>()))),
+        lingua: LinguaAnime.da(j['lin']),
+        completa: j['cmp'] as bool? ?? true,
       )
         ..riprovaAlle = j['ri'] == null
             ? null
@@ -482,6 +513,8 @@ class DumpManager extends ChangeNotifier {
     int ogniOre = 6,
     int partenza = 0,
     int annoMinimo = 0,
+    LinguaAnime lingua = LinguaAnime.italiano,
+    bool completa = true,
   }) {
     final d = DumpPlan(
       id: 'd${DateTime.now().millisecondsSinceEpoch}',
@@ -500,12 +533,23 @@ class DumpManager extends ChangeNotifier {
       ogniOre: ogniOre < 1 ? 1 : ogniOre,
       partenza: partenza,
       annoMinimo: continuo ? annoMinimo : 0,
+      lingua: lingua,
+      completa: completa,
     );
     _piani.add(d);
     _salva();
     notifyListeners();
     unawaited(_giro());
     return d;
+  }
+
+  /// Cambia la lingua di un dump gia' avviato: vale dal prossimo titolo.
+  void cambiaLingua(DumpPlan d, LinguaAnime lingua, {bool? completa}) {
+    d
+      ..lingua = lingua
+      ..completa = completa ?? d.completa;
+    _salva();
+    notifyListeners();
   }
 
   void pausa(DumpPlan d) {
@@ -855,6 +899,10 @@ class DumpManager extends ChangeNotifier {
     }
   }
 
+  /// Finito perche' il sito non fa vedere altro di quell'elenco.
+  /// E' una chiave di traduzione, come quelle sulla lingua.
+  static const notaTetto = 'dump.sitelimit';
+
   /// Un passo di un dump normale. true se ha fatto qualcosa.
   Future<bool> _passo(DumpPlan d) async {
     if (_inRecupero.contains(d.id)) return false;
@@ -864,7 +912,9 @@ class DumpManager extends ChangeNotifier {
     // in corso: tocca aspettare.
     if (inSospeso >= inAnticipo || (basta && inSospeso > 0)) return false;
     if (basta) {
-      _chiudi(d, DumpStato.finito);
+      final tetto = fonte(d.sourceId)?.pagineMassime;
+      _chiudi(d, DumpStato.finito,
+          nota: tetto != null && d.pagina > tetto ? notaTetto : '');
       return true;
     }
     final prossimo = await _prossimo(d);
@@ -982,7 +1032,7 @@ class DumpManager extends ChangeNotifier {
         d.visti.add(chiave);
         if (d.pagina > (d.avviato ? pagineControllo : paginePrimoControllo)) {
           c.catalogoFatto = true;
-          c.serie = d.serie.keys.toList().reversed.take(serieAControllo).toList();
+          c.serie = _daRicontrollare(d);
         }
         return true;
       }
@@ -1007,12 +1057,12 @@ class DumpManager extends ChangeNotifier {
       }
       if (c.catalogoFatto) {
         // Poi le serie gia' caricate: ci sono puntate nuove?
-        c.serie = d.serie.keys.toList().reversed.take(serieAControllo).toList();
+        c.serie = _daRicontrollare(d);
       }
       return true;
     }
 
-    c.serie ??= d.serie.keys.toList().reversed.take(serieAControllo).toList();
+    c.serie ??= _daRicontrollare(d);
     if (c.serie!.isNotEmpty) {
       await _controllaSerie(d, c.serie!.removeLast());
       await Future.delayed(pausaFraPagine);
@@ -1043,6 +1093,7 @@ class DumpManager extends ChangeNotifier {
     if (repo == null || s == null || taglio <= 0) return;
     // Ha ancora puntate in coda da prima: si guarda al prossimo giro.
     if (d.elenco.any((t) => t.chiave == chiave && !t.chiuso)) return;
+    if (_seguitaNellAltra(d, chiave, s)) return;
     try {
       final prima = await repo.ultimoIdTitolo();
       final libreria = await repo.ensureLibrary(
@@ -1142,7 +1193,8 @@ class DumpManager extends ChangeNotifier {
         if (pagina == null || d.stato != DumpStato.attivo) return null;
         if (pagina.isEmpty) return null; // fine del catalogo
         final tutteViste = d.indice == 0 &&
-            pagina.every((r) => d.elenco.any((t) => t.titolo == r.title));
+            pagina.every((r) =>
+                d.elenco.any((t) => t.titolo == r.title || t.altra == r.title));
         if (tutteViste) {
           if (++doppioni >= 3) return null;
         } else {
@@ -1199,30 +1251,271 @@ class DumpManager extends ChangeNotifier {
     }
   }
 
-  /// Prende in mano un titolo: lo aggiunge, lo arricchisce, lo mette in coda.
+  /// Prende in mano un titolo del catalogo. Se c'e' in due lingue prende
+  /// quella voluta, che puo' non essere quella capitata.
   Future<bool> _prendi(DumpPlan d, SourceResult r) async {
+    if (_repo == null) return false;
+    try {
+      final s = fonte(d.sourceId);
+      if (s == null || !s.dueLingue || d.lingua == LinguaAnime.tutte) {
+        return (await _metti(d, r)).ok;
+      }
+      // L'altra versione l'ha gia' presa questo dump al posto di questa, o
+      // questa c'e' gia' (le classifiche del sito si spostano, e un titolo
+      // ricapita).
+      if (d.elenco.any((t) =>
+          t.totali > 0 && (t.altra == r.title || t.titolo == r.title && t.dopo == 0))) {
+        return true;
+      }
+      // Questa versione sta gia' sul canale: cambiarla ne farebbe due.
+      if (_sulCanale(d, (t) => t.titolo == r.title) || giaArchiviato(d.chatId, r.chiave)) {
+        return (await _metti(d, r)).ok;
+      }
+      final notaGia = eInItaliano(r.title) ? notaGiaJap : notaGiaIta;
+      if (_sulCanale(d, (t) => dueVersioni(t.titolo, r.title))) {
+        _saltaPerLingua(d, r, notaGia);
+        return true;
+      }
+      final altra = await _altraVersione(d, s, r.title);
+      if (altra != null && giaArchiviato(d.chatId, altra.chiave)) {
+        _saltaPerLingua(d, r, notaGia);
+        return true;
+      }
+      final voluta = eInItaliano(r.title) == d.lingua.vuoleItaliano;
+      if (altra == null) {
+        if (!voluta && d.lingua == LinguaAnime.soloItaliano) {
+          _saltaPerLingua(d, r, notaNonIta);
+          return true;
+        }
+        return (await _metti(d, r)).ok;
+      }
+      final (si, no) = voluta ? (r, altra) : (altra, r);
+      final preso = await _metti(d, si, altra: no.title);
+      if (!preso.ok || d.stato != DumpStato.attivo) return preso.ok;
+      if (preso.puntate == 0 && !preso.gia) {
+        // La scheda c'e' ma e' ancora vuota: meglio l'altra che niente.
+        if (d.lingua != LinguaAnime.soloItaliano) await _metti(d, no, altra: si.title);
+      } else if (d.lingua == LinguaAnime.italiano &&
+          d.completa &&
+          !d.continuo &&
+          preso.puntate > 1) {
+        await _metti(d, no, dopo: preso.puntate);
+      }
+      return true;
+    } catch (e) {
+      if (await _coda.reteCaduta()) {
+        // Manca la connessione: il titolo torna al suo posto nel catalogo.
+        await _rimetti(d, 0, false);
+        return false;
+      }
+      _nonPreso(d, r, e);
+      return false;
+    }
+  }
+
+  void _nonPreso(DumpPlan d, SourceResult r, Object e) {
+    diag('dump: ${r.title} non preso ($e)');
+    d.elenco.add(DumpTitolo(
+        chiave: 'err|${r.title}|${d.elenco.length}',
+        titolo: r.title,
+        mediaId: 0,
+        nota: e is TimeoutException ? 'il sito non risponde' : '$e'));
+    _unErrore(d, 'il sito non risponde');
+    _salva();
+    notifyListeners();
+  }
+
+  // ------------------------------------------- italiano o giapponese
+
+  /// Perche' un titolo e' stato saltato per la lingua.
+  /// Sono chiavi di traduzione: la riga le mostra nella lingua dell'app.
+  static const notaGiaIta = 'dump.lang.have.ita';
+  static const notaGiaJap = 'dump.lang.have.jap';
+  static const notaNonIta = 'dump.lang.noita';
+
+  /// L'altra versione di [titolo], o null se non c'e'. Prima si guarda nella
+  /// pagina del catalogo che si sta leggendo: spesso sono li' tutte e due.
+  Future<SourceResult?> _altraVersione(DumpPlan d, MediaSource s, String titolo) async {
+    for (final r in _pagine[d.id] ?? const <SourceResult>[]) {
+      if (dueVersioni(r.title, titolo)) return r;
+    }
+    return s.altraLingua(titolo).timeout(const Duration(seconds: 60));
+  }
+
+  /// Un titolo cosi' e' gia' su questo canale, o ci sta andando (anche per un
+  /// altro dump)? Uno lasciato a meta' da «Ferma» non conta.
+  bool _sulCanale(DumpPlan d, bool Function(DumpTitolo) quale) => _piani.any((p) =>
+      p.chatId == d.chatId &&
+      p.sourceId == d.sourceId &&
+      p.elenco.any((t) =>
+          t.dopo == 0 &&
+          (!t.chiuso || t.fatti > 0 && t.nota != 'fermato') &&
+          quale(t)));
+
+  void _saltaPerLingua(DumpPlan d, SourceResult r, String nota) {
+    if (d.elenco.any((t) => t.titolo == r.title)) return;
+    d.elenco.add(DumpTitolo(
+        chiave: 'lin|${r.title}', titolo: r.title, mediaId: 0, nota: nota)
+      ..altra = r.title);
+    _accorcia(d);
+    _salva();
+    notifyListeners();
+  }
+
+  /// Le serie da ricontrollare. Si consumano dal fondo: delle due versioni
+  /// della stessa serie prima quella che si preferisce.
+  List<String> _daRicontrollare(DumpPlan d) {
+    final tutte = d.serie.keys.toList().reversed.take(serieAControllo).toList();
+    if (d.lingua == LinguaAnime.tutte) return tutte;
+    bool voluta(String k) =>
+        eInItaliano(d.serie[k]!.titolo) == d.lingua.vuoleItaliano;
+    return [...tutte.where((k) => !voluta(k)), ...tutte.where(voluta)];
+  }
+
+  /// Un canale automatico segue tutte e due le versioni di questa serie, e le
+  /// puntate le sta gia' prendendo dall'altra?
+  bool _seguitaNellAltra(DumpPlan d, String chiave, SerieSeguita s) {
+    if (d.lingua == LinguaAnime.tutte ||
+        !(fonte(d.sourceId)?.dueLingue ?? false)) {
+      return false;
+    }
+    bool avviata(String k, SerieSeguita x) =>
+        x.fatte.isNotEmpty || d.elenco.any((t) => t.chiave == k && !t.chiuso);
+    for (final e in d.serie.entries) {
+      if (e.key == chiave || !dueVersioni(e.value.titolo, s.titolo)) continue;
+      if (!avviata(e.key, e.value)) continue;
+      if (!avviata(chiave, s)) return true;
+      if (eInItaliano(s.titolo) != d.lingua.vuoleItaliano) return true;
+    }
+    return false;
+  }
+
+  /// L'altra versione di un titolo dell'elenco, chiesta al sito.
+  /// (Di un titolo saltato e' il titolo stesso.)
+  Future<SourceResult?> cercaAltra(DumpPlan d, DumpTitolo t) async {
+    final s = fonte(d.sourceId);
+    if (s == null || !s.dueLingue) return null;
+    if (t.altra != t.titolo) return _altraVersione(d, s, t.titolo);
+    for (final r in _pagine[d.id] ?? const <SourceResult>[]) {
+      if (r.title == t.titolo) return r;
+    }
+    // La sua gemella puo' non esserci (non e' doppiato): si cerca per nome.
+    for (final r in await s.search(t.titolo).timeout(const Duration(seconds: 60))) {
+      if (r.title == t.titolo) return r;
+    }
+    final gemella = await _altraVersione(d, s, t.titolo);
+    return gemella == null ? null : _altraVersione(d, s, gemella.title);
+  }
+
+  /// Le puntate di [t] che non sono ancora partite (o non sono riuscite).
+  int daPartire(DumpPlan d, DumpTitolo t) =>
+      _coda.lavori.where((j) => _nonPartito(d, t, j)).length;
+
+  bool _nonPartito(DumpPlan d, DumpTitolo t, DownloadJob j) =>
+      j.dumpId == d.id &&
+      j.gruppo == t.chiave &&
+      !j.attivo &&
+      (j.stato == DownloadStato.inCoda || j.stato == DownloadStato.fallito);
+
+  /// Prende [r], l'altra versione di [t].
+  ///
+  /// [alPosto]: le puntate di [t] non ancora partite si tolgono dalla coda.
+  /// [soloMancanti]: di [r] si prendono solo quelle, le altre restano come
+  /// sono. Ritorna quanti file ha messo in coda.
+  Future<int> prendiAltra(DumpPlan d, DumpTitolo t, SourceResult r,
+      {bool alPosto = false, bool soloMancanti = false}) async {
+    final mancano = {
+      for (final j in _coda.lavori)
+        if (_nonPartito(d, t, j)) j.puntata
+    };
+    // Le puntate gia' prese da questa versione per completare l'altra.
+    final prese = d.elenco.where((x) => x.titolo == r.title && x.dopo > 0).toList();
+    final seguita = d.serie[t.chiave];
+    final preso = await _metti(d, r,
+        altra: t.altra == t.titolo ? '' : t.titolo,
+        solo: alPosto && soloMancanti ? mancano : null,
+        finoA: prese.isEmpty ? 0 : prese.first.dopo,
+        segui: alPosto && seguita != null
+            ? (soloMancanti ? {...seguita.fatte} : <String>{})
+            : null,
+        aMano: true);
+    if (preso.inCoda == 0) return 0;
+    if (alPosto) {
+      // Solo adesso che l'altra e' in coda: se il sito non avesse risposto
+      // si sarebbe rimasti senza nessuna delle due.
+      final tolti = _coda.togliNonPartiti((j) => _nonPartito(d, t, j));
+      for (final j in tolti) {
+        t.ko.remove(j.id);
+        t.totali--;
+      }
+      if (t.totali <= 0) {
+        d.elenco.remove(t);
+        if (t.nuovo && t.mediaId > 0) {
+          try {
+            await _repo?.deleteMedia(t.mediaId);
+          } catch (_) {}
+        }
+      } else if (t.chiuso) {
+        t.nota = '';
+        unawaited(_titoloChiuso(d, t));
+      }
+      d.serie.remove(t.chiave);
+    }
+    t.altra = '';
+    if (t.totali == 0) d.elenco.remove(t); // la riga «saltato» non serve piu'
+    _salva();
+    _desta();
+    notifyListeners();
+    return preso.inCoda;
+  }
+
+  static const _nonMesso = (ok: false, gia: false, puntate: 0, inCoda: 0);
+
+  /// Aggiunge un titolo, lo arricchisce, lo mette in coda.
+  ///
+  /// [altra]: l'altra versione, che si lascia sul sito. [dopo]: solo le
+  /// puntate dopo questa. [finoA]: solo fino a questa. [solo]: solo queste.
+  /// [aMano]: l'ha chiesto una persona, il dump puo' essere anche fermo; il
+  /// canale automatico la tiene d'occhio solo con [segui] (le puntate gia'
+  /// fatte).
+  ///
+  /// `puntate` e' il numero dell'ultima puntata che il sito ha di questa
+  /// versione (1 per un film); `gia`: era gia' sul canale o in questo dump.
+  Future<({bool ok, bool gia, int puntate, int inCoda})> _metti(
+    DumpPlan d,
+    SourceResult r, {
+    String altra = '',
+    int dopo = 0,
+    int finoA = 0,
+    Set<int>? solo,
+    Set<String>? segui,
+    bool aMano = false,
+  }) async {
     final repo = _repo;
-    if (repo == null) return false;
+    if (repo == null) return _nonMesso;
     var idPreso = 0;
     var nuovo = false;
+    const gia = (ok: true, gia: true, puntate: 0, inCoda: 0);
     try {
       final prima = await repo.ultimoIdTitolo();
       final id = await r.add(repo).timeout(const Duration(seconds: 60));
       var media = await repo.itemById(id);
-      if (media == null) return false;
+      if (media == null) return _nonMesso;
       final chiave = '${media.sourceType}|${media.sourceRef}';
       idPreso = id;
       nuovo = id > prima;
 
-      if (d.elenco.any((t) => t.chiave == chiave)) return true; // gia' in questo dump
-      if (giaArchiviato(d.chatId, chiave)) {
+      // Gia' in questo dump (se di lei c'era solo la coda, si puo' prendere
+      // il resto).
+      if (d.elenco.any((t) => t.chiave == chiave && !(aMano && t.dopo > 0))) return gia;
+      if (giaArchiviato(d.chatId, chiave) && finoA == 0) {
         d.elenco.add(DumpTitolo(
             chiave: chiave, titolo: media.title, mediaId: id, nota: 'gia sul canale'));
         if (nuovo) await repo.deleteMedia(id);
         _accorcia(d);
         _salva();
         notifyListeners();
-        return true;
+        return gia;
       }
 
       // Locandina, trama, anno, id TMDB: e' quello che finisce nella scheda.
@@ -1236,18 +1529,33 @@ class DumpManager extends ChangeNotifier {
         media = await repo.itemById(id) ?? media;
       }
 
-      final voce = DumpTitolo(chiave: chiave, titolo: media.title, mediaId: id, nuovo: nuovo);
+      // Di lei c'erano gia' le ultime puntate: si allunga quella riga.
+      final giaRiga = d.elenco.where((t) => t.chiave == chiave).firstOrNull;
+      final voce = giaRiga ??
+          DumpTitolo(chiave: chiave, titolo: media.title, mediaId: id, nuovo: nuovo);
+      voce
+        ..altra = altra
+        ..dopo = dopo
+        ..nota = '';
+      final prima0 = voce.totali;
+      var ultima = 1;
       if (media.hasParts) {
         await leggiEpisodi(repo, media).timeout(const Duration(seconds: 90));
         final eps = await repo.episodesOf(id)
           ..sort((a, b) => a.season != b.season
               ? a.season.compareTo(b.season)
               : a.episode.compareTo(b.episode));
-        if (d.stato != DumpStato.attivo) {
+        if (d.stato != DumpStato.attivo && !aMano) {
           await _rimetti(d, id, nuovo);
-          return false;
+          return _nonMesso;
         }
+        ultima = eps.fold(0, (n, e) => e.episode > n ? e.episode : n);
         for (final e in eps) {
+          if (e.episode <= dopo ||
+              (finoA > 0 && e.episode > finoA) ||
+              (solo != null && !solo.contains(e.episode))) {
+            continue;
+          }
           if (_coda.aggiungi(media,
               episodio: e,
               chatId: d.chatId,
@@ -1257,49 +1565,48 @@ class DumpManager extends ChangeNotifier {
             voce.totali++;
           }
         }
-        if (voce.totali == 0) {
+        if (dopo > 0) {
+          // Non ha puntate in piu' dell'altra: niente da aggiungere.
+          if (voce.totali == 0) {
+            if (nuovo) await repo.deleteMedia(id);
+            return (ok: true, gia: false, puntate: ultima, inCoda: 0);
+          }
+        } else if (voce.totali == 0) {
           voce.nota = media.isAudio ? 'nessun brano trovato' : 'nessuna puntata trovata';
         }
         // Un canale automatico la tiene d'occhio: le puntate che usciranno
         // andranno sul canale anche loro.
         // (Un album no: i suoi brani sono quelli, non ne escono di nuovi.)
-        if (d.continuo && !media.isAudio) {
+        if (d.continuo && !media.isAudio && (!aMano || segui != null)) {
           d.serie.remove(chiave); // in fondo: le piu' recenti per ultime
           d.serie[chiave] = SerieSeguita(
-              titolo: media.title, tipo: media.type, anno: media.year);
+              titolo: media.title, tipo: media.type, anno: media.year, fatte: segui);
         }
       } else {
-        if (d.stato != DumpStato.attivo) {
+        if (d.stato != DumpStato.attivo && !aMano) {
           await _rimetti(d, id, nuovo);
-          return false;
+          return _nonMesso;
         }
         if (_coda.aggiungi(media,
             chatId: d.chatId, elimina: d.elimina, dumpId: d.id, gruppo: chiave)) {
           voce.totali = 1;
         }
       }
-      d.elenco.add(voce);
+      if (giaRiga == null) d.elenco.add(voce);
       if (voce.totali == 0 && nuovo) await repo.deleteMedia(id);
       _accorcia(d);
       _salva();
       notifyListeners();
-      return true;
+      return (ok: true, gia: false, puntate: ultima, inCoda: voce.totali - prima0);
     } catch (e) {
+      if (aMano) rethrow; // lo dice a chi ha premuto il tasto
       if (await _coda.reteCaduta()) {
         // Manca la connessione: il titolo torna al suo posto nel catalogo.
         await _rimetti(d, idPreso, nuovo && idPreso > 0);
-        return false;
+        return _nonMesso;
       }
-      diag('dump: ${r.title} non preso ($e)');
-      d.elenco.add(DumpTitolo(
-          chiave: 'err|${r.title}|${d.elenco.length}',
-          titolo: r.title,
-          mediaId: 0,
-          nota: e is TimeoutException ? 'il sito non risponde' : '$e'));
-      _unErrore(d, 'il sito non risponde');
-      _salva();
-      notifyListeners();
-      return false;
+      _nonPreso(d, r, e);
+      return _nonMesso;
     }
   }
 

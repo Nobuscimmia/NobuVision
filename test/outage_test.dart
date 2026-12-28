@@ -442,4 +442,41 @@ void main() {
     vivo = 'nessuno';
     await expectLater(sc.browse(), throwsA(anything), reason: 'rotto non vuol dire vuoto');
   });
+
+  test('StreamingCommunity oltre la pagina 20: elenco finito, non sito rotto', () async {
+    final sc = StreamingCommunityScraper.instance;
+    final vecchio = sc.client;
+    addTearDown(() => sc
+      ..client = vecchio
+      ..pagineMassime = null
+      ..reset());
+    final chieste = <String>[];
+    var guasto = false;
+    final pagina = jsonEncode({'version': 'v1', 'props': {'cdn_url': 'https://cdn', 'titles': []}})
+        .replaceAll('"', '&quot;');
+    sc
+      ..init(() => 'sc.build')
+      ..reset()
+      ..pagineMassime = null
+      ..client = MockClient((r) async {
+        chieste.add('${r.url}');
+        if (r.headers['x-inertia'] != 'true') {
+          return http.Response('<div data-page="$pagina"></div>', 200);
+        }
+        if (guasto) return http.Response('Service Unavailable', 503);
+        if (int.parse(r.url.queryParameters['page']!) > 20) {
+          return http.Response('"Page limit reached (20)"', 503);
+        }
+        return http.Response(
+            jsonEncode({'props': {'titles': [{'id': 1, 'name': 'Film', 'type': 'movie'}]}}), 200);
+      });
+    expect(await sc.browse(page: 20, type: 'movie'), hasLength(1));
+    expect(sc.pagineMassime, isNull);
+    chieste.clear();
+    expect(await sc.browse(page: 21, type: 'movie'), isEmpty);
+    expect(sc.pagineMassime, 20);
+    expect(chieste, hasLength(1), reason: 'non si cerca un altro indirizzo: il sito sta bene');
+    guasto = true;
+    await expectLater(sc.browse(page: 3), throwsA(anything), reason: 'un 503 vero resta un guasto');
+  });
 }

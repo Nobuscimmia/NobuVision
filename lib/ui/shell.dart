@@ -31,6 +31,8 @@ import 'screens/whats_new_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/telegram_screen.dart';
 import 'screens/settings_screen.dart';
+import '../share/aggiorna_github.dart';
+import 'widgets/aggiornamento.dart';
 
 /// Scaffold adattivo: sidebar su desktop/TV, bottom bar su mobile.
 class Shell extends StatefulWidget {
@@ -230,6 +232,7 @@ class _ShellState extends State<Shell> with WindowListener {
       // "Non chiudere da sola": la X arriva a onWindowClose, che fa pulizia
       // e poi chiude lei.
       windowManager.setPreventClose(true);
+      AggiornaApp.instance.chiudiApp = onWindowClose;
     }
     TgSync.instance.proposta.addListener(_proponiSync);
     Arrivi.instance.annuncio.addListener(_diciArrivo);
@@ -266,6 +269,7 @@ class _ShellState extends State<Shell> with WindowListener {
     if (dove == NewsTarget.profiles) return _apriProfili();
     if (dove == NewsTarget.arrivals) return _apriArrivi();
     final i = switch (dove) {
+      NewsTarget.catalog => 2,
       NewsTarget.telegram => 3,
       NewsTarget.requests => 4,
       NewsTarget.verify => 8,
@@ -435,7 +439,12 @@ class _ShellState extends State<Shell> with WindowListener {
                 onNovita: _apriNovita,
                 onArrivi: _apriArrivi,
               ),
-              Expanded(child: content),
+              Expanded(
+                child: Column(children: [
+                  StrisciaAggiornamento(state: widget.state, agg: AggiornaApp.instance),
+                  Expanded(child: content),
+                ]),
+              ),
             ],
           ),
         ),
@@ -443,7 +452,12 @@ class _ShellState extends State<Shell> with WindowListener {
     }
 
     return Scaffold(
-      body: conMiniLettore(SafeArea(child: content)),
+      body: conMiniLettore(SafeArea(
+        child: Column(children: [
+          StrisciaAggiornamento(state: widget.state, agg: AggiornaApp.instance),
+          Expanded(child: content),
+        ]),
+      )),
       bottomNavigationBar: NavigationBar(
         selectedIndex:
             _inBasso.contains(_index) ? _inBasso.indexOf(_index) : _inBasso.length,

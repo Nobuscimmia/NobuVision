@@ -44,6 +44,7 @@ import '../../data/db/database.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import 'channel_context.dart';
+import 'copie_film.dart';
 import 'indexer.dart';
 import 'musica.dart';
 import 'musica_riordino.dart';
@@ -1347,9 +1348,28 @@ class PianoDoppi {
   bool get pulito => gruppi.isEmpty;
 }
 
+/// Il nome con cui si confrontano due file. Se finisce con la coda «-titolo-
+/// puntata» che l'app da' ai file mentre li scarica, la si toglie, e con lei
+/// l'anno e il modo di scrivere la puntata (S1E12 / S01E12). Pura.
+String nomeDoppio(String nome) {
+  final n = nome.trim().toLowerCase();
+  final m = RegExp(r'^(.+)(\.\w{2,4})$').firstMatch(n);
+  if (m == null) return n;
+  final base = m
+      .group(1)!
+      .replaceFirst(RegExp(r'[-_]\d+[-_]\d+$'), '')
+      .replaceFirst(RegExp(r'\s*\((?:19|20)\d{2}\)$'), '')
+      .replaceAllMapped(RegExp(r'\bs0*(\d+)e0*(\d+)\b'), (x) => 's${x[1]}e${x[2]}')
+      .replaceAll(RegExp(r'[\s_]+'), ' ')
+      .trim();
+  return base.isEmpty ? n : '$base${m.group(2)}';
+}
+
 /// I file pubblicati piu' volte. Pura.
 ///
-/// **Doppio = stesso nome e stessa grandezza, al byte.** Non basta il nome
+/// **Doppio = stesso nome e stessa grandezza, al byte.** Il nome si confronta
+/// senza la coda che l'app metteva ai file mai rinominati («X-19758-0.mp4» e
+/// «X (2023).mp4» sono lo stesso film). Non basta il nome
 /// (una versione rifatta meglio si chiama uguale), e non serve l'id del
 /// documento: un file CARICATO due volte ha due id diversi, ed e' proprio il
 /// caso da trovare (i 320 capitoli saliti due volte fra il 15 e il 17
@@ -1362,12 +1382,12 @@ class PianoDoppi {
 List<GruppoDoppi> trovaDoppi(Iterable<FileCanale> file, {Set<int> inLibreria = const {}}) {
   final per = <(String, int), List<int>>{};
   for (final f in file) {
-    final nome = f.nome.trim().toLowerCase();
+    final nome = nomeDoppio(f.nome);
     if (nome.isEmpty || f.size <= 0) continue;
     per.putIfAbsent((nome, f.size), () => []).add(f.msg);
   }
   final nomi = {
-    for (final f in file) (f.nome.trim().toLowerCase(), f.size): f.nome,
+    for (final f in file.toList().reversed) (nomeDoppio(f.nome), f.size): f.nome,
   };
   final out = <GruppoDoppi>[];
   per.forEach((k, msgs) {
@@ -2502,6 +2522,7 @@ class ChannelAdmin extends ChangeNotifier {
     final dir = Directory(p.join(appDir ?? Directory.systemTemp.path, 'unisci', 'film_$mediaId'))
       ..createSync(recursive: true);
     final scaricati = <int>[];
+    final copie = <String?>[];
     try {
       // 1. i tempi su disco (un tempo a pezzi si ricompone byte per byte)
       final percorsi = <String>[];
@@ -2513,6 +2534,8 @@ class ChannelAdmin extends ChangeNotifier {
           final m = await tgs.mediaDiMessaggio(pi.chat, id);
           if (m == null) throw AdminError('admin.err.download', args: {'n': i + 1});
           _avanza('admin.phase.download', args: {'n': i + 1, 'tot': pi.parti.length}, fatti: 0, totali: 100);
+          // Finche' si lavora, questo film non e' da togliere per fare posto.
+          copie.add(CopieFilm.instance.aperto(pi.chat, [id], m.fileName));
           final percorso = await tgs.scarica(m.fileId,
               onProgress: (v) => _avanza('admin.phase.download',
                   args: {'n': i + 1, 'tot': pi.parti.length}, fatti: (v * 100).round(), totali: 100));
@@ -2612,6 +2635,7 @@ class ChannelAdmin extends ChangeNotifier {
       diag('canali: unione di «${pi.titolo}» non riuscita: $e');
       rethrow;
     } finally {
+      copie.forEach(CopieFilm.instance.chiuso);
       // Il film scaricato nella cache di TDLib occupa gigabyte: via.
       final c = tgs.client;
       for (final id in scaricati) {

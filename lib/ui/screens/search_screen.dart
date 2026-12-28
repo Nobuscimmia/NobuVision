@@ -7,9 +7,13 @@ import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
+import '../../metadata/cerca_titoli.dart';
 import '../../sources/registry.dart';
 import '../screens/detail_screen.dart';
 import '../widgets/poster_card.dart';
+import '../widgets/scarica_elenco.dart';
+import '../widgets/scarica_veloce.dart';
+import '../widgets/su_telegram.dart';
 
 class SearchScreen extends StatefulWidget {
   final MediaRepository repo;
@@ -31,6 +35,10 @@ class _SearchScreenState extends State<SearchScreen> {
   /// Sorgente scelta; null = cerca nella libreria locale.
   MediaSource? _src;
   Timer? _debounce;
+
+  /// La libreria intera: la ricerca su tutti i dati si fa in memoria.
+  late final _tutti = widget.repo.watchMedia();
+  final _indice = IndiceTitoli();
 
   bool _loading = false;
   String _loadedFor = '';
@@ -234,20 +242,19 @@ class _SearchScreenState extends State<SearchScreen> {
     final q = _query.trim();
     if (q.isEmpty) return _hint(t('search.start'), Icons.movie_filter_rounded);
     return StreamBuilder<List<MediaItem>>(
-      key: ValueKey(q),
-      stream: widget.repo.watchMedia(query: q),
+      stream: _tutti,
       builder: (context, snap) {
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final results = snap.data!;
+        final results = [for (final x in (_indice..carica(snap.data!)).cerca(q)) x.m];
         if (results.isEmpty) {
           return _hint(t('search.empty', {'q': q}), Icons.search_off_rounded);
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _resultCount(results.length),
+            _resultCount(results.length, () => vociDaTitoli(results)),
             Expanded(
               child: GridView.builder(
                 padding: const EdgeInsets.all(24),
@@ -255,7 +262,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   maxCrossAxisExtent: 170,
                   mainAxisSpacing: 18,
                   crossAxisSpacing: 14,
-                  childAspectRatio: 2 / 3.7,
+                  childAspectRatio: 2 / 3.8,
                 ),
                 itemCount: results.length,
                 itemBuilder: (_, i) => PosterCard(
@@ -290,7 +297,8 @@ class _SearchScreenState extends State<SearchScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _resultCount(_onlineResults.length),
+        _resultCount(_onlineResults.length,
+            () => vociDaRisultati(_onlineResults, widget.repo)),
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.all(24),
@@ -303,6 +311,7 @@ class _SearchScreenState extends State<SearchScreen> {
             itemCount: _onlineResults.length,
             itemBuilder: (_, i) => _OnlineCard(
               item: _onlineResults[i],
+              repo: widget.repo,
               onTap: () => _addOnline(_onlineResults[i]),
             ),
           ),
@@ -311,11 +320,19 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  Widget _resultCount(int n) => Padding(
+  Widget _resultCount(int n, List<VoceElenco> Function() voci) => Padding(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-        child: Text(
-          t('search.results', {'n': n}),
-          style: const TextStyle(color: NobuTheme.textDim),
+        child: Wrap(
+          spacing: 14,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              t('search.results', {'n': n}),
+              style: const TextStyle(color: NobuTheme.textDim),
+            ),
+            TastoScaricaElenco(repo: widget.repo, voci: voci),
+          ],
         ),
       );
 
@@ -341,9 +358,10 @@ class _SearchScreenState extends State<SearchScreen> {
 /// Card di un risultato online (non ancora in libreria): poster + "+".
 class _OnlineCard extends StatelessWidget {
   final SourceResult item;
+  final MediaRepository repo;
   final VoidCallback onTap;
 
-  const _OnlineCard({required this.item, required this.onTap});
+  const _OnlineCard({required this.item, required this.repo, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -367,19 +385,23 @@ class _OnlineCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (item.posterUrl != null)
-                      CachedNetworkImage(
+                    ConSegnoTelegram(
+                      cerca: () => risultatoSuTelegram(item),
+                      child: item.posterUrl == null ? fallback : CachedNetworkImage(
                         imageUrl: item.posterUrl!,
                         fit: BoxFit.cover,
                         placeholder: (_, _) => fallback,
                         errorWidget: (_, _, _) => fallback,
-                      )
-                    else
-                      fallback,
+                      ),
+                    ),
                     Positioned(
                       right: 6,
                       bottom: 6,
-                      child: Container(
+                      child: ScaricaVeloce.perRisultato(item)
+                          ? ScaricaVeloce.risultato(item,
+                              key: ValueKey('scarica-${item.title}-${item.subtitle}'),
+                              repo: repo)
+                          : Container(
                         padding: const EdgeInsets.all(5),
                         decoration: const BoxDecoration(
                           gradient: NobuTheme.goldGradient,

@@ -221,6 +221,22 @@ class StreamingCommunityScraper {
 
   // ---------- Ricerca ----------
 
+  /// Quante pagine di uno stesso elenco fa vedere il sito, quando l'ha detto.
+  int? pagineMassime;
+
+  /// Dal 28 dicembre 2026: oltre la ventesima pagina il sito risponde 503 con
+  /// «Page limit reached (20)». Non e' un guasto ne' un trasloco: l'elenco
+  /// finisce li', come una pagina vuota.
+  bool _oltreLeUltime(http.Response r) {
+    if (r.statusCode == 200 || r.body.length > 500) return false;
+    final m = RegExp(r'page limit reached\D*(\d+)', caseSensitive: false).firstMatch(r.body);
+    if (m == null) return false;
+    pagineMassime = int.parse(m.group(1)!);
+    _sospetto = false;
+    diag('SC: elenco finito, il sito ne mostra $pagineMassime pagine');
+    return true;
+  }
+
   /// Sfoglia il catalogo del sito, senza cercare niente.
   ///
   /// Stessa pagina della ricerca, ma con `page` al posto di `search`: il
@@ -244,9 +260,11 @@ class StreamingCommunityScraper {
     final url =
         '$base/it/archive?lang=it&sort=$sort$filtro$filtroAnno&page=$page';
     var r = await _get(url, _inertiaHeaders(version));
+    if (_oltreLeUltime(r)) return [];
     if (r.statusCode == 409 || r.statusCode >= 500) {
       (version, cdn) = await _bootstrap(force: true);
       r = await _get(_sulDominioVivo(url), _inertiaHeaders(version));
+      if (_oltreLeUltime(r)) return [];
     }
     // Il sito e' rotto, non vuoto: chi sfoglia tutto il catalogo prenderebbe
     // un elenco vuoto per «finito».

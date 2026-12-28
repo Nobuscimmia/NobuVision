@@ -429,7 +429,8 @@ class Rimasti extends ChangeNotifier {
     final x = _conNumeri.firstMatch(p.basenameWithoutExtension(f.path));
     if (chat == 0 || x == null) return false;
     final media = await repo.itemById(int.parse(x.group(2)!));
-    if (media == null) return false;
+    // Quello che viene da un canale e' gia' su Telegram: non ce lo si rimanda.
+    if (media == null || media.sourceType == 'tg') return false;
     final e = int.parse(x.group(3)!);
     Episode? ep;
     if (e != 0) {
