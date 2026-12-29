@@ -11,7 +11,7 @@ import 'paths.dart';
 /// Impostazioni persistenti (lingua, modalità TV, domini, qualità) salvate
 /// come JSON in [appDir] — che vale su desktop E su Android/iOS.
 class AppState extends ChangeNotifier {
-  static const appVersion = '0.4.28';
+  static const appVersion = '0.4.29';
 
   File? _file;
   Map<String, dynamic> _data = {};
@@ -19,21 +19,21 @@ class AppState extends ChangeNotifier {
   String get locale => (_data['locale'] as String?) ?? 'it';
   bool get tvMode => (_data['tv_mode'] as bool?) ?? false;
   String get tmdbApiKey => (_data['tmdb_api_key'] as String?) ?? '';
+
+  /// La chiave DeepL dell'utente: serve al traduttore dei sottotitoli.
+  String get deeplKey => (_data['deepl_key'] as String?) ?? '';
   String get nobuServerUrl => (_data['nobu_server_url'] as String?) ?? '';
 
   /// Cartelle da cui pescare i file locali. Si salvano i PERCORSI: i file
   /// restano dove sono, l'app non copia niente.
-  List<String> get localFolders =>
-      ((_data['local_folders'] as List?) ?? const []).cast<String>();
+  List<String> get localFolders => ((_data['local_folders'] as List?) ?? const []).cast<String>();
 
   /// Il canale di ogni tipo ('film', 'serie', 'anime', 'animefilm',
   /// 'cartoni', 'cartonifilm', 'musica'): ci va quello che si carica dal disco,
   /// si copia da un altro canale o, con [dividiCanali], arriva dai siti.
   ({int id, String name})? canaleDisco(String cosa) {
     final c = (_data['disk_channels'] as Map?)?[cosa];
-    return c is Map && c['id'] is num
-        ? (id: (c['id'] as num).toInt(), name: '${c['name'] ?? ''}')
-        : null;
+    return c is Map && c['id'] is num ? (id: (c['id'] as num).toInt(), name: '${c['name'] ?? ''}') : null;
   }
 
   Future<void> setCanaleDisco(String cosa, ({int id, String name}) canale) async {
@@ -56,10 +56,9 @@ class AppState extends ChangeNotifier {
   /// l'utente ogni volta nel riquadro di accesso e non vengono mai salvati qui.
   int get tgApiId => (_data['tg_api_id'] as num?)?.toInt() ?? 0;
   String get tgApiHash => (_data['tg_api_hash'] as String?) ?? '';
-  String get scDomain =>
-      (_data['sc_domain'] as String?) ?? 'streamingcommunityz.racing';
-  String get asDomain =>
-      (_data['as_domain'] as String?) ?? 'www.animesaturn.net';
+  String get scDomain => (_data['sc_domain'] as String?) ?? 'streamingcommunityz.racing';
+  String get asDomain => (_data['as_domain'] as String?) ?? 'www.animesaturn.net';
+
   /// Token del bot delle richieste (da @BotFather). Vuoto = bot spento.
   String get botToken => (_data['bot_token'] as String?) ?? '';
 
@@ -75,8 +74,7 @@ class AppState extends ChangeNotifier {
 
   /// Chi puo' usare il bot: id numerici o @username. Vuoto = chiunque gli
   /// scriva (il bot e' tuo: lo trova solo chi ne conosce il nome).
-  List<String> get botAllowed =>
-      ((_data['bot_allowed'] as List?) ?? const []).cast<String>();
+  List<String> get botAllowed => ((_data['bot_allowed'] as List?) ?? const []).cast<String>();
 
   /// Il bot puo' rispondere a questa persona?
   bool botAmmette(int id, String username) {
@@ -102,9 +100,8 @@ class AppState extends ChangeNotifier {
   /// di chat). Di serie nessuno: compaiono tutti quelli della sezione
   /// Telegram, e solo quelli.
   Set<int> get vfsCanaliNascosti => {
-        for (final x in (_data['vfs_hidden_chats'] as List?) ?? const [])
-          (x as num).toInt()
-      };
+    for (final x in (_data['vfs_hidden_chats'] as List?) ?? const []) (x as num).toInt(),
+  };
 
   /// Mostrare nel disco anche i file delle cartelle locali e quelli scaricati.
   bool get vfsFileLocali => (_data['vfs_local_files'] as bool?) ?? true;
@@ -123,8 +120,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setVfs(
-      {bool? enabled, int? port, String? token, String? letter, bool? autoMount}) async {
+  Future<void> setVfs({bool? enabled, int? port, String? token, String? letter, bool? autoMount}) async {
     if (enabled != null) _data['vfs_enabled'] = enabled;
     if (port != null) _data['vfs_port'] = port;
     if (token != null) _data['vfs_token'] = token;
@@ -157,8 +153,7 @@ class AppState extends ChangeNotifier {
   /// questo account c'e' gia' una libreria») non e' mai stata fatta: solo
   /// allora la si puo' proporre. Chi l'ha spenta di sua mano non va
   /// disturbato.
-  bool get syncDaProporre =>
-      !_data.containsKey('sync_tg') && !((_data['sync_offer_done'] as bool?) ?? false);
+  bool get syncDaProporre => !_data.containsKey('sync_tg') && !((_data['sync_offer_done'] as bool?) ?? false);
 
   Future<void> setSyncProposta() async {
     _data['sync_offer_done'] = true;
@@ -215,12 +210,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get auDomain =>
-      (_data['au_domain'] as String?) ?? 'animeunity.at';
-  String get mwDomain =>
-      (_data['mw_domain'] as String?) ?? 'www.mangaworld.me';
-  String get aaDomain =>
-      (_data['aa_domain'] as String?) ?? 'annas-archive.pk';
+  String get auDomain => (_data['au_domain'] as String?) ?? 'animeunity.at';
+  String get mwDomain => (_data['mw_domain'] as String?) ?? 'www.mangaworld.me';
+  String get aaDomain => (_data['aa_domain'] as String?) ?? 'annas-archive.pk';
 
   /// Codice condiviso per la sincronizzazione in rete locale. Vuoto = spenta:
   /// senza codice qualunque dispositivo sulla stessa WiFi potrebbe leggere o
@@ -250,15 +242,13 @@ class AppState extends ChangeNotifier {
   int get tgUploadChatId => (_data['tg_upload_chat'] as num?)?.toInt() ?? 0;
 
   /// Nome del canale scelto, solo per mostrarlo nelle impostazioni.
-  String get tgUploadChatName =>
-      (_data['tg_upload_chat_name'] as String?) ?? '';
+  String get tgUploadChatName => (_data['tg_upload_chat_name'] as String?) ?? '';
 
   /// Cancellare il file locale dopo che e' stato caricato.
   ///
   /// Spento per difetto: e' una cancellazione, e se il caricamento fosse andato
   /// male a meta' si perderebbe tutto. Si cancella solo a caricamento riuscito.
-  bool get eliminaDopoUpload =>
-      (_data['elimina_dopo_upload'] as bool?) ?? false;
+  bool get eliminaDopoUpload => (_data['elimina_dopo_upload'] as bool?) ?? false;
 
   /// Android: scarichi e caricamenti continuano a schermo spento (un
   /// servizio in primo piano con la sua notifica). Acceso per difetto: chi
@@ -298,8 +288,7 @@ class AppState extends ChangeNotifier {
 
   /// Da quanti siti si scarica insieme (dallo stesso sito sempre uno alla
   /// volta).
-  int get downloadParallel =>
-      ((_data['download_parallel'] as num?)?.toInt() ?? 3).clamp(1, 4);
+  int get downloadParallel => ((_data['download_parallel'] as num?)?.toInt() ?? 3).clamp(1, 4);
 
   Future<void> setDownloadParallel(int n) async {
     _data['download_parallel'] = n.clamp(1, 4);
@@ -358,15 +347,12 @@ class AppState extends ChangeNotifier {
     if (_data.containsKey('tv_mode')) return;
     if (kIsWeb || !Platform.isAndroid) return;
     try {
-      final isTv = await const MethodChannel('nobuvision/device')
-          .invokeMethod<bool>('isTv');
+      final isTv = await const MethodChannel('nobuvision/device').invokeMethod<bool>('isTv');
       if (isTv == true) await setTvMode(true);
     } catch (_) {
       // Canale assente (test, altre piattaforme): resta il default desktop.
     }
   }
-
-
 
   Future<void> _save() async {
     try {
@@ -402,6 +388,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setDeeplKey(String key) async {
+    _data['deepl_key'] = key.trim();
+    await _save();
+    notifyListeners();
+  }
+
   Future<void> setTmdbApiKey(String key) async {
     _data['tmdb_api_key'] = key.trim();
     await _save();
@@ -433,7 +425,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setBotAllowed(List<String> chi) async {
-    _data['bot_allowed'] = [for (final c in chi) if (c.trim().isNotEmpty) c.trim()];
+    _data['bot_allowed'] = [
+      for (final c in chi)
+        if (c.trim().isNotEmpty) c.trim(),
+    ];
     await _save();
     notifyListeners();
   }

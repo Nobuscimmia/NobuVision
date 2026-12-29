@@ -23,6 +23,8 @@ import 'dump/arrivi.dart';
 import 'dump/arrivi_fuori.dart';
 import 'dump/dump.dart';
 import 'dump/rimasti.dart';
+import 'library/versioni.dart';
+import 'player/traduttore.dart';
 import 'library/vix_addio.dart';
 import 'downloads/download_queue.dart';
 import 'downloads/downloader.dart';
@@ -274,6 +276,11 @@ Future<void> main() async {
   // I titoli rimasti con l'etichetta di vixsrc (che non e' piu' una fonte)
   // passano a StreamingCommunity. Dopo un po': all'avvio la rete serve ad altro.
   Timer(const Duration(seconds: 25), () => unawaited(VixAddio.sistema(repo)));
+  // Lo stesso film caricato in piu' qualita' o lingue nello stesso canale:
+  // un titolo solo con le sue versioni (anche per i canali letti prima).
+  Timer(const Duration(seconds: 40), () => unawaited(repo.unisciVersioni()));
+  // Il traduttore dei sottotitoli usa la chiave DeepL delle impostazioni.
+  Traduttore.instance.chiave = () => state.deeplKey;
   // Disco virtuale (da TeeJay): solo se l'utente l'ha acceso.
   if (state.vfsEnabled) {
     if (state.vfsToken.isEmpty) {

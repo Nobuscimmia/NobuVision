@@ -298,6 +298,13 @@ class CopiaCanali {
       for (final m in await (db.select(db.mediaItems)..where((m) => m.sourceType.equals('tg'))).get())
         if (m.hasMetadata) m.sourceRef: m,
     };
+    // Le versioni unite in un titolo solo (library/versioni.dart): il loro
+    // messaggio non ha piu' una riga sua, i dati sono quelli del titolo.
+    final perId = {for (final m in noti.values) m.id: m};
+    for (final v in await (db.select(db.versioni)..where((v) => v.episodeId.isNull())).get()) {
+      final m = perId[v.mediaId];
+      if (m != null) noti.putIfAbsent(v.sourceRef, () => m);
+    }
     final tutti = await _media();
     final mancano = <MediaItem>[];
     for (final m in tutti) {

@@ -50,10 +50,14 @@ class _ControlloTotaleDialogState extends State<ControlloTotaleDialog> {
   final _escludi = <int>{};
   PianoTotale? _piano;
 
+  /// «Tieni solo la qualita' migliore»: facoltativo, spento di partenza.
+  bool _soloMigliore = false;
+
   static const _grigio = TextStyle(color: NobuTheme.textDim, fontSize: 12.5, height: 1.4);
 
   Future<void> _analizza() async {
     _escludi.clear();
+    _soloMigliore = false;
     final p = await c.analizza(widget.repo, canaliPerTipo(widget.state));
     if (mounted) setState(() => _piano = p);
   }
@@ -61,7 +65,7 @@ class _ControlloTotaleDialogState extends State<ControlloTotaleDialog> {
   Future<void> _vai() async {
     final p = _piano!;
     setState(() => _piano = null);
-    await c.esegui(widget.repo, p, canaliPerTipo(widget.state), escludi: Set.of(_escludi));
+    await c.esegui(widget.repo, p, canaliPerTipo(widget.state), escludi: Set.of(_escludi), soloMigliore: _soloMigliore);
   }
 
   Widget _titolo(String s) => Padding(
@@ -113,6 +117,24 @@ class _ControlloTotaleDialogState extends State<ControlloTotaleDialog> {
           padding: const EdgeInsets.only(top: 4),
           child: Text(t('ct.notmine', {'n': altrui.length}), style: _grigio),
         ),
+      _titolo(t('ct.best.title')),
+      if (p.peggiori.isEmpty)
+        Text(t('ct.best.none'), key: const Key('ct-migliore'), style: _grigio)
+      else ...[
+        CheckboxListTile(
+          key: const Key('ct-migliore'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: _soloMigliore,
+          onChanged: (v) => setState(() => _soloMigliore = v == true),
+          title: Text(t('ct.best.check', {'n': p.peggioriFile, 'g': _gb(p.peggioriByte)})),
+          subtitle: Text(t('ct.best.desc'), style: _grigio),
+        ),
+        for (final g in [for (final l in p.peggiori.values) ...l].take(5))
+          Text('• ${g.nome}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _grigio),
+        if (p.peggioriFile > 5) Text(t('admin.doubles.more', {'n': p.peggioriFile - 5}), style: _grigio),
+      ],
       _titolo(t('ct.move.title')),
       if (p.senzaTipi)
         Text(t('ct.move.notypes'), style: _grigio)
@@ -231,7 +253,11 @@ class _ControlloTotaleDialogState extends State<ControlloTotaleDialog> {
         final List<Widget> tasti;
         if (p != null && !c.lavora) {
           corpo = _riepilogo(p);
-          final niente = p.doppi(escludi: _escludi).pulito && p.fuori.isEmpty && p.serie == 0;
+          final niente =
+              p.doppi(escludi: _escludi).pulito &&
+              p.fuori.isEmpty &&
+              p.serie == 0 &&
+              !(_soloMigliore && p.peggiori.isNotEmpty);
           tasti = [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(t('admin.cancel'))),
             FilledButton.icon(

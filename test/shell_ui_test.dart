@@ -21,8 +21,7 @@ import 'package:sqlite3/open.dart';
 
 void main() {
   if (Platform.isWindows) {
-    open.overrideFor(
-        OperatingSystem.windows, () => ffi.DynamicLibrary.open('winsqlite3.dll'));
+    open.overrideFor(OperatingSystem.windows, () => ffi.DynamicLibrary.open('winsqlite3.dll'));
   }
 
   late AppDatabase db;
@@ -47,16 +46,20 @@ void main() {
       db = AppDatabase(NativeDatabase.memory());
       repo = MediaRepository(db);
       attivo = '';
-      await ProfilesService.instance.init(db,
-          leggiAttivo: () => attivo,
-          scriviAttivo: (u) async => attivo = u,
-          nomePredefinito: 'Principale');
+      await ProfilesService.instance.init(
+        db,
+        leggiAttivo: () => attivo,
+        scriviAttivo: (u) async => attivo = u,
+        nomePredefinito: 'Principale',
+      );
     });
     state = AppState();
-    await tester.pumpWidget(MaterialApp(
-      theme: NobuTheme.dark(tv: false),
-      home: Shell(state: state, repo: repo),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: NobuTheme.dark(tv: false),
+        home: Shell(state: state, repo: repo),
+      ),
+    );
     await aspetta(tester);
   }
 
@@ -71,9 +74,9 @@ void main() {
     await prepara(tester, const Size(1400, 900));
     // In cima, le novita' piu' recenti (la lista e' lunga: quelle sotto si
     // costruiscono solo scorrendo, quindi qui si guardano le prime).
-    expect(find.text('Controllo totale dei canali'), findsOneWidget);
-    expect(find.text('SeriAndo esce dai canali delle serie copiate'), findsOneWidget);
+    expect(find.text('Traduttore dei sottotitoli'), findsOneWidget);
     expect(find.text('Disco virtuale: una cartella per ogni canale'), findsOneWidget);
+    expect(find.text('Un titolo solo, più qualità e lingue'), findsOneWidget);
     expect(state.seenVersion, AppState.appVersion);
 
     // Quelle di prima restano, piu' giu'.
@@ -81,23 +84,26 @@ void main() {
     await tester.scrollUntilVisible(find.text("Un solo file .mp4, con l'audio"), 400, scrollable: lista);
     await tester.scrollUntilVisible(find.text('Profili «Chi guarda?»'), 400, scrollable: lista);
     // «Apri» sulla voce dei profili porta dritti a «Chi guarda?».
-    await tester.tap(find.descendant(
-        of: find.widgetWithText(Card, 'Profili «Chi guarda?»'),
-        matching: find.text('Apri')));
+    await tester.tap(
+      find.descendant(of: find.widgetWithText(Card, 'Profili «Chi guarda?»'), matching: find.text('Apri')),
+    );
     await aspetta(tester);
     expect(find.text('Chi guarda?'), findsOneWidget);
     await chiudi(tester);
 
     // Secondo avvio con la stessa versione: niente pagina Novità.
-    await tester.pumpWidget(MaterialApp(
-        theme: NobuTheme.dark(tv: false), home: Shell(state: state, repo: repo)));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: NobuTheme.dark(tv: false),
+        home: Shell(state: state, repo: repo),
+      ),
+    );
     await aspetta(tester);
     expect(find.text('Profili «Chi guarda?»'), findsNothing);
     await chiudi(tester);
   });
 
-  testWidgets('barra laterale: profilo col nome, Impostazioni in vista, si crea un profilo',
-      (tester) async {
+  testWidgets('barra laterale: profilo col nome, Impostazioni in vista, si crea un profilo', (tester) async {
     // Uno schermo basso: 1366x768 al 125% = circa 1090x615 punti.
     await prepara(tester, const Size(1090, 615));
     await tester.pageBack(); // chiude «Novità»
@@ -135,13 +141,11 @@ void main() {
     await tester.tap(find.text('Luca'));
     await aspetta(tester);
     expect(ProfilesService.instance.attivo?.name, 'Luca');
-    expect(find.descendant(of: find.byKey(const Key('riga-profilo')), matching: find.text('Luca')),
-        findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('riga-profilo')), matching: find.text('Luca')), findsOneWidget);
     await chiudi(tester);
   });
 
-  testWidgets('arriva qualcosa: il numero sulla riga, la riga in basso, «Vedi» apre la pagina',
-      (tester) async {
+  testWidgets('arriva qualcosa: il numero sulla riga, la riga in basso, «Vedi» apre la pagina', (tester) async {
     final dir = Directory.systemTemp.createTempSync('nobuguscio');
     addTearDown(() {
       try {
@@ -156,18 +160,12 @@ void main() {
     final prima = a.quiete;
     a.quiete = const Duration(milliseconds: 20);
     addTearDown(() => a.quiete = prima);
-    a.segna(
-        chat: -100200,
-        canale: 'Film nobuvision',
-        chiave: 'sc|Dune',
-        titolo: 'Dune',
-        tipo: 'movie');
+    a.segna(chat: -100200, canale: 'Film nobuvision', chiave: 'sc|Dune', titolo: 'Dune', tipo: 'movie');
     a.chiuso(-100200, 'sc|Dune');
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
     await aspetta(tester); // la riga in basso entra scorrendo
 
-    expect(find.descendant(of: find.byKey(const Key('arrivi-numero')), matching: find.text('1')),
-        findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('arrivi-numero')), matching: find.text('1')), findsOneWidget);
     expect(find.text('Nuovo su Film nobuvision: Dune'), findsOneWidget);
     await tester.tap(find.text('Vedi'));
     await aspetta(tester);
@@ -195,15 +193,18 @@ void main() {
   });
 
   test('vixsrc non e piu fra le fonti, nemmeno nascosto', () {
-    SourceDomain finto(String h) =>
-        SourceDomain(hint: h, read: () => h, write: (_) async {});
-    SourceRegistry.register(buildSources(
-      sc: finto('sc'), as: finto('as'), mw: finto('mw'), aa: finto('aa'), au: finto('au'),
-      hasTmdbKey: () => true,
-    ));
-    final cercabili = [
-      for (final c in SourceCategory.values) ...SourceRegistry.byCategory(c).map((s) => s.id)
-    ];
+    SourceDomain finto(String h) => SourceDomain(hint: h, read: () => h, write: (_) async {});
+    SourceRegistry.register(
+      buildSources(
+        sc: finto('sc'),
+        as: finto('as'),
+        mw: finto('mw'),
+        aa: finto('aa'),
+        au: finto('au'),
+        hasTmdbKey: () => true,
+      ),
+    );
+    final cercabili = [for (final c in SourceCategory.values) ...SourceRegistry.byCategory(c).map((s) => s.id)];
     expect(cercabili, isNot(contains('vix')));
     expect(cercabili, containsAll(['sc', 'as', 'au']));
     expect(SourceRegistry.browsable.map((s) => s.id), isNot(contains('vix')));

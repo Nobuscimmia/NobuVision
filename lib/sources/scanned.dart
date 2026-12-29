@@ -10,6 +10,7 @@ import 'package:drift/drift.dart' show BooleanExpressionOperators;
 
 import '../data/models.dart';
 import '../library/trash.dart';
+import '../library/versioni.dart';
 import '../data/repository.dart';
 import '../metadata/details.dart';
 import '../metadata/metadata_service.dart';
@@ -97,26 +98,48 @@ class ScannedItem {
 
   /// Lo stesso file, ma come voce da sola (un artista con un brano solo non
   /// fa un album).
-  ScannedItem daSolo() => ScannedItem(
-        ref: ref,
-        title: ownTitle.isEmpty ? (part.isEmpty ? title : part) : ownTitle,
-        type: type,
-        year: year,
-      );
+  ScannedItem daSolo() =>
+      ScannedItem(ref: ref, title: ownTitle.isEmpty ? (part.isEmpty ? title : part) : ownTitle, type: type, year: year);
 
   /// Lo stesso brano con un altro numero.
   ScannedItem conNumero(int disco, int numero) => ScannedItem(
-        ref: ref, title: title, type: type, season: disco, episode: numero, year: year,
-        cover: cover, overview: overview, certain: certain, group: group, part: part,
-        artist: artist, genres: genres, link: link, ownTitle: ownTitle, order: order,
-      );
+    ref: ref,
+    title: title,
+    type: type,
+    season: disco,
+    episode: numero,
+    year: year,
+    cover: cover,
+    overview: overview,
+    certain: certain,
+    group: group,
+    part: part,
+    artist: artist,
+    genres: genres,
+    link: link,
+    ownTitle: ownTitle,
+    order: order,
+  );
 
   /// Lo stesso file, ma si sa di che opera e'.
   ScannedItem certo() => ScannedItem(
-        ref: ref, title: title, type: type, season: season, episode: episode, year: year,
-        tmdbId: tmdbId, tv: tv, parts: parts, cover: cover, overview: overview, certain: true,
-        quality: quality, langs: langs, ownTitle: ownTitle, order: order,
-      );
+    ref: ref,
+    title: title,
+    type: type,
+    season: season,
+    episode: episode,
+    year: year,
+    tmdbId: tmdbId,
+    tv: tv,
+    parts: parts,
+    cover: cover,
+    overview: overview,
+    certain: true,
+    quality: quality,
+    langs: langs,
+    ownTitle: ownTitle,
+    order: order,
+  );
 
   bool get isEpisode => episode != null;
 
@@ -184,6 +207,11 @@ Future<IndexResult> indicizzaTrovati({
     for (final m in trovati)
       if (!cestino.isTrashed(sourceType, m.ref)) m,
   ];
+  // I file gia' diventati versioni di un altro (lo stesso film in un'altra
+  // qualita' o lingua) non tornano voci a se': restano dentro il loro titolo.
+  // Contano lo stesso per capire cosa e' una serie, quindi si saltano solo
+  // al momento di salvarli.
+  final nascosti = sourceType == 'tg' ? await repo.refNascosti() : const <String>{};
 
   // 1. divide: puntate da una parte, titoli singoli dall'altra
   final serie = <String, List<ScannedItem>>{};
@@ -191,8 +219,7 @@ Future<IndexResult> indicizzaTrovati({
   for (final m in trovati) {
     // Solo i video diventano serie: un mp3 con "- 03 -" nel nome e' una
     // traccia, non l'episodio 3 di qualcosa.
-    if ((m.isEpisode && m.type == 'movie' || m.isChapter || m.isTrack) &&
-        m.title.isNotEmpty) {
+    if ((m.isEpisode && m.type == 'movie' || m.isChapter || m.isTrack) && m.title.isNotEmpty) {
       serie.putIfAbsent(m.seriesGroup, () => []).add(m);
     } else {
       singoli.add(m);
@@ -203,11 +230,11 @@ Future<IndexResult> indicizzaTrovati({
   final gia = <String>{};
   if (incrementale) {
     for (final k in serie.keys) {
-      final c = await (repo.db.select(repo.db.mediaItems)
-            ..where((m) =>
-                m.sourceType.equals(sourceType) & m.sourceRef.equals(seriesRef(k)))
-            ..limit(1))
-          .getSingleOrNull();
+      final c =
+          await (repo.db.select(repo.db.mediaItems)
+                ..where((m) => m.sourceType.equals(sourceType) & m.sourceRef.equals(seriesRef(k)))
+                ..limit(1))
+              .getSingleOrNull();
       if (c != null) gia.add(k);
     }
   }
@@ -240,14 +267,9 @@ Future<IndexResult> indicizzaTrovati({
     for (final m in gruppo) {
       conteggi[m.title] = (conteggi[m.title] ?? 0) + 1;
     }
-    final titolo = (conteggi.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value)))
-        .first
-        .key;
-    final stagioni =
-        gruppo.map((m) => m.season ?? 1).fold<int>(1, (a, b) => a > b ? a : b);
-    final anno =
-        gruppo.map((m) => m.year).firstWhere((y) => y != null, orElse: () => null);
+    final titolo = (conteggi.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).first.key;
+    final stagioni = gruppo.map((m) => m.season ?? 1).fold<int>(1, (a, b) => a > b ? a : b);
+    final anno = gruppo.map((m) => m.year).firstWhere((y) => y != null, orElse: () => null);
 
     final chiave = gruppo.first.seriesGroup;
     final serieRef = seriesRef(chiave);
@@ -255,11 +277,11 @@ Future<IndexResult> indicizzaTrovati({
     // devono abbassare il numero che la serie aveva gia'.
     var stagioniTotali = stagioni;
     if (incrementale && gia.contains(chiave)) {
-      final c = await (repo.db.select(repo.db.mediaItems)
-            ..where((m) =>
-                m.sourceType.equals(sourceType) & m.sourceRef.equals(serieRef))
-            ..limit(1))
-          .getSingleOrNull();
+      final c =
+          await (repo.db.select(repo.db.mediaItems)
+                ..where((m) => m.sourceType.equals(sourceType) & m.sourceRef.equals(serieRef))
+                ..limit(1))
+              .getSingleOrNull();
       if (c != null && c.seasons > stagioniTotali) stagioniTotali = c.seasons;
     }
     final manga = gruppo.first.isChapter;
@@ -270,16 +292,23 @@ Future<IndexResult> indicizzaTrovati({
       libraryId: libraryId,
       title: titolo,
       // Un album e' musica coi dischi (`seasons` >= 1: vedi `isAlbum`).
-      type: manga ? 'manga' : musica ? 'music' : 'series',
+      type: manga
+          ? 'manga'
+          : musica
+          ? 'music'
+          : 'series',
       year: anno,
       seasons: manga ? 0 : stagioniTotali,
     );
     nuovi.add(id);
     refs.add(serieRef);
-    indizi[id] = gruppo.firstWhere((m) => m.tmdbId != null || m.cover != null || m.genres.isNotEmpty,
-        orElse: () => gruppo.first);
+    indizi[id] = gruppo.firstWhere(
+      (m) => m.tmdbId != null || m.cover != null || m.genres.isNotEmpty,
+      orElse: () => gruppo.first,
+    );
 
-    var ordinati = [...gruppo]..sort((a, b) {
+    var ordinati = [...gruppo]
+      ..sort((a, b) {
         final s = (a.season ?? 1).compareTo(b.season ?? 1);
         if (s != 0) return s;
         final e = (a.episode ?? 0).compareTo(b.episode ?? 0);
@@ -318,6 +347,7 @@ Future<IndexResult> indicizzaTrovati({
     for (final ep in ordinati) {
       // Un file del disco letto prima come film e adesso, dalla sua cartella,
       // come puntata: la voce da film va via.
+      if (nascosti.contains(ep.ref)) continue;
       if (sourceType == 'file') await repo.togliVoceSingola(sourceType, ep.ref, tranne: id);
       if (manga || musica) {
         if (!visti.add((ep.season ?? 1) * 10000 + (ep.episode ?? 0))) continue;
@@ -333,8 +363,8 @@ Future<IndexResult> indicizzaTrovati({
         title: musica
             ? ep.part
             : manga || ep.title == titolo || sourceType == 'file'
-                ? ''
-                : ep.title,
+            ? ''
+            : ep.title,
       );
       refs.add(ep.ref);
       if (musica) posto[ep.ref] = id;
@@ -347,6 +377,10 @@ Future<IndexResult> indicizzaTrovati({
 
   // 3. i titoli singoli
   for (final m in singoli) {
+    if (nascosti.contains(m.ref)) {
+      onProgress?.call(++fatti, totale);
+      continue;
+    }
     final id = await repo.upsertRemote(
       sourceType: sourceType,
       sourceRef: m.ref,
@@ -391,23 +425,23 @@ Future<IndexResult> indicizzaTrovati({
               item.genreList.isEmpty && indizio.genres.isNotEmpty ||
               item.year == 0 && indizio.year != null)) {
         await repo.applyMetadata(
-            id,
-            _schedaAlbum(
-              artisti[id]!,
-              indizio,
-              copertina: (item.posterUrl ?? '').isEmpty,
-              genere: item.genreList.isEmpty,
-              anno: item.year == 0,
-              link: item.links,
-            ));
+          id,
+          _schedaAlbum(
+            artisti[id]!,
+            indizio,
+            copertina: (item.posterUrl ?? '').isEmpty,
+            genere: item.genreList.isEmpty,
+            anno: item.year == 0,
+            link: item.links,
+          ),
+        );
       }
       continue;
     }
     // Prima la scheda del canale (gratis, gia' scaricata): e' meglio di
     // niente anche quando poi arriva TMDB, che la sostituisce.
     if (indizio != null && (indizio.cover != null || indizio.overview.isNotEmpty)) {
-      await repo.applyChannelCard(id,
-          cover: indizio.cover, overview: indizio.overview);
+      await repo.applyChannelCard(id, cover: indizio.cover, overview: indizio.overview);
     }
     // Un album (o un artista coi suoi brani): quello che si sa lo dice il
     // canale. Cercarlo fuori per nome darebbe la copertina di un altro disco.
@@ -420,8 +454,7 @@ Future<IndexResult> indicizzaTrovati({
     try {
       final tmdb = indizio?.tmdbId;
       if (tmdb != null) {
-        await MetadataService.instance
-            .enrichById(item, tmdb, tv: indizio?.tv ?? item.type == 'series');
+        await MetadataService.instance.enrichById(item, tmdb, tv: indizio?.tv ?? item.type == 'series');
       } else {
         await MetadataService.instance.enrich(item);
       }
@@ -441,28 +474,32 @@ Future<IndexResult> indicizzaTrovati({
 }
 
 /// La scheda di un album da quello che se ne sa.
-MediaDetails _schedaAlbum(String artista, ScannedItem? i,
-        {bool copertina = false, bool genere = true, bool anno = true, List<List<String>>? link}) =>
-    MediaDetails(
-      provider: 'canale',
-      posterUrl: copertina ? i?.cover : null,
-      year: anno ? i?.year : null,
-      genres: genere ? i?.genres ?? const [] : const [],
-      people: [
-        if (artista.isNotEmpty) {'role': 'artist', 'name': artista},
-      ],
-      links: link != null && link.isNotEmpty
-          ? link
-          : [
-              if ((i?.link ?? '').isNotEmpty) ['Deezer', i!.link],
-            ],
-    );
+MediaDetails _schedaAlbum(
+  String artista,
+  ScannedItem? i, {
+  bool copertina = false,
+  bool genere = true,
+  bool anno = true,
+  List<List<String>>? link,
+}) => MediaDetails(
+  provider: 'canale',
+  posterUrl: copertina ? i?.cover : null,
+  year: anno ? i?.year : null,
+  genres: genere ? i?.genres ?? const [] : const [],
+  people: [
+    if (artista.isNotEmpty) {'role': 'artist', 'name': artista},
+  ],
+  links: link != null && link.isNotEmpty
+      ? link
+      : [
+          if ((i?.link ?? '').isNotEmpty) ['Deezer', i!.link],
+        ],
+);
 
 /// Le due etichette di un titolo dai suoi file: la qualita' MIGLIORE e tutte
 /// le lingue che compaiono in almeno un file. [aggiungi]: i file sono
 /// un'aggiunta, quindi si parte da quello che il titolo aveva gia'.
-Future<void> _etichette(MediaRepository repo, int id, List<ScannedItem> file,
-    {bool aggiungi = false}) async {
+Future<void> _etichette(MediaRepository repo, int id, List<ScannedItem> file, {bool aggiungi = false}) async {
   var migliore = '';
   final lingue = <String>{};
   if (aggiungi) {

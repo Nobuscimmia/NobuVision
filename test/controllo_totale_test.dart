@@ -17,6 +17,7 @@ import 'package:nobuvision/core/i18n.dart';
 import 'package:nobuvision/core/theme.dart';
 import 'package:nobuvision/data/db/database.dart';
 import 'package:nobuvision/data/repository.dart';
+import 'package:nobuvision/library/versioni.dart';
 import 'package:nobuvision/sources/registry.dart';
 import 'package:nobuvision/sources/telegram/channel_admin.dart';
 import 'package:nobuvision/sources/telegram/controllo_totale.dart';
@@ -121,6 +122,39 @@ void main() {
     });
   });
 
+  group('tieni solo la qualita migliore, puro', () {
+    FileVersione v(String chiave, int msg, String q, String l, {int chat = film}) => (
+      chiave: chiave,
+      titolo: 'Dune',
+      chat: chat,
+      msg: [msg],
+      v: VersioneFile(ref: '$msg', quality: q, langs: l, size: msg),
+    );
+
+    test('via le risoluzioni piu basse della stessa lingua, il resto resta', () {
+      final p = pianificaPeggiori([
+        v('dune', 1, '1080p', 'ITA'),
+        v('dune', 2, '720p', 'ITA'),
+        v('dune', 3, '480p', 'ITA'),
+        v('dune', 4, '720p', 'ENG'), // altra lingua: l'unica inglese, resta
+        v('dune', 5, '', 'ITA'), // qualita' che non si sa: resta
+        v('dune', 6, '480p', ''), // lingua che non si sa: resta
+        v('dune', 7, '1080p HDR', 'ITA'), // stessa risoluzione della migliore: resta
+        v('dark', 8, '720p', 'ITA'), // un altro titolo, da solo: resta
+      ]);
+      expect(p[film]!.map((g) => g.daTogliere), [
+        [2],
+        [3],
+      ]);
+      expect(p[film]!.first.tenuto, 1);
+      expect(p[film]!.first.nome, 'Dune · 720p · ITA');
+    });
+
+    test('niente da togliere se ogni lingua ha la sua sola versione', () {
+      expect(pianificaPeggiori([v('dune', 1, '1080p', 'ITA'), v('dune', 2, '720p', 'ENG')]), isEmpty);
+    });
+  });
+
   group('il controllo', () {
     late Directory dir;
     late MediaRepository repo;
@@ -137,7 +171,7 @@ void main() {
     final dark = titolo(7, 'Dark', 'series', anno: 2017);
     final dune = titolo(8, 'Dune', 'movie', anno: 2021);
 
-    ({ControlloTotale c, List<String> fatto}) nuovo({bool tantiFile = false}) {
+    ({ControlloTotale c, List<String> fatto}) nuovo({bool tantiFile = false, List<FileVersione> versioni = const []}) {
       final fatto = <String>[];
       final c = ControlloTotale(
         cartella: dir.path,
@@ -169,6 +203,10 @@ void main() {
             _ => const [],
           },
           titolo: (_, id) async => id == dark.id ? dark : null,
+          versioni: (_, chat) async => [
+            for (final v in versioni)
+              if (v.chat == chat) v,
+          ],
           togli: (p) async {
             fatto.add('togli ${p.chat} ${[for (final g in p.gruppi) ...g.daTogliere]}');
             return p.messaggi;
@@ -219,6 +257,32 @@ void main() {
       ]);
       expect(c.fase, 'fine');
       expect(c.conti, {'doppi': 2, 'spostati': 1, 'serie': 1, 'puntate': 4});
+    });
+
+    test('tieni solo la qualita migliore: solo se spuntato, insieme ai doppi', () async {
+      FileVersione v(int msg, String q) => (
+        chiave: '8|0',
+        titolo: 'Dune',
+        chat: misto,
+        msg: [msg],
+        v: VersioneFile(ref: '$msg', quality: q, langs: 'ITA'),
+      );
+      final versioni = [v(5, '1080p'), v(40, '720p'), v(41, '480p')];
+      var (:c, :fatto) = nuovo(versioni: versioni);
+      var p = (await c.analizza(repo, perTipo))!;
+      expect(p.peggioriFile, 2);
+      expect(p.peggiori[misto]!.map((g) => g.daTogliere), [[40], [41]]);
+      fatto.clear();
+      await c.esegui(repo, p, perTipo);
+      expect(fatto.where((x) => x.startsWith('togli $misto')), [
+        'togli $misto [5]',
+      ], reason: 'non spuntato: solo i doppi');
+
+      (:c, :fatto) = nuovo(versioni: versioni);
+      p = (await c.analizza(repo, perTipo))!;
+      fatto.clear();
+      await c.esegui(repo, p, perTipo, soloMigliore: true);
+      expect(fatto.where((x) => x.startsWith('togli $misto')), ['togli $misto [5, 40, 41]']);
     });
 
     test('se ci si ferma, riparte da dov\'era (ma non da solo)', () async {

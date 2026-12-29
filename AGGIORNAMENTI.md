@@ -5,6 +5,39 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.29 — 29 dicembre 2026
+
+### Nuovo: un titolo solo con più qualità e lingue
+- Se in un canale c'è più volte lo stesso film (o la stessa puntata di una serie), per esempio in italiano e in
+  inglese, oppure a 480p, 720p e 1080p, nella libreria diventa **un titolo solo** invece di tre.
+- Parte da solo la versione nella lingua dell'app con la qualità più alta. Nel lettore, il tasto **«Qualità e
+  lingua»** (in alto a destra, c'è solo quando ci sono più versioni) cambia versione dal punto in cui eri.
+- Su Telegram i file restano tutti com'erano: cambia solo come li mostra l'app. Preferiti, visti e punto di arrivo
+  dei doppioni si uniscono nel titolo che resta.
+- Si uniscono i film con lo stesso titolo e lo stesso anno (o la stessa scheda TMDB) e le puntate con la stessa
+  stagione e lo stesso numero. Non si uniscono le serie che nel canale hanno nomi diversi (per esempio «X» e
+  «X (ITA)») né i film divisi in più pezzi.
+- La qualità si prende dal nome del file e, se lì non c'è, dall'altezza del video.
+
+### Nuovo: «Tieni solo la qualità migliore» nel Controllo totale
+- In **Telegram → Controllo totale** c'è una voce facoltativa, spenta di partenza: toglie dai canali le copie in
+  qualità più bassa che hanno già una copia migliore **nella stessa lingua**.
+- Le versioni in un'altra lingua non si toccano mai, e nemmeno quelle di cui non si sa la lingua o la qualità.
+  1080p e 1080p HDR restano tutte e due.
+- Prima si vede quanti file e quanto spazio, e la cancellazione parte solo dopo la tua conferma (su Telegram è per
+  sempre).
+
+### Nuovo: il traduttore dei sottotitoli
+- I sottotitoli che arrivano come **testo a parte** (quelli dei siti) si possono tradurre in italiano o in
+  inglese, coi tempi di prima. Nel lettore: **«Lingue» → «Traduci i sottotitoli»**.
+- Serve una chiave **DeepL** gratuita (500.000 caratteri al mese, circa 10 film), da mettere in **Impostazioni →
+  Traduttore dei sottotitoli**; lì si vede anche quanti caratteri hai usato. Una traduzione già fatta si riusa
+  senza consumare caratteri.
+- Per ora non si traducono l'audio, i sottotitoli chiusi dentro i file video (quelli dei canali Telegram) e quelli
+  disegnati come immagini.
+
+---
+
 ## 0.4.28 — 29 dicembre 2026
 
 ### Corretto: i canali automatici non avvisavano più

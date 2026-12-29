@@ -9,6 +9,12 @@
 ///    niente (e non contano: una copia altrui non fa togliere la tua).
 /// 2. Sposta i titoli **fuori posto** (film coi film, anime con gli anime,
 ///    anime film con gli anime film...) col motore di «Un canale per tipo».
+/// 2b. Facoltativo, solo se lo spunti: **«Tieni solo la qualita' migliore»**.
+///    Dei film e delle puntate che hanno piu' versioni nello stesso canale
+///    (vedi `library/versioni.dart`) toglie quelle in qualita' piu' bassa che
+///    hanno gia' una versione migliore NELLA STESSA LINGUA. Le versioni in
+///    un'altra lingua, o di cui non si sa la lingua o la qualita', non si
+///    toccano mai.
 /// 3. Per ogni serie e anime dei tuoi canali cerca **le puntate che
 ///    mancano** sul sito (StreamingCommunity, AnimeSaturn) e le mette in
 ///    coda: scendono e salgono nel canale giusto.
@@ -30,6 +36,7 @@ import '../../core/paths.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../downloads/download_queue.dart';
+import '../../library/versioni.dart';
 import '../../metadata/metadata_service.dart';
 import '../../metadata/tmdb.dart';
 import '../registry.dart';
@@ -39,6 +46,7 @@ import 'dividi_canali.dart';
 import 'gia_su_telegram.dart';
 import 'indexer.dart' show parseTgRef;
 import 'live.dart';
+import 'naming.dart' show qualityRank;
 
 typedef CopiaFile = ({int chat, int msg});
 
@@ -117,6 +125,46 @@ DoppiTotali pianificaDoppi(
   return DoppiTotali(out, dentro: dentro, fra: fra, byte: byte);
 }
 
+// ------------------------------------------------------------ le versioni peggiori, pure
+
+/// Un file che e' una versione di un titolo: di quale titolo (o puntata), in
+/// che canale, coi suoi messaggi.
+typedef FileVersione = ({String chiave, String titolo, int chat, List<int> msg, VersioneFile v});
+
+/// Le versioni da togliere per «Tieni solo la qualita' migliore»: per ogni
+/// titolo e per ogni LINGUA, quelle con una risoluzione piu' bassa della
+/// migliore. Si confronta la risoluzione (1080p contro 720p): 1080p e
+/// 1080p HDR restano tutti e due (non tutti gli schermi leggono l'HDR). Una
+/// versione senza lingua o senza qualita' conosciute resta. Pura.
+Map<int, List<GruppoDoppi>> pianificaPeggiori(List<FileVersione> file) {
+  final gruppi = <String, List<FileVersione>>{};
+  for (final f in file) {
+    if (f.v.langs.isEmpty || f.v.quality.isEmpty || f.msg.isEmpty) continue;
+    gruppi.putIfAbsent('${f.chiave}|${f.v.langs}', () => []).add(f);
+  }
+  int risoluzione(VersioneFile v) => qualityRank(v.quality) ~/ 10;
+  final out = <int, List<GruppoDoppi>>{};
+  final chiavi = gruppi.keys.toList()..sort();
+  for (final k in chiavi) {
+    final g = gruppi[k]!;
+    if (g.length < 2) continue;
+    final top = g.map((f) => risoluzione(f.v)).reduce((a, b) => a > b ? a : b);
+    final resta = g.firstWhere((f) => risoluzione(f.v) == top);
+    for (final f in g) {
+      if (risoluzione(f.v) >= top) continue;
+      (out[f.chat] ??= []).add(
+        GruppoDoppi(
+          '${f.titolo} · ${nomeVersione(f.v)} · ${f.v.langs}',
+          f.v.size,
+          resta.chat == f.chat ? resta.msg.first : 0,
+          [...f.msg]..sort(),
+        ),
+      );
+    }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------ il piano
 
 class CanaleControllo {
@@ -144,7 +192,14 @@ class PianoTotale {
     this.ignoti = 0,
     this.serie = 0,
     this.senzaTipi = false,
+    this.peggiori = const {},
   });
+
+  /// Le versioni in qualita' piu' bassa da togliere, se si spunta «Tieni solo
+  /// la qualita' migliore» (per canale).
+  final Map<int, List<GruppoDoppi>> peggiori;
+  int get peggioriFile => peggiori.values.fold(0, (n, l) => n + l.length);
+  int get peggioriByte => peggiori.values.fold(0, (n, l) => n + l.fold<int>(0, (m, g) => m + g.size));
 
   final List<CanaleControllo> canali;
 
@@ -194,6 +249,7 @@ class PorteControllo {
     this.sposta,
     this.mancanti,
     this.titolo,
+    this.versioni,
     this.pausa = const Duration(seconds: 3),
     this.admin,
   });
@@ -220,6 +276,9 @@ class PorteControllo {
 
   /// Un titolo della libreria per id.
   final Future<MediaItem?> Function(MediaRepository repo, int id)? titolo;
+
+  /// Le versioni dei titoli di un canale.
+  final Future<List<FileVersione>> Function(MediaRepository repo, int chat)? versioni;
   final Duration pausa;
 }
 
@@ -276,6 +335,7 @@ class ControlloTotale extends ChangeNotifier {
       final file = <int, List<FileCanale>>{};
       final libreria = <int, Set<int>>{};
       final giusti = <CopiaFile>{};
+      final versioni = <FileVersione>[];
       var serie = 0;
       totali = elenco.length;
       fatti = 0;
@@ -312,6 +372,7 @@ class ControlloTotale extends ChangeNotifier {
               if (giusto == c.chat) giusti.addAll(x.msg.map((m) => (chat: c.chat, msg: m)));
               if (x.m.hasEpisodes) serie++;
             }
+            versioni.addAll(await (porte.versioni ?? _versioniVere)(repo, c.chat));
           } catch (e) {
             diag('controllo: ${c.nome} non letto ($e)');
             errore = '$e';
@@ -359,6 +420,7 @@ class ControlloTotale extends ChangeNotifier {
         ignoti: ignoti,
         serie: serie,
         senzaTipi: perTipo.isEmpty,
+        peggiori: pianificaPeggiori(versioni),
       );
     } finally {
       _gira = false;
@@ -377,9 +439,29 @@ class ControlloTotale extends ChangeNotifier {
     PianoTotale piano,
     Map<String, CanaleScelto> perTipo, {
     Set<int> escludi = const {},
+    bool soloMigliore = false,
   }) async {
     if (_gira) return;
-    _doppiDaFare = Map.of(piano.doppi(escludi: escludi).perCanale);
+    _doppiDaFare = {
+      for (final e in piano.doppi(escludi: escludi).perCanale.entries) e.key: [...e.value],
+    };
+    if (soloMigliore) {
+      // Le versioni peggiori si tolgono insieme ai doppi, canale per canale.
+      // Un file che e' anche un doppio c'e' gia': non lo si cancella due volte.
+      for (final e in piano.peggiori.entries) {
+        final lista = _doppiDaFare[e.key] ??= [];
+        final gia = {for (final g in lista) ...g.daTogliere};
+        for (final g in e.value) {
+          final via = [
+            for (final m in g.daTogliere)
+              if (!gia.contains(m)) m,
+          ];
+          if (via.isEmpty) continue;
+          lista.add(GruppoDoppi(g.nome, g.size, g.tenuto, via));
+          gia.addAll(via);
+        }
+      }
+    }
     _perTipo = Map.of(perTipo);
     _serie = [];
     _indice = 0;
@@ -454,6 +536,8 @@ class ControlloTotale extends ChangeNotifier {
       try {
         final tolti = await _aTurno(() => (porte.togli ?? _togliVero)(PianoDoppi(chat, 0, gruppi)));
         conti['doppi'] = (conti['doppi'] ?? 0) + tolti;
+        // I file tolti non sono piu' versioni da scegliere nel lettore.
+        await repo.togliVersioniDeiMessaggi(chat, {for (final g in gruppi) ...g.daTogliere});
         await (porte.rileggi ?? LiveChannels.instance.rileggi)(chat);
       } catch (e) {
         conti['errori'] = (conti['errori'] ?? 0) + 1;
@@ -662,6 +746,12 @@ class ControlloTotale extends ChangeNotifier {
       out.add((m: m, msg: msg));
     }
     return out;
+  }
+
+  static Future<List<FileVersione>> _versioniVere(MediaRepository repo, int chat) async {
+    final c = await repo.tgChannelByChatId(chat);
+    if (c == null) return const [];
+    return repo.versioniDellaLibreria(c.libraryId);
   }
 
   static Future<int> _togliVero(PianoDoppi piano) => ChannelAdmin.instance.togliDoppi(piano, conferma: true);

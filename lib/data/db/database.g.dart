@@ -5193,6 +5193,503 @@ class ProfileStatesCompanion extends UpdateCompanion<ProfileState> {
   }
 }
 
+class $VersioniTable extends Versioni with TableInfo<$VersioniTable, Versione> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $VersioniTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _mediaIdMeta = const VerificationMeta(
+    'mediaId',
+  );
+  @override
+  late final GeneratedColumn<int> mediaId = GeneratedColumn<int>(
+    'media_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _episodeIdMeta = const VerificationMeta(
+    'episodeId',
+  );
+  @override
+  late final GeneratedColumn<int> episodeId = GeneratedColumn<int>(
+    'episode_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sourceRefMeta = const VerificationMeta(
+    'sourceRef',
+  );
+  @override
+  late final GeneratedColumn<String> sourceRef = GeneratedColumn<String>(
+    'source_ref',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _qualityMeta = const VerificationMeta(
+    'quality',
+  );
+  @override
+  late final GeneratedColumn<String> quality = GeneratedColumn<String>(
+    'quality',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _langsMeta = const VerificationMeta('langs');
+  @override
+  late final GeneratedColumn<String> langs = GeneratedColumn<String>(
+    'langs',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _sizeMeta = const VerificationMeta('size');
+  @override
+  late final GeneratedColumn<int> size = GeneratedColumn<int>(
+    'size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    mediaId,
+    episodeId,
+    sourceRef,
+    quality,
+    langs,
+    size,
+    name,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'versioni';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Versione> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('media_id')) {
+      context.handle(
+        _mediaIdMeta,
+        mediaId.isAcceptableOrUnknown(data['media_id']!, _mediaIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_mediaIdMeta);
+    }
+    if (data.containsKey('episode_id')) {
+      context.handle(
+        _episodeIdMeta,
+        episodeId.isAcceptableOrUnknown(data['episode_id']!, _episodeIdMeta),
+      );
+    }
+    if (data.containsKey('source_ref')) {
+      context.handle(
+        _sourceRefMeta,
+        sourceRef.isAcceptableOrUnknown(data['source_ref']!, _sourceRefMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceRefMeta);
+    }
+    if (data.containsKey('quality')) {
+      context.handle(
+        _qualityMeta,
+        quality.isAcceptableOrUnknown(data['quality']!, _qualityMeta),
+      );
+    }
+    if (data.containsKey('langs')) {
+      context.handle(
+        _langsMeta,
+        langs.isAcceptableOrUnknown(data['langs']!, _langsMeta),
+      );
+    }
+    if (data.containsKey('size')) {
+      context.handle(
+        _sizeMeta,
+        size.isAcceptableOrUnknown(data['size']!, _sizeMeta),
+      );
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Versione map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Versione(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      mediaId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}media_id'],
+      )!,
+      episodeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}episode_id'],
+      ),
+      sourceRef: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_ref'],
+      )!,
+      quality: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quality'],
+      )!,
+      langs: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}langs'],
+      )!,
+      size: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+    );
+  }
+
+  @override
+  $VersioniTable createAlias(String alias) {
+    return $VersioniTable(attachedDatabase, alias);
+  }
+}
+
+class Versione extends DataClass implements Insertable<Versione> {
+  final int id;
+  final int mediaId;
+
+  /// La puntata, per le serie; null per un film.
+  final int? episodeId;
+
+  /// Il riferimento del file (`tgRef`): e' quello che il lettore apre.
+  final String sourceRef;
+
+  /// «1080p», «720p HDR»... vuota se non si sa.
+  final String quality;
+
+  /// «ITA · SUB ENG», come le etichette delle copertine.
+  final String langs;
+  final int size;
+  final String name;
+  const Versione({
+    required this.id,
+    required this.mediaId,
+    this.episodeId,
+    required this.sourceRef,
+    required this.quality,
+    required this.langs,
+    required this.size,
+    required this.name,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['media_id'] = Variable<int>(mediaId);
+    if (!nullToAbsent || episodeId != null) {
+      map['episode_id'] = Variable<int>(episodeId);
+    }
+    map['source_ref'] = Variable<String>(sourceRef);
+    map['quality'] = Variable<String>(quality);
+    map['langs'] = Variable<String>(langs);
+    map['size'] = Variable<int>(size);
+    map['name'] = Variable<String>(name);
+    return map;
+  }
+
+  VersioniCompanion toCompanion(bool nullToAbsent) {
+    return VersioniCompanion(
+      id: Value(id),
+      mediaId: Value(mediaId),
+      episodeId: episodeId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(episodeId),
+      sourceRef: Value(sourceRef),
+      quality: Value(quality),
+      langs: Value(langs),
+      size: Value(size),
+      name: Value(name),
+    );
+  }
+
+  factory Versione.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Versione(
+      id: serializer.fromJson<int>(json['id']),
+      mediaId: serializer.fromJson<int>(json['mediaId']),
+      episodeId: serializer.fromJson<int?>(json['episodeId']),
+      sourceRef: serializer.fromJson<String>(json['sourceRef']),
+      quality: serializer.fromJson<String>(json['quality']),
+      langs: serializer.fromJson<String>(json['langs']),
+      size: serializer.fromJson<int>(json['size']),
+      name: serializer.fromJson<String>(json['name']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'mediaId': serializer.toJson<int>(mediaId),
+      'episodeId': serializer.toJson<int?>(episodeId),
+      'sourceRef': serializer.toJson<String>(sourceRef),
+      'quality': serializer.toJson<String>(quality),
+      'langs': serializer.toJson<String>(langs),
+      'size': serializer.toJson<int>(size),
+      'name': serializer.toJson<String>(name),
+    };
+  }
+
+  Versione copyWith({
+    int? id,
+    int? mediaId,
+    Value<int?> episodeId = const Value.absent(),
+    String? sourceRef,
+    String? quality,
+    String? langs,
+    int? size,
+    String? name,
+  }) => Versione(
+    id: id ?? this.id,
+    mediaId: mediaId ?? this.mediaId,
+    episodeId: episodeId.present ? episodeId.value : this.episodeId,
+    sourceRef: sourceRef ?? this.sourceRef,
+    quality: quality ?? this.quality,
+    langs: langs ?? this.langs,
+    size: size ?? this.size,
+    name: name ?? this.name,
+  );
+  Versione copyWithCompanion(VersioniCompanion data) {
+    return Versione(
+      id: data.id.present ? data.id.value : this.id,
+      mediaId: data.mediaId.present ? data.mediaId.value : this.mediaId,
+      episodeId: data.episodeId.present ? data.episodeId.value : this.episodeId,
+      sourceRef: data.sourceRef.present ? data.sourceRef.value : this.sourceRef,
+      quality: data.quality.present ? data.quality.value : this.quality,
+      langs: data.langs.present ? data.langs.value : this.langs,
+      size: data.size.present ? data.size.value : this.size,
+      name: data.name.present ? data.name.value : this.name,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Versione(')
+          ..write('id: $id, ')
+          ..write('mediaId: $mediaId, ')
+          ..write('episodeId: $episodeId, ')
+          ..write('sourceRef: $sourceRef, ')
+          ..write('quality: $quality, ')
+          ..write('langs: $langs, ')
+          ..write('size: $size, ')
+          ..write('name: $name')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    mediaId,
+    episodeId,
+    sourceRef,
+    quality,
+    langs,
+    size,
+    name,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Versione &&
+          other.id == this.id &&
+          other.mediaId == this.mediaId &&
+          other.episodeId == this.episodeId &&
+          other.sourceRef == this.sourceRef &&
+          other.quality == this.quality &&
+          other.langs == this.langs &&
+          other.size == this.size &&
+          other.name == this.name);
+}
+
+class VersioniCompanion extends UpdateCompanion<Versione> {
+  final Value<int> id;
+  final Value<int> mediaId;
+  final Value<int?> episodeId;
+  final Value<String> sourceRef;
+  final Value<String> quality;
+  final Value<String> langs;
+  final Value<int> size;
+  final Value<String> name;
+  const VersioniCompanion({
+    this.id = const Value.absent(),
+    this.mediaId = const Value.absent(),
+    this.episodeId = const Value.absent(),
+    this.sourceRef = const Value.absent(),
+    this.quality = const Value.absent(),
+    this.langs = const Value.absent(),
+    this.size = const Value.absent(),
+    this.name = const Value.absent(),
+  });
+  VersioniCompanion.insert({
+    this.id = const Value.absent(),
+    required int mediaId,
+    this.episodeId = const Value.absent(),
+    required String sourceRef,
+    this.quality = const Value.absent(),
+    this.langs = const Value.absent(),
+    this.size = const Value.absent(),
+    this.name = const Value.absent(),
+  }) : mediaId = Value(mediaId),
+       sourceRef = Value(sourceRef);
+  static Insertable<Versione> custom({
+    Expression<int>? id,
+    Expression<int>? mediaId,
+    Expression<int>? episodeId,
+    Expression<String>? sourceRef,
+    Expression<String>? quality,
+    Expression<String>? langs,
+    Expression<int>? size,
+    Expression<String>? name,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (mediaId != null) 'media_id': mediaId,
+      if (episodeId != null) 'episode_id': episodeId,
+      if (sourceRef != null) 'source_ref': sourceRef,
+      if (quality != null) 'quality': quality,
+      if (langs != null) 'langs': langs,
+      if (size != null) 'size': size,
+      if (name != null) 'name': name,
+    });
+  }
+
+  VersioniCompanion copyWith({
+    Value<int>? id,
+    Value<int>? mediaId,
+    Value<int?>? episodeId,
+    Value<String>? sourceRef,
+    Value<String>? quality,
+    Value<String>? langs,
+    Value<int>? size,
+    Value<String>? name,
+  }) {
+    return VersioniCompanion(
+      id: id ?? this.id,
+      mediaId: mediaId ?? this.mediaId,
+      episodeId: episodeId ?? this.episodeId,
+      sourceRef: sourceRef ?? this.sourceRef,
+      quality: quality ?? this.quality,
+      langs: langs ?? this.langs,
+      size: size ?? this.size,
+      name: name ?? this.name,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (mediaId.present) {
+      map['media_id'] = Variable<int>(mediaId.value);
+    }
+    if (episodeId.present) {
+      map['episode_id'] = Variable<int>(episodeId.value);
+    }
+    if (sourceRef.present) {
+      map['source_ref'] = Variable<String>(sourceRef.value);
+    }
+    if (quality.present) {
+      map['quality'] = Variable<String>(quality.value);
+    }
+    if (langs.present) {
+      map['langs'] = Variable<String>(langs.value);
+    }
+    if (size.present) {
+      map['size'] = Variable<int>(size.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VersioniCompanion(')
+          ..write('id: $id, ')
+          ..write('mediaId: $mediaId, ')
+          ..write('episodeId: $episodeId, ')
+          ..write('sourceRef: $sourceRef, ')
+          ..write('quality: $quality, ')
+          ..write('langs: $langs, ')
+          ..write('size: $size, ')
+          ..write('name: $name')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5206,6 +5703,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $ProfilesTable profiles = $ProfilesTable(this);
   late final $ProfileStatesTable profileStates = $ProfileStatesTable(this);
+  late final $VersioniTable versioni = $VersioniTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5219,6 +5717,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     requestFollowers,
     profiles,
     profileStates,
+    versioni,
   ];
 }
 
@@ -7727,6 +8226,251 @@ typedef $$ProfileStatesTableProcessedTableManager =
       ProfileState,
       PrefetchHooks Function()
     >;
+typedef $$VersioniTableCreateCompanionBuilder =
+    VersioniCompanion Function({
+      Value<int> id,
+      required int mediaId,
+      Value<int?> episodeId,
+      required String sourceRef,
+      Value<String> quality,
+      Value<String> langs,
+      Value<int> size,
+      Value<String> name,
+    });
+typedef $$VersioniTableUpdateCompanionBuilder =
+    VersioniCompanion Function({
+      Value<int> id,
+      Value<int> mediaId,
+      Value<int?> episodeId,
+      Value<String> sourceRef,
+      Value<String> quality,
+      Value<String> langs,
+      Value<int> size,
+      Value<String> name,
+    });
+
+class $$VersioniTableFilterComposer
+    extends Composer<_$AppDatabase, $VersioniTable> {
+  $$VersioniTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get mediaId => $composableBuilder(
+    column: $table.mediaId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get episodeId => $composableBuilder(
+    column: $table.episodeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceRef => $composableBuilder(
+    column: $table.sourceRef,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get quality => $composableBuilder(
+    column: $table.quality,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get langs => $composableBuilder(
+    column: $table.langs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$VersioniTableOrderingComposer
+    extends Composer<_$AppDatabase, $VersioniTable> {
+  $$VersioniTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get mediaId => $composableBuilder(
+    column: $table.mediaId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get episodeId => $composableBuilder(
+    column: $table.episodeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceRef => $composableBuilder(
+    column: $table.sourceRef,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get quality => $composableBuilder(
+    column: $table.quality,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get langs => $composableBuilder(
+    column: $table.langs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$VersioniTableAnnotationComposer
+    extends Composer<_$AppDatabase, $VersioniTable> {
+  $$VersioniTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get mediaId =>
+      $composableBuilder(column: $table.mediaId, builder: (column) => column);
+
+  GeneratedColumn<int> get episodeId =>
+      $composableBuilder(column: $table.episodeId, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceRef =>
+      $composableBuilder(column: $table.sourceRef, builder: (column) => column);
+
+  GeneratedColumn<String> get quality =>
+      $composableBuilder(column: $table.quality, builder: (column) => column);
+
+  GeneratedColumn<String> get langs =>
+      $composableBuilder(column: $table.langs, builder: (column) => column);
+
+  GeneratedColumn<int> get size =>
+      $composableBuilder(column: $table.size, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+}
+
+class $$VersioniTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $VersioniTable,
+          Versione,
+          $$VersioniTableFilterComposer,
+          $$VersioniTableOrderingComposer,
+          $$VersioniTableAnnotationComposer,
+          $$VersioniTableCreateCompanionBuilder,
+          $$VersioniTableUpdateCompanionBuilder,
+          (Versione, BaseReferences<_$AppDatabase, $VersioniTable, Versione>),
+          Versione,
+          PrefetchHooks Function()
+        > {
+  $$VersioniTableTableManager(_$AppDatabase db, $VersioniTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$VersioniTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$VersioniTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$VersioniTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> mediaId = const Value.absent(),
+                Value<int?> episodeId = const Value.absent(),
+                Value<String> sourceRef = const Value.absent(),
+                Value<String> quality = const Value.absent(),
+                Value<String> langs = const Value.absent(),
+                Value<int> size = const Value.absent(),
+                Value<String> name = const Value.absent(),
+              }) => VersioniCompanion(
+                id: id,
+                mediaId: mediaId,
+                episodeId: episodeId,
+                sourceRef: sourceRef,
+                quality: quality,
+                langs: langs,
+                size: size,
+                name: name,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int mediaId,
+                Value<int?> episodeId = const Value.absent(),
+                required String sourceRef,
+                Value<String> quality = const Value.absent(),
+                Value<String> langs = const Value.absent(),
+                Value<int> size = const Value.absent(),
+                Value<String> name = const Value.absent(),
+              }) => VersioniCompanion.insert(
+                id: id,
+                mediaId: mediaId,
+                episodeId: episodeId,
+                sourceRef: sourceRef,
+                quality: quality,
+                langs: langs,
+                size: size,
+                name: name,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$VersioniTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $VersioniTable,
+      Versione,
+      $$VersioniTableFilterComposer,
+      $$VersioniTableOrderingComposer,
+      $$VersioniTableAnnotationComposer,
+      $$VersioniTableCreateCompanionBuilder,
+      $$VersioniTableUpdateCompanionBuilder,
+      (Versione, BaseReferences<_$AppDatabase, $VersioniTable, Versione>),
+      Versione,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -7747,4 +8491,6 @@ class $AppDatabaseManager {
       $$ProfilesTableTableManager(_db, _db.profiles);
   $$ProfileStatesTableTableManager get profileStates =>
       $$ProfileStatesTableTableManager(_db, _db.profileStates);
+  $$VersioniTableTableManager get versioni =>
+      $$VersioniTableTableManager(_db, _db.versioni);
 }

@@ -72,6 +72,10 @@ class TgMedia {
   /// (il messaggio cambia, il file no). Vuota se Telegram non la dice.
   final String docId;
 
+  /// L'altezza del video in pixel, se Telegram la dice (i video caricati come
+  /// video la dicono, i documenti .mkv no): 1080 = 1080p. 0 = non si sa.
+  final int altezza;
+
   bool get isEpisode => episode != null;
 
   const TgMedia({
@@ -93,17 +97,30 @@ class TgMedia {
     this.trackNo,
     this.disc,
     this.docId = '',
+    this.altezza = 0,
   });
 }
 
 /// estensione -> tipo di contenuto, come nella sorgente Telegram di NobuStream.
 const _estensioni = <String, String>{
-  '.mkv': 'movie', '.mp4': 'movie', '.avi': 'movie', '.webm': 'movie',
-  '.mov': 'movie', '.m4v': 'movie',
-  '.mp3': 'music', '.flac': 'music', '.m4a': 'music', '.ogg': 'music',
-  '.wav': 'music', '.opus': 'music',
-  '.epub': 'book', '.mobi': 'book', '.azw3': 'book', '.pdf': 'book',
-  '.cbz': 'manga', '.cbr': 'manga',
+  '.mkv': 'movie',
+  '.mp4': 'movie',
+  '.avi': 'movie',
+  '.webm': 'movie',
+  '.mov': 'movie',
+  '.m4v': 'movie',
+  '.mp3': 'music',
+  '.flac': 'music',
+  '.m4a': 'music',
+  '.ogg': 'music',
+  '.wav': 'music',
+  '.opus': 'music',
+  '.epub': 'book',
+  '.mobi': 'book',
+  '.azw3': 'book',
+  '.pdf': 'book',
+  '.cbz': 'manga',
+  '.cbr': 'manga',
 };
 
 /// Che tipo di contenuto e' un allegato, da MIME + estensione.
@@ -160,8 +177,7 @@ class TelegramService extends ChangeNotifier {
 
   /// Avanzamento dello scaricamento in corso (ce n'e' uno alla volta: si
   /// scarica per riprodurre). null = nessuno, o non ancora partito.
-  double? get avanzamentoCorrente =>
-      _download.isEmpty ? null : _download.values.first;
+  double? get avanzamentoCorrente => _download.isEmpty ? null : _download.values.first;
 
   /// C'e' la libreria nativa? Senza, la sezione Telegram mostra le istruzioni.
   static bool get libreriaDisponibile => TdLibrary.load() != null;
@@ -256,8 +272,7 @@ class TelegramService extends ChangeNotifier {
   Future<String?> inviaNumero(String numero) =>
       _comando({'@type': 'setAuthenticationPhoneNumber', 'phone_number': numero});
 
-  Future<String?> inviaCodice(String codice) =>
-      _comando({'@type': 'checkAuthenticationCode', 'code': codice});
+  Future<String?> inviaCodice(String codice) => _comando({'@type': 'checkAuthenticationCode', 'code': codice});
 
   Future<String?> inviaPassword(String password) =>
       _comando({'@type': 'checkAuthenticationPassword', 'password': password});
@@ -289,8 +304,7 @@ class TelegramService extends ChangeNotifier {
       q = q.substring(q.indexOf('t.me/') + 5);
     }
     if (q.startsWith('+') || q.startsWith('joinchat/')) {
-      final r = await c.chiedi(
-          {'@type': 'joinChatByInviteLink', 'invite_link': riferimento.trim()});
+      final r = await c.chiedi({'@type': 'joinChatByInviteLink', 'invite_link': riferimento.trim()});
       return isTdError(r) ? null : r;
     }
     if (q.startsWith('@')) q = q.substring(1);
@@ -357,8 +371,7 @@ class TelegramService extends ChangeNotifier {
     if (isTdError(chat)) return null;
     final tipo = chat['type'] as Map?;
     if (tipo?['@type'] != 'chatTypeSupergroup') return null;
-    final sg = await c.chiedi(
-        {'@type': 'getSupergroup', 'supergroup_id': tipo?['supergroup_id']});
+    final sg = await c.chiedi({'@type': 'getSupergroup', 'supergroup_id': tipo?['supergroup_id']});
     if (isTdError(sg)) return null;
     // TDLib recente: piu' username per canale; vecchio: un campo solo.
     final attivi = ((sg['usernames'] as Map?)?['active_usernames'] as List?) ?? const [];
@@ -377,10 +390,7 @@ class TelegramService extends ChangeNotifier {
     if (isTdError(chat)) return null;
     final tipo = chat['type'] as Map?;
     if (tipo?['@type'] != 'chatTypeSupergroup') return null;
-    final info = await c.chiedi({
-      '@type': 'getSupergroupFullInfo',
-      'supergroup_id': tipo?['supergroup_id'],
-    });
+    final info = await c.chiedi({'@type': 'getSupergroupFullInfo', 'supergroup_id': tipo?['supergroup_id']});
     if (isTdError(info)) return null;
     final link = ((info['invite_link'] as Map?)?['invite_link'] as String?) ?? '';
     return link.isEmpty ? null : link;
@@ -510,8 +520,7 @@ class TelegramService extends ChangeNotifier {
     if (content == null) return null;
     final chatId = (m['chat_id'] as int?) ?? 0;
     final messageId = (m['id'] as int?) ?? 0;
-    final didascalia =
-        ((content['caption'] as Map?)?['text'] as String?)?.trim() ?? '';
+    final didascalia = ((content['caption'] as Map?)?['text'] as String?)?.trim() ?? '';
 
     Map<String, dynamic>? file;
     var nome = '';
@@ -523,6 +532,7 @@ class TelegramService extends ChangeNotifier {
     // Il nome VERO del file: per i brani quello mostrato diventa «Artista -
     // Titolo», ma il numero del brano sta solo qui.
     var nomeFile = '';
+    var altezza = 0;
 
     switch (content['@type']) {
       case 'messageVideo':
@@ -531,6 +541,7 @@ class TelegramService extends ChangeNotifier {
         nome = (v['file_name'] as String?) ?? '';
         mime = (v['mime_type'] as String?) ?? 'video/mp4';
         durata = (v['duration'] as int?) ?? 0;
+        altezza = (v['height'] as int?) ?? 0;
         tipo = 'movie';
       case 'messageAudio':
         final a = content['audio'] as Map<String, dynamic>;
@@ -564,16 +575,13 @@ class TelegramService extends ChangeNotifier {
     // stare nell'uno o nell'altra, e quale delle due sia buona cambia da
     // canale a canale.
     final daNome = parseName(nome);
-    final primaRiga =
-        didascalia.isEmpty ? '' : didascalia.split('\n').first.trim();
+    final primaRiga = didascalia.isEmpty ? '' : didascalia.split('\n').first.trim();
     // «Unisciti a @canale», «t.me/…»: e' la pubblicita' di chi pubblica, non
     // il titolo. Vale solo se il nome del file dice qualcosa.
-    final pubblicita = RegExp(r'(^|\s)@\w{4,}|t\.me/|https?://', caseSensitive: false)
-            .hasMatch(primaRiga) &&
+    final pubblicita =
+        RegExp(r'(^|\s)@\w{4,}|t\.me/|https?://', caseSensitive: false).hasMatch(primaRiga) &&
         nomeSignificativo(daNome.title);
-    final daDidascalia = primaRiga.isEmpty || primaRiga.length > 150 || pubblicita
-        ? null
-        : parseName(primaRiga);
+    final daDidascalia = primaRiga.isEmpty || primaRiga.length > 150 || pubblicita ? null : parseName(primaRiga);
 
     var info = daNome;
     if (daDidascalia != null) {
@@ -587,9 +595,7 @@ class TelegramService extends ChangeNotifier {
         // Entrambe: numerazione dal nome del file, nome della serie dal piu'
         // esteso dei due (di solito e' quello giusto).
         info = NameInfo(
-          title: daDidascalia.title.length > daNome.title.length
-              ? daDidascalia.title
-              : daNome.title,
+          title: daDidascalia.title.length > daNome.title.length ? daDidascalia.title : daNome.title,
           season: daNome.season,
           episode: daNome.episode,
           year: daNome.year ?? daDidascalia.year,
@@ -616,6 +622,7 @@ class TelegramService extends ChangeNotifier {
       trackNo: brano?.number,
       disc: brano?.disc,
       docId: ((file['remote'] as Map?)?['unique_id'] as String?) ?? '',
+      altezza: altezza,
     );
   }
 
@@ -644,8 +651,13 @@ class TelegramService extends ChangeNotifier {
 
   /// Scarica l'archivio del messaggio [msg] e lo SPOSTA in [dove]: fra i file
   /// di Telegram non ne resta una copia. false = il messaggio non c'e' piu'.
-  Future<bool> scaricaArchivio(int chat, int msg, String dove,
-      {void Function(double)? onProgress, bool Function()? interrotto}) async {
+  Future<bool> scaricaArchivio(
+    int chat,
+    int msg,
+    String dove, {
+    void Function(double)? onProgress,
+    bool Function()? interrotto,
+  }) async {
     final c = _client;
     if (c == null || !connesso) throw const SocketException('Telegram non collegato');
     final r = await c.chiedi({'@type': 'getMessage', 'chat_id': chat, 'message_id': msg});
@@ -708,8 +720,7 @@ class TelegramService extends ChangeNotifier {
         final t = (testo?['text'] as String?) ?? '';
         // Un messaggio di solo testo e' una scheda solo se porta il link a
         // TMDB: altrimenti e' un annuncio, una chiacchiera, un sondaggio.
-        final link = t.contains('themoviedb.org') ||
-            _urlsDi(m, testo).any((u) => u.contains('themoviedb.org'));
+        final link = t.contains('themoviedb.org') || _urlsDi(m, testo).any((u) => u.contains('themoviedb.org'));
         // Oppure se e' la scheda di un album pubblicata dall'app senza
         // copertina: comincia con 🎵 e dice l'artista su una riga sua.
         if (!link && !RegExp(r'^\s*🎵[^\n]+\n+🎤 Artista: \S', unicode: true).hasMatch(t)) {
@@ -724,8 +735,7 @@ class TelegramService extends ChangeNotifier {
     }
     final t = (testo?['text'] as String?) ?? '';
     if (t.trim().isEmpty) return null;
-    return parseCard(id, t,
-        urls: _urlsDi(m, testo), photoFileId: foto, testo: content['@type'] == 'messageText');
+    return parseCard(id, t, urls: _urlsDi(m, testo), photoFileId: foto, testo: content['@type'] == 'messageText');
   }
 
   /// La foto piu' grande: le altre misure sono miniature per le anteprime.
@@ -745,8 +755,7 @@ class TelegramService extends ChangeNotifier {
   /// Gli indirizzi nascosti nei link del testo e nei pulsanti sotto il post.
   static List<String> _urlsDi(Map<String, dynamic> m, Map<String, dynamic>? testo) {
     final out = <String>[];
-    for (final e in ((testo?['entities'] as List?) ?? const [])
-        .cast<Map<String, dynamic>>()) {
+    for (final e in ((testo?['entities'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
       final tipo = e['type'] as Map?;
       final url = tipo?['url'];
       if (url is String) out.add(url);
@@ -829,8 +838,7 @@ class TelegramService extends ChangeNotifier {
   Future<TgMedia?> mediaDiMessaggio(int chatId, int messageId) async {
     final c = _client;
     if (c == null) return null;
-    final r = await c.chiedi(
-        {'@type': 'getMessage', 'chat_id': chatId, 'message_id': messageId});
+    final r = await c.chiedi({'@type': 'getMessage', 'chat_id': chatId, 'message_id': messageId});
     if (isTdError(r)) return null;
     final m = mediaDaMessaggio(r);
     if (m != null) TgFileCache.instance.metti(chatId, messageId, m.size, m.fileName);
@@ -859,8 +867,7 @@ class TelegramService extends ChangeNotifier {
     return size > 0 ? size : ((f['expected_size'] as int?) ?? 0);
   }
 
-  String percorsoFile(Map<String, dynamic>? f) =>
-      ((f?['local'] as Map<String, dynamic>?)?['path'] as String?) ?? '';
+  String percorsoFile(Map<String, dynamic>? f) => ((f?['local'] as Map<String, dynamic>?)?['path'] as String?) ?? '';
 
   /// Fino a quale byte (escluso) si puo' leggere da disco **partendo da
   /// [pos]**. 0 = da li' non c'e' ancora niente di buono.
@@ -918,8 +925,7 @@ class TelegramService extends ChangeNotifier {
       final f = m['file'] as Map<String, dynamic>;
       if (f['id'] != fileId) return;
       final attesa = (f['expected_size'] as int?) ?? 0;
-      final fatti =
-          ((f['local'] as Map<String, dynamic>)['downloaded_size'] as int?) ?? 0;
+      final fatti = ((f['local'] as Map<String, dynamic>)['downloaded_size'] as int?) ?? 0;
       if (attesa > 0) onProgress?.call((fatti / attesa).clamp(0, 1));
     });
     try {

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -61,11 +62,7 @@ class ExoPlaybackEngine implements PlaybackEngine {
     _done = false;
     _lastPosition = Duration.zero;
     _lastDuration = Duration.zero;
-    final c = VideoPlayerController.networkUrl(
-      Uri.parse(url),
-      httpHeaders: headers,
-      formatHint: videoFormatHint(url),
-    );
+    final c = VideoPlayerController.networkUrl(Uri.parse(url), httpHeaders: headers, formatHint: videoFormatHint(url));
     _controller = c;
     _corrente.value = c;
     c.addListener(() => _onValue(c));
@@ -81,7 +78,6 @@ class ExoPlaybackEngine implements PlaybackEngine {
     }
     _onValue(c);
   }
-
 
   void _onValue(VideoPlayerController c) {
     if (!identical(c, _controller)) return; // controller già sostituito
@@ -107,8 +103,7 @@ class ExoPlaybackEngine implements PlaybackEngine {
     }
     // video_player non ha un evento "finito": lo si riconosce dalla posizione
     // che raggiunge la durata mentre la riproduzione si ferma.
-    final finito = v.duration > Duration.zero &&
-        v.position >= v.duration - const Duration(milliseconds: 400);
+    final finito = v.duration > Duration.zero && v.position >= v.duration - const Duration(milliseconds: 400);
     if (finito && !_done) {
       _done = true;
       _completed.add(null);
@@ -146,11 +141,7 @@ class ExoPlaybackEngine implements PlaybackEngine {
       final tracks = await c.getAudioTracks();
       return [
         for (final t in tracks)
-          EngineAudioTrack(
-            t.id,
-            languageLabel(t.language ?? '', t.label ?? ''),
-            selected: t.isSelected,
-          ),
+          EngineAudioTrack(t.id, languageLabel(t.language ?? '', t.label ?? ''), selected: t.isSelected),
       ];
     } catch (e) {
       _logs.add('exoplayer: tracce audio non leggibili: $e');
@@ -179,6 +170,12 @@ class ExoPlaybackEngine implements PlaybackEngine {
       return;
     }
     try {
+      // Un sottotitolo tradotto e' un file sul telefono, non un indirizzo.
+      final locale = File(vttUrl);
+      if (!vttUrl.startsWith('http') && locale.existsSync()) {
+        await c.setClosedCaptionFile(Future.value(WebVTTCaptionFile(locale.readAsStringSync())));
+        return;
+      }
       final r = await http.get(Uri.parse(vttUrl));
       if (r.statusCode != 200) {
         _logs.add('sottotitoli: HTTP ${r.statusCode}');
@@ -198,43 +195,41 @@ class ExoPlaybackEngine implements PlaybackEngine {
   /// (ri-risoluzione, cambio episodio) o finisce di inizializzarsi.
   @override
   Widget view() => ValueListenableBuilder<VideoPlayerController?>(
-        valueListenable: _corrente,
-        builder: (context, c, _) {
-          if (c == null) return const SizedBox.expand();
-          return ValueListenableBuilder<VideoPlayerValue>(
-            valueListenable: c,
-            builder: (context, v, _) {
-              if (!v.isInitialized) return const SizedBox.expand();
-              return Center(
-                child: AspectRatio(
-                  aspectRatio: v.aspectRatio,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      VideoPlayer(c),
-                      // I sottotitoli caricati con setSubtitle() li disegna
-                      // questo widget: senza, resterebbero invisibili.
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 28),
-                        child: ClosedCaption(
-                          text: v.caption.text,
-                          textStyle: const TextStyle(
-                            fontSize: 18,
-                            color: Color(0xFFFFFFFF),
-                            shadows: [
-                              Shadow(blurRadius: 6, color: Color(0xCC000000)),
-                            ],
-                          ),
-                        ),
+    valueListenable: _corrente,
+    builder: (context, c, _) {
+      if (c == null) return const SizedBox.expand();
+      return ValueListenableBuilder<VideoPlayerValue>(
+        valueListenable: c,
+        builder: (context, v, _) {
+          if (!v.isInitialized) return const SizedBox.expand();
+          return Center(
+            child: AspectRatio(
+              aspectRatio: v.aspectRatio,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  VideoPlayer(c),
+                  // I sottotitoli caricati con setSubtitle() li disegna
+                  // questo widget: senza, resterebbero invisibili.
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 28),
+                    child: ClosedCaption(
+                      text: v.caption.text,
+                      textStyle: const TextStyle(
+                        fontSize: 18,
+                        color: Color(0xFFFFFFFF),
+                        shadows: [Shadow(blurRadius: 6, color: Color(0xCC000000))],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              );
-            },
+                ],
+              ),
+            ),
           );
         },
       );
+    },
+  );
 
   @override
   Future<void> dispose() async {

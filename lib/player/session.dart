@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 import '../cast/cast_device.dart';
 import '../core/diag.dart';
+import '../core/i18n.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
+import '../library/versioni.dart';
 import '../sources/nobustream.dart';
 import '../sources/registry.dart';
 import '../sources/resolver.dart';
@@ -14,6 +18,7 @@ import '../sources/tracks.dart';
 import 'engine.dart';
 import 'progress.dart';
 import 'skip_times.dart';
+import 'traduttore.dart';
 
 /// Riproduzione in corso, indipendente dalla schermata che la mostra.
 ///
@@ -76,8 +81,64 @@ class PlaybackSession extends ChangeNotifier {
   List<EngineAudioTrack> audioTracks = const [];
   String? subtitleLang;
 
-  bool get hasLanguageChoices =>
-      audioTracks.length > 1 || tracks.subtitles.isNotEmpty;
+  bool get hasLanguageChoices => audioTracks.length > 1 || tracks.subtitles.isNotEmpty;
+
+  /// Le versioni del titolo in riproduzione (lo stesso film in altre qualita'
+  /// o lingue, vedi `library/versioni.dart`). Vuota = un file solo.
+  List<VersioneFile> versioni = const [];
+
+  /// Quella che si sta guardando. null = il file del titolo.
+  VersioneFile? versione;
+
+  /// Dove riprendere dopo un cambio di versione (lo stesso punto, con
+  /// l'altro file).
+  Duration? _riprendiDa;
+
+  /// Ci sono versioni fra cui scegliere?
+  bool get haVersioni => versioni.length > 1;
+
+  /// Legge le versioni del titolo (o della puntata) e sceglie la migliore
+  /// nella lingua dell'app.
+  Future<void> _caricaVersioni() async {
+    final repo = _repo;
+    final media = _media;
+    versioni = const [];
+    versione = null;
+    if (repo == null || media == null || media.sourceType != 'tg') return;
+    try {
+      versioni = await repo.versioniDi(media.id, episodeId: _episode?.id);
+    } catch (e) {
+      diag('versioni: non lette ($e)');
+    }
+    versione = migliore(versioni, I18n.instance.lang);
+    if (versione != null) {
+      diag('versioni: ${versioni.length}, parte ${nomeVersione(versione!)} ${versione!.langs}');
+    }
+  }
+
+  /// Passa a un'altra versione dallo stesso punto.
+  Future<void> cambiaVersione(VersioneFile v) async {
+    if (v.ref == versione?.ref || _engine == null) return;
+    _riprendiDa = position > Duration.zero ? position : null;
+    versione = v;
+    diag('versioni: passo a ${nomeVersione(v)} ${v.langs}');
+    _switching = true;
+    _retriedFresh = false;
+    notifyListeners();
+    try {
+      await open();
+    } finally {
+      _switching = false;
+    }
+  }
+
+  /// Il titolo (o la puntata) col file della versione scelta.
+  (MediaItem, Episode?) _conVersione(MediaItem media, Episode? ep) {
+    final v = versione;
+    if (v == null) return (media, ep);
+    if (ep != null) return (media, ep.copyWith(sourceRef: v.ref));
+    return (media.copyWith(sourceRef: v.ref), null);
+  }
 
   /// Riproduzione messa in pausa dall'utente: il rilevamento stallo la ignora.
   bool userPaused = false;
@@ -93,11 +154,9 @@ class PlaybackSession extends ChangeNotifier {
   List<({MediaItem media, Episode? brano})> _inArrivo = const [];
 
   /// Da chiamare subito prima di [start] con una delle sue canzoni.
-  void preparaLista(List<({MediaItem media, Episode? brano})> canzoni) =>
-      _inArrivo = List.of(canzoni);
+  void preparaLista(List<({MediaItem media, Episode? brano})> canzoni) => _inArrivo = List.of(canzoni);
 
-  int get _postoInLista =>
-      _lista.indexWhere((c) => c.media.id == _media?.id && c.brano?.id == _episode?.id);
+  int get _postoInLista => _lista.indexWhere((c) => c.media.id == _media?.id && c.brano?.id == _episode?.id);
 
   /// Dopo questa, nella playlist, ce n'e' un'altra?
   bool get haProssimaInLista {
@@ -144,12 +203,7 @@ class PlaybackSession extends ChangeNotifier {
   Timer? _saveTimer;
 
   /// Avvia (o sostituisce) la riproduzione.
-  Future<void> start(
-    MediaRepository repo,
-    MediaItem media, {
-    Episode? episode,
-    bool shuffle = false,
-  }) async {
+  Future<void> start(MediaRepository repo, MediaItem media, {Episode? episode, bool shuffle = false}) async {
     // Un titolo diverso sostituisce quello in corso: si chiude il precedente
     // per non lasciare due motori vivi a consumare rete e memoria.
     final stessoTitolo = _media?.id == media.id && _episode?.id == episode?.id;
@@ -175,6 +229,8 @@ class PlaybackSession extends ChangeNotifier {
       return;
     }
     _retriedFresh = false;
+    _riprendiDa = null;
+    await _caricaVersioni();
     _createEngine();
     _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _save());
     notifyListeners();
@@ -189,29 +245,37 @@ class PlaybackSession extends ChangeNotifier {
     final e = engineForTest?.call() ?? createEngine(quality: streamQualityGetter);
     _engine = e;
     _subs.add(e.logs.listen(diag));
-    _subs.add(e.position.listen((p) {
-      if (p != _lastPos) {
-        _lastPos = p;
-        _lastProgress = DateTime.now(); // il video sta davvero avanzando
-      }
-      position = p;
-      _forseSalta();
-      notifyListeners();
-    }));
-    _subs.add(e.duration.listen((d) {
-      duration = d;
-      _maybeResume(d);
-      _chiediSigle();
-      notifyListeners();
-    }));
-    _subs.add(e.playing.listen((p) {
-      playing = p;
-      notifyListeners();
-    }));
-    _subs.add(e.buffering.listen((b) {
-      buffering = b;
-      notifyListeners();
-    }));
+    _subs.add(
+      e.position.listen((p) {
+        if (p != _lastPos) {
+          _lastPos = p;
+          _lastProgress = DateTime.now(); // il video sta davvero avanzando
+        }
+        position = p;
+        _forseSalta();
+        notifyListeners();
+      }),
+    );
+    _subs.add(
+      e.duration.listen((d) {
+        duration = d;
+        _maybeResume(d);
+        _chiediSigle();
+        notifyListeners();
+      }),
+    );
+    _subs.add(
+      e.playing.listen((p) {
+        playing = p;
+        notifyListeners();
+      }),
+    );
+    _subs.add(
+      e.buffering.listen((b) {
+        buffering = b;
+        notifyListeners();
+      }),
+    );
     _subs.add(e.completed.listen((_) => _onCompleted()));
   }
 
@@ -238,16 +302,20 @@ class PlaybackSession extends ChangeNotifier {
     try {
       // Il tetto lo decide la sorgente: 40s bastano a uno scraper web, non a
       // Telegram, che il file lo scarica (e un film sono minuti, non secondi).
-      final tetto = SourceRegistry.handlerFor(media.sourceType)?.resolveTimeout ??
-          const Duration(seconds: 40);
-      target = await resolvePlayback(media, _episode).timeout(tetto);
+      final tetto = SourceRegistry.handlerFor(media.sourceType)?.resolveTimeout ?? const Duration(seconds: 40);
+      final (m, ep) = _conVersione(media, _episode);
+      target = await resolvePlayback(m, ep).timeout(tetto);
     } catch (e) {
-      diag('resolve exception/timeout dopo '
-          '${DateTime.now().difference(tStart).inSeconds}s: $e');
+      diag(
+        'resolve exception/timeout dopo '
+        '${DateTime.now().difference(tStart).inSeconds}s: $e',
+      );
     }
-    diag('risoluzione conclusa in '
-        '${DateTime.now().difference(tStart).inMilliseconds}ms '
-        '-> ${target == null ? "NULL" : "ok"}');
+    diag(
+      'risoluzione conclusa in '
+      '${DateTime.now().difference(tStart).inMilliseconds}ms '
+      '-> ${target == null ? "NULL" : "ok"}',
+    );
 
     if (target == null || target.url.isEmpty) {
       error = true;
@@ -277,14 +345,14 @@ class PlaybackSession extends ChangeNotifier {
     _stallTimer?.cancel();
     _stallTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
       if (!active || error || _switching || userPaused) return;
-      if (DateTime.now().difference(_lastProgress) <
-          const Duration(seconds: 25)) {
+      if (DateTime.now().difference(_lastProgress) < const Duration(seconds: 25)) {
         return;
       }
       if (!_retriedFresh) {
         diag('stallo: nessun avanzamento da 25s → ri-risolvo');
         _retriedFresh = true;
-        invalidatePlayback(_media!, _episode);
+        final (m, ep) = _conVersione(_media!, _episode);
+        invalidatePlayback(m, ep);
         await open();
         return;
       }
@@ -299,6 +367,13 @@ class PlaybackSession extends ChangeNotifier {
   void _maybeResume(Duration total) {
     if (_resumed || total.inSeconds <= 0) return;
     _resumed = true;
+    final da = _riprendiDa;
+    if (da != null) {
+      // Cambio di versione: lo stesso punto, anche in casuale.
+      _riprendiDa = null;
+      _engine?.seek(da);
+      return;
+    }
     // In casuale una puntata comincia dall'inizio: riprenderla a meta' perche'
     // tempo fa era stata lasciata li' non e' quello che ci si aspetta.
     if (shuffle) return;
@@ -314,11 +389,9 @@ class PlaybackSession extends ChangeNotifier {
     await _engine?.playOrPause();
   }
 
-  Future<void> seek(Duration to) async =>
-      _engine?.seek(to < Duration.zero ? Duration.zero : to);
+  Future<void> seek(Duration to) async => _engine?.seek(to < Duration.zero ? Duration.zero : to);
 
-  Future<void> seekBy(int seconds) =>
-      seek(position + Duration(seconds: seconds));
+  Future<void> seekBy(int seconds) => seek(position + Duration(seconds: seconds));
 
   Future<void> setVolume(double v) async {
     volume = v;
@@ -393,10 +466,7 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> selectAudio(EngineAudioTrack track) async {
     await _engine?.selectAudioTrack(track.id);
-    audioTracks = [
-      for (final t in audioTracks)
-        EngineAudioTrack(t.id, t.label, selected: t.id == track.id),
-    ];
+    audioTracks = [for (final t in audioTracks) EngineAudioTrack(t.id, t.label, selected: t.id == track.id)];
     notifyListeners();
   }
 
@@ -412,8 +482,64 @@ class PlaybackSession extends ChangeNotifier {
     // contiene. Altre fonti (megaplay, Vidmoly) danno già il .vtt: passarlo
     // dal risolutore lo storpiava in ".../WEBVTT" e il sottotitolo non
     // partiva mai.
-    final diretto =
-        Uri.tryParse(track.uri)?.path.toLowerCase().endsWith('.vtt') ?? false;
+    final vtt = await _vttDi(track);
+    if (vtt == null) {
+      diag('sottotitoli ${track.language}: VTT non risolto');
+      return;
+    }
+    await _engine?.setSubtitle(vtt);
+    subtitleLang = track.language;
+    notifyListeners();
+  }
+
+  /// A che punto e' la traduzione dei sottotitoli in corso (da 0 a 1); null
+  /// = nessuna.
+  double? traduzione;
+
+  /// L'ultima traduzione non riuscita: una chiave di traduzione, o vuota.
+  String erroreTraduzione = '';
+
+  /// La traccia tradotta che si sta guardando: «eng>it».
+  static String chiaveTradotta(MediaTrack track, String verso) => '${track.language}>$verso';
+
+  /// Traduce i sottotitoli [track] in [verso] («it», «en»...) e li mostra.
+  /// Restano gli stessi tempi: cambiano le parole.
+  Future<void> traduciSottotitolo(MediaTrack track, String verso) async {
+    if (traduzione != null) return;
+    traduzione = 0;
+    erroreTraduzione = '';
+    notifyListeners();
+    try {
+      final url = await _vttDi(track);
+      if (url == null) throw const ErroreTraduzione('translate.err.notext');
+      final r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 30));
+      if (r.statusCode != 200) throw const ErroreTraduzione('translate.err.notext');
+      final testo = utf8.decode(r.bodyBytes, allowMalformed: true);
+      final file = await Traduttore.instance.traduciVtt(
+        testo,
+        da: track.language,
+        a: verso,
+        avanza: (x) {
+          traduzione = x;
+          notifyListeners();
+        },
+      );
+      await _engine?.setSubtitle(file);
+      subtitleLang = chiaveTradotta(track, verso);
+    } on ErroreTraduzione catch (e) {
+      erroreTraduzione = e.chiave;
+    } catch (e) {
+      diag('traduttore: $e');
+      erroreTraduzione = 'translate.err.generic';
+    } finally {
+      traduzione = null;
+      notifyListeners();
+    }
+  }
+
+  /// Il file WebVTT di una traccia di sottotitoli.
+  Future<String?> _vttDi(MediaTrack track) async {
+    final diretto = Uri.tryParse(track.uri)?.path.toLowerCase().endsWith('.vtt') ?? false;
     final vtt = diretto
         ? track.uri
         // Il Referer e' la casa della playlist stessa: il player cambia
@@ -423,14 +549,9 @@ class PlaybackSession extends ChangeNotifier {
             track.uri,
             (Uri.tryParse(track.uri)?.hasAuthority ?? false)
                 ? '${Uri.parse(track.uri).origin}/'
-                : 'https://vixcloud.cc/');
-    if (vtt == null) {
-      diag('sottotitoli ${track.language}: VTT non risolto');
-      return;
-    }
-    await _engine?.setSubtitle(vtt);
-    subtitleLang = track.language;
-    notifyListeners();
+                : 'https://vixcloud.cc/',
+          );
+    return vtt;
   }
 
   // ---- avanzamento e episodi ----
@@ -443,11 +564,9 @@ class PlaybackSession extends ChangeNotifier {
     if (!playing && position.inSeconds == 0) return;
     final ep = _episode;
     if (ep != null) {
-      await repo.setEpisodePosition(ep, position.inSeconds,
-          durationSeconds: duration.inSeconds);
+      await repo.setEpisodePosition(ep, position.inSeconds, durationSeconds: duration.inSeconds);
     } else {
-      await repo.setPosition(media.id, position.inSeconds,
-          durationSeconds: duration.inSeconds);
+      await repo.setPosition(media.id, position.inSeconds, durationSeconds: duration.inSeconds);
     }
     if (!_markedWatched && shouldMarkWatched(position, duration)) {
       _markedWatched = true;
@@ -495,6 +614,8 @@ class PlaybackSession extends ChangeNotifier {
     _episode = next;
     position = Duration.zero;
     duration = Duration.zero;
+    _riprendiDa = null;
+    await _caricaVersioni();
     notifyListeners();
     await open();
     _switching = false;

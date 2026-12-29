@@ -40,6 +40,8 @@ class NewsItem {
 /// Le voci, dalle più recenti. Titolo e testo stanno nelle traduzioni:
 /// `news.<id>.t` e `news.<id>.d` (il testo dice sempre anche DOVE si trova).
 const newsItems = <NewsItem>[
+  NewsItem('versioni', Icons.high_quality_rounded, NewsTarget.telegram),
+  NewsItem('subtr', Icons.translate_rounded, NewsTarget.settings),
   NewsItem('drivech', Icons.folder_copy_rounded, NewsTarget.settings),
   NewsItem('total', Icons.auto_fix_high_rounded, NewsTarget.telegram),
   NewsItem('leave', Icons.logout_rounded, NewsTarget.bot),
@@ -108,10 +110,7 @@ class WhatsNewScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: Text(t('news.title')),
-      ),
+      appBar: AppBar(backgroundColor: Colors.transparent, title: Text(t('news.title'))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
@@ -141,13 +140,15 @@ class WhatsNewScreen extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(t('news.${n.id}.t'),
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700, fontSize: 15.5)),
+                              Text(
+                                t('news.${n.id}.t'),
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5),
+                              ),
                               const SizedBox(height: 4),
-                              Text(t('news.${n.id}.d'),
-                                  style: const TextStyle(
-                                      color: Colors.white70, height: 1.4, fontSize: 13.5)),
+                              Text(
+                                t('news.${n.id}.d'),
+                                style: const TextStyle(color: Colors.white70, height: 1.4, fontSize: 13.5),
+                              ),
                             ],
                           ),
                         ),
@@ -169,10 +170,7 @@ class WhatsNewScreen extends StatelessWidget {
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(t('news.close')),
-                ),
+                child: FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(t('news.close'))),
               ),
             ],
           ),

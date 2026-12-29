@@ -21,24 +21,20 @@ class NameInfo {
   /// Anno, se compare nel nome.
   final int? year;
 
-  const NameInfo({
-    required this.title,
-    this.season,
-    this.episode,
-    this.year,
-  });
+  const NameInfo({required this.title, this.season, this.episode, this.year});
 
   bool get isEpisode => episode != null;
 }
 
 /// Sigle di rilascio da buttare via: non sono parte del titolo.
 final _rumore = RegExp(
-    r'\b(1080p?|720p?|2160p|480p|4k|uhd|web-?dl|web-?rip|bd-?rip|dvd-?rip|hd-?rip|'
-    r'blu-?ray|hdtv|x26[45]|h\.?26[45]|hevc|avc|xvid|divx|aac|ac-?3|dts(-hd)?|'
-    r'ddp?5\.1|mp3|flac|10bit|8bit|hdr|sdr|dual|multi|sub-?ita|subita|'
-    r'ita|eng|jap|esp|fre|ger|remux|repack|proper|extended|uncut|'
-    r'netflix|nf|amzn|dsnp|atvp|hmax|dl-?mux|bd-?mux|web-?mux|hdtv-?mux|mux|dvdrip|screener|ts|cam|ld|md|line|ac3|dd5|5[\s.]1|7[\s.]1|2[\s.]0|v2|v3|h264|h265|italian|english|multisub|forced|ita-?eng|eng-?ita)\b',
-    caseSensitive: false);
+  r'\b(1080p?|720p?|2160p|480p|4k|uhd|web-?dl|web-?rip|bd-?rip|dvd-?rip|hd-?rip|'
+  r'blu-?ray|hdtv|x26[45]|h\.?26[45]|hevc|avc|xvid|divx|aac|ac-?3|dts(-hd)?|'
+  r'ddp?5\.1|mp3|flac|10bit|8bit|hdr|sdr|dual|multi|sub-?ita|subita|'
+  r'ita|eng|jap|esp|fre|ger|remux|repack|proper|extended|uncut|'
+  r'netflix|nf|amzn|dsnp|atvp|hmax|dl-?mux|bd-?mux|web-?mux|hdtv-?mux|mux|dvdrip|screener|ts|cam|ld|md|line|ac3|dd5|5[\s.]1|7[\s.]1|2[\s.]0|v2|v3|h264|h265|italian|english|multisub|forced|ita-?eng|eng-?ita)\b',
+  caseSensitive: false,
+);
 
 /// Un anno credibile per un film o una serie.
 final _anno = RegExp(r'(?:^|[^0-9])((?:19|20)\d{2})(?:[^0-9]|$)');
@@ -49,9 +45,11 @@ final _schemiEpisodio = <RegExp>[
   // S01E02 / s1.e2 / S01 E02 / S01xE02
   RegExp(r'[sS](\d{1,2})[\s._x-]*[eE](\d{1,3})'),
   // Stagione 1 Episodio 2 / Season 1 Episode 2
-  RegExp(r'(?:stagione|season)[\s._-]*(\d{1,2})[\s._-]*'
-      r'(?:episodio|episode|ep)[\s._-]*(\d{1,3})',
-      caseSensitive: false),
+  RegExp(
+    r'(?:stagione|season)[\s._-]*(\d{1,2})[\s._-]*'
+    r'(?:episodio|episode|ep)[\s._-]*(\d{1,3})',
+    caseSensitive: false,
+  ),
   // 1x02
   RegExp(r'(?<![0-9a-zA-Z])(\d{1,2})[xX](\d{1,3})(?![0-9])'),
 ];
@@ -61,8 +59,7 @@ final _soloEpisodio = <RegExp>[
   // `(?<![a-zA-Z])` e' obbligatorio: senza, la "e" finale di una parola
   // qualsiasi seguita da un numero veniva letta come sigla di episodio, e
   // "Alone 3" o "Il Trono di Spade 2" diventavano episodi.
-  RegExp(r'(?<![a-zA-Z])(?:episodio|episode|ep)[\s._-]*(\d{1,3})(?![0-9])',
-      caseSensitive: false),
+  RegExp(r'(?<![a-zA-Z])(?:episodio|episode|ep)[\s._-]*(\d{1,3})(?![0-9])', caseSensitive: false),
   // La "e" da sola vale solo ATTACCATA alle cifre ("E08"): con lo spazio in
   // mezzo si confonderebbe con la congiunzione, e "Cane e Gatto 3" tornerebbe
   // a essere l'episodio 3.
@@ -140,12 +137,7 @@ NameInfo parseName(String grezzo) {
   if (titolo.isEmpty) titolo = _ripulisci(base);
   if (titolo.isEmpty) titolo = 'Senza titolo';
 
-  return NameInfo(
-    title: titolo,
-    season: stagione,
-    episode: episodio,
-    year: anno,
-  );
+  return NameInfo(title: titolo, season: stagione, episode: episodio, year: anno);
 }
 
 /// La sigla «S01E02» / «1x02» / «Stagione 1 Episodio 2» in un nome, e dove
@@ -173,10 +165,10 @@ String cleanTitle(String pezzo) => _ripulisci(pezzo);
     base = base.substring(0, punto);
   }
   final m = RegExp(
-          r'^(.*?)[\s._-]*(?:vol(?:ume)?\.?[\s._-]*\d+[\s._-]*)?'
-          r'(?<![a-zA-Z])(?:cap(?:itolo)?|ch(?:apter|ap)?)\.?[\s._-]*(\d{1,4})(?!\d)',
-          caseSensitive: false)
-      .firstMatch(base);
+    r'^(.*?)[\s._-]*(?:vol(?:ume)?\.?[\s._-]*\d+[\s._-]*)?'
+    r'(?<![a-zA-Z])(?:cap(?:itolo)?|ch(?:apter|ap)?)\.?[\s._-]*(\d{1,4})(?!\d)',
+    caseSensitive: false,
+  ).firstMatch(base);
   if (m == null) return null;
   final titolo = m.group(1)!.replaceAll(RegExp(r'[\s._-]+$'), '').trim();
   if (titolo.isEmpty) return null;
@@ -198,18 +190,13 @@ String cleanTitle(String pezzo) => _ripulisci(pezzo);
   if (m == null) return (disc: null, number: null, title: base);
   final n = int.parse(m.group(2)!);
   if (n == 0) return (disc: null, number: null, title: base);
-  return (
-    disc: int.tryParse(m.group(1) ?? ''),
-    number: n,
-    title: m.group(3)!.trim(),
-  );
+  return (disc: int.tryParse(m.group(1) ?? ''), number: n, title: m.group(3)!.trim());
 }
 
 /// Chiave con cui si riconoscono due file della stessa serie: minuscolo,
 /// senza spazi ne' punteggiatura. Cosi' "Breaking.Bad" e "breaking bad"
 /// finiscono nella stessa scheda invece di fare due serie diverse.
-String seriesKey(String title) =>
-    title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+String seriesKey(String title) => title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
 
 /// Le forme con cui provare a chiedere un titolo a un servizio di metadati,
 /// dalla piu' precisa alla piu' generica.
@@ -238,8 +225,7 @@ List<String> queryCandidates(String titolo) {
   }
 
   // Senza le parentesi e il loro contenuto.
-  aggiungi(titolo.replaceAll(RegExp(r'[\(\[\{][^)\]\}]*[\)\]\}]'), ' ')
-      .replaceAll(RegExp(r'\s+'), ' '));
+  aggiungi(titolo.replaceAll(RegExp(r'[\(\[\{][^)\]\}]*[\)\]\}]'), ' ').replaceAll(RegExp(r'\s+'), ' '));
 
   // Accorciando dalla coda: "Nome Del Film Roba Inutile" -> "Nome Del Film".
   final parole = titolo.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
@@ -271,6 +257,18 @@ String qualityOf(String nome) {
   final hdr = RegExp(r'(?<![a-z])(hdr(10)?\+?|dolby[\s._-]?vision|dovi|dv)(?![a-z])').hasMatch(n);
   return hdr ? '$q HDR' : q;
 }
+
+/// La qualita' dall'altezza vera del video (la dice Telegram per i video):
+/// serve quando il nome del file non la scrive. Vuota se non si sa.
+String qualitaDaAltezza(int altezza) => altezza >= 1800
+    ? '4K'
+    : altezza >= 900
+    ? '1080p'
+    : altezza >= 600
+    ? '720p'
+    : altezza >= 300
+    ? '480p'
+    : '';
 
 /// Quanto vale una qualita', per scegliere la migliore fra piu' file.
 int qualityRank(String q) {
@@ -324,6 +322,7 @@ Set<String> langsOf(String testo) {
 }
 
 /// «ITA · ENG · SUB ITA», nell'ordine giusto.
-String langsLabel(Iterable<String> lingue) =>
-    [for (final l in langOrder) if (lingue.contains(l)) l].join(' · ');
-
+String langsLabel(Iterable<String> lingue) => [
+  for (final l in langOrder)
+    if (lingue.contains(l)) l,
+].join(' · ');

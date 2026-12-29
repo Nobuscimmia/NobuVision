@@ -18,12 +18,20 @@ import 'channel_admin.dart' show rimappaTitolo;
 import 'channel_context.dart';
 import 'file_cache.dart';
 import 'musica.dart';
+import '../../library/versioni.dart';
 import 'naming.dart';
 import 'telegram_service.dart';
 
+/// Qualita' e lingue di un file: dal nome e dalla didascalia; la qualita', se
+/// non e' scritta, dall'altezza vera del video. Pura.
+({String quality, String langs}) etichetteDi(TgMedia m) {
+  final testo = '${m.fileName} ${m.caption}';
+  final q = qualityOf(testo);
+  return (quality: q.isNotEmpty ? q : qualitaDaAltezza(m.altezza), langs: langsLabel(langsOf(testo)));
+}
+
 /// Riferimento al singolo messaggio: e' quello che il player risolve.
-String tgRef(int chatId, int messageId) =>
-    jsonEncode({'chat': chatId, 'msg': messageId});
+String tgRef(int chatId, int messageId) => jsonEncode({'chat': chatId, 'msg': messageId});
 
 /// Riferimento di UN file tagliato in piu' messaggi (`.001`, `.002`...): il
 /// server di streaming li mette in fila come se fossero un file solo. `msg`
@@ -33,8 +41,7 @@ String tgRefPieces(int chatId, List<int> pieces) => pieces.length == 1
     : jsonEncode({'chat': chatId, 'msg': pieces.first, 'pezzi': pieces});
 
 /// Riferimento della scheda di una serie: non e' un messaggio, e' l'insieme.
-String tgSeriesRef(int chatId, String key) =>
-    jsonEncode({'chat': chatId, 'serie': key});
+String tgSeriesRef(int chatId, String key) => jsonEncode({'chat': chatId, 'serie': key});
 
 /// Da riferimento ai messaggi da leggere, in ordine. null se non e' un
 /// riferimento Telegram.
@@ -73,12 +80,16 @@ List<ScannedItem> scannedFromChannel({
   final perId = {for (final s in schede) s.msgId: s};
   // Le schede degli album non c'entrano coi film: tenerle fra le altre
   // farebbe passare un video vicino per «il film di quell'album».
-  final opere = _opere(trovati, [for (final s in schede) if (!s.music) s], kind);
+  final opere = _opere(trovati, [
+    for (final s in schede)
+      if (!s.music) s,
+  ], kind);
   // Nome e didascalia di ogni messaggio, per leggerne qualita' e lingue.
   final testi = {for (final m in trovati) m.messageId: '${m.fileName} ${m.caption}'};
+  final altezze = {for (final m in trovati) m.messageId: m.altezza};
   String testoDi(TgWork o) => [
-        for (final id in [...o.pieces, for (final p in o.parts) ...p]) testi[id] ?? '',
-      ].join(' ');
+    for (final id in [...o.pieces, for (final p in o.parts) ...p]) testi[id] ?? '',
+  ].join(' ');
 
   final brani = [
     for (final m in altri)
@@ -100,7 +111,9 @@ List<ScannedItem> scannedFromChannel({
         cover: o.card == null ? null : copertine[o.card!.msgId],
         overview: o.card?.overview ?? '',
         certain: o.method != ClassifyMethod.nome,
-        quality: qualityOf(testoDi(o)),
+        quality: qualityOf(testoDi(o)).isNotEmpty
+            ? qualityOf(testoDi(o))
+            : qualitaDaAltezza(altezze[(o.parts.isNotEmpty ? o.parts.first : o.pieces).first] ?? 0),
         langs: langsOf(testoDi(o)),
       ),
     // I capitoli di un manga: una fila di .cbz che e' UN'opera sola. Il
@@ -108,8 +121,7 @@ List<ScannedItem> scannedFromChannel({
     // il manga), altrimenti dal nome; il numero dal nome del file («Cap 017»)
     // o dalla didascalia («S1E17»).
     for (final m in trovati)
-      if (m.type == 'manga')
-        _capitolo(m, perId[m.replyTo], copertine),
+      if (m.type == 'manga') _capitolo(m, perId[m.replyTo], copertine),
     ...completo ? numeraBrani(brani) : brani,
     for (final m in altri)
       if (m.type != 'music')
@@ -136,8 +148,8 @@ ScannedItem _brano(TgMedia m, TgCard? scheda, Map<int, String> copertine, BranoI
   final nome = suo && titoloInfo.isNotEmpty
       ? titoloInfo
       : m.track.isNotEmpty
-          ? m.track
-          : m.title;
+      ? m.track
+      : m.title;
   if (scheda != null && scheda.title.trim().isNotEmpty && !schedaDiSciolti(scheda)) {
     // Il numero nel nome del file; se non c'e', quello che si e' scoperto.
     final numero = m.trackNo ?? info?.traccia;
@@ -154,12 +166,8 @@ ScannedItem _brano(TgMedia m, TgCard? scheda, Map<int, String> copertine, BranoI
       certain: true,
       // La chiave e' artista+album, non il numero del messaggio: la scheda
       // cambia messaggio se il canale viene riordinato, l'album no.
-      group: scheda.artist.isEmpty
-          ? 'album${scheda.msgId}'
-          : chiaveAlbum(scheda.artist, scheda.title),
-      genres: scheda.genre.isNotEmpty
-          ? [for (final g in scheda.genre.split(',')) g.trim()]
-          : info?.generi ?? const [],
+      group: scheda.artist.isEmpty ? 'album${scheda.msgId}' : chiaveAlbum(scheda.artist, scheda.title),
+      genres: scheda.genre.isNotEmpty ? [for (final g in scheda.genre.split(',')) g.trim()] : info?.generi ?? const [],
       link: info?.link ?? '',
       part: nome,
       artist: scheda.artist.isNotEmpty ? scheda.artist : m.artist,
@@ -186,10 +194,7 @@ ScannedItem _brano(TgMedia m, TgCard? scheda, Map<int, String> copertine, BranoI
       order: m.messageId,
     );
   }
-  final artista = (info != null && info.artista.isNotEmpty
-          ? senzaOspiti(info.artista)
-          : m.artist)
-      .trim();
+  final artista = (info != null && info.artista.isNotEmpty ? senzaOspiti(info.artista) : m.artist).trim();
   if (artista.isNotEmpty) {
     var k = seriesKey(artista);
     if (k.isEmpty) k = 'x${artista.toLowerCase().hashCode.abs()}';
@@ -204,14 +209,7 @@ ScannedItem _brano(TgMedia m, TgCard? scheda, Map<int, String> copertine, BranoI
       order: m.messageId,
     );
   }
-  return ScannedItem(
-    ref: ref,
-    title: m.title,
-    type: 'music',
-    season: m.season,
-    episode: m.episode,
-    year: m.year,
-  );
+  return ScannedItem(ref: ref, title: m.title, type: 'music', season: m.season, episode: m.episode, year: m.year);
 }
 
 String? _pieno(String? s) => s == null || s.isEmpty ? null : s;
@@ -256,12 +254,9 @@ List<ScannedItem> numeraBrani(List<ScannedItem> brani) {
 }
 
 ScannedItem _capitolo(TgMedia m, TgCard? scheda, Map<int, String> copertine) {
-  final daNome = parseChapter(m.fileName) ??
-      parseChapter(m.caption.split('\n').first);
+  final daNome = parseChapter(m.fileName) ?? parseChapter(m.caption.split('\n').first);
   final numero = daNome?.chapter ?? m.episode;
-  final titolo = scheda != null && scheda.title.trim().isNotEmpty
-      ? scheda.title.trim()
-      : daNome?.title ?? m.title;
+  final titolo = scheda != null && scheda.title.trim().isNotEmpty ? scheda.title.trim() : daNome?.title ?? m.title;
   return ScannedItem(
     ref: tgRef(m.chatId, m.messageId),
     title: titolo,
@@ -275,25 +270,21 @@ ScannedItem _capitolo(TgMedia m, TgCard? scheda, Map<int, String> copertine) {
   );
 }
 
-List<TgWork> _opere(List<TgMedia> trovati, List<TgCard> schede, ChannelKind kind) =>
-    classifyChannel([
-      for (final s in schede) CardEntry(s),
-      for (final m in trovati)
-        if (m.type == 'movie')
-          FileEntry(TgFile(
-            msgId: m.messageId,
-            fileName: m.fileName,
-            caption: m.caption,
-            size: m.size,
-            replyTo: m.replyTo,
-            own: NameInfo(
-              title: m.title,
-              season: m.season,
-              episode: m.episode,
-              year: m.year,
-            ),
-          )),
-    ], kind: kind);
+List<TgWork> _opere(List<TgMedia> trovati, List<TgCard> schede, ChannelKind kind) => classifyChannel([
+  for (final s in schede) CardEntry(s),
+  for (final m in trovati)
+    if (m.type == 'movie')
+      FileEntry(
+        TgFile(
+          msgId: m.messageId,
+          fileName: m.fileName,
+          caption: m.caption,
+          size: m.size,
+          replyTo: m.replyTo,
+          own: NameInfo(title: m.title, season: m.season, episode: m.episode, year: m.year),
+        ),
+      ),
+], kind: kind);
 
 /// Salva in libreria i file trovati in un canale, raggruppando le serie.
 ///
@@ -331,8 +322,11 @@ Future<IndexResult> indicizzaCanale({
 
   // Grandezza e nome di ogni file: li ha appena detti Telegram, e al disco
   // virtuale servono per mostrare le cartelle senza richiederli uno per uno.
+  // Anche qualita' e lingue di ogni file: servono a scegliere fra le versioni
+  // dello stesso film (vedi `library/versioni.dart`).
   for (final m in trovati) {
-    TgFileCache.instance.metti(m.chatId, m.messageId, m.size, m.fileName);
+    final e = etichetteDi(m);
+    TgFileCache.instance.metti(m.chatId, m.messageId, m.size, m.fileName, quality: e.quality, langs: e.langs);
   }
 
   // Le locandine delle schede usate: piccole, si scaricano subito e fanno
@@ -344,9 +338,7 @@ Future<IndexResult> indicizzaCanale({
     // migliaia, e scaricarle tutte vorrebbe dire centinaia di MB per niente.
     final usate = {
       for (final o in _opere(trovati, schede, kind))
-        if (o.card != null &&
-            (ultimoVisto == null || o.pieces.any((id) => id > ultimoVisto)))
-          o.card!.msgId,
+        if (o.card != null && (ultimoVisto == null || o.pieces.any((id) => id > ultimoVisto))) o.card!.msgId,
       // Le schede dei manga e degli album: capitoli e brani le indicano
       // rispondendo.
       for (final m in trovati)
@@ -374,7 +366,7 @@ Future<IndexResult> indicizzaCanale({
     musica: musica,
     completo: ultimoVisto == null,
   );
-  return indicizzaTrovati(
+  final esito = await indicizzaTrovati(
     repo: repo,
     libraryId: libraryId,
     sourceType: 'tg',
@@ -387,15 +379,25 @@ Future<IndexResult> indicizzaCanale({
         if (!(scartato?.call(s.ref) ?? false)) s,
     ],
   );
+  // Lo stesso film in piu' qualita' o lingue diventa un titolo solo, con le
+  // sue versioni (vedi `library/versioni.dart`). Letto tutto il canale, le
+  // versioni dei file che non ci sono piu' vanno via.
+  if (ultimoVisto == null) {
+    await repo.togliVersioniSparite(libraryId, {
+      for (final s in tutti) ...[s.ref, ...s.parts],
+    });
+  }
+  await repo.unisciVersioni(libraryId: libraryId);
+  return esito;
 }
 
-Future<void> _nuovaChiaveAlbum(
-    MediaRepository repo, int chat, String vecchia, String nuova) async {
-  Future<int?> id(String chiave) async => (await (repo.db.select(repo.db.mediaItems)
-            ..where((m) => m.sourceType.equals('tg') & m.sourceRef.equals(tgSeriesRef(chat, chiave)))
-            ..limit(1))
-          .getSingleOrNull())
-      ?.id;
+Future<void> _nuovaChiaveAlbum(MediaRepository repo, int chat, String vecchia, String nuova) async {
+  Future<int?> id(String chiave) async =>
+      (await (repo.db.select(repo.db.mediaItems)
+                ..where((m) => m.sourceType.equals('tg') & m.sourceRef.equals(tgSeriesRef(chat, chiave)))
+                ..limit(1))
+              .getSingleOrNull())
+          ?.id;
   final c = await id(vecchia);
   if (c == null || await id(nuova) != null) return;
   await rimappaTitolo(repo.db, mediaId: c, nuovo: tgSeriesRef(chat, nuova));
@@ -404,8 +406,7 @@ Future<void> _nuovaChiaveAlbum(
 /// Tiene, di una finestra di file gia' classificati, solo quelli che
 /// contengono almeno un messaggio nuovo. Pura: si prova coi test.
 List<ScannedItem> soloNuovi(List<ScannedItem> finestra, int ultimoVisto) {
-  bool nuovo(String ref) =>
-      parseTgRef(ref)?.pieces.any((id) => id > ultimoVisto) ?? false;
+  bool nuovo(String ref) => parseTgRef(ref)?.pieces.any((id) => id > ultimoVisto) ?? false;
   return [
     for (final s in finestra)
       if (nuovo(s.ref) || s.parts.any(nuovo)) s,

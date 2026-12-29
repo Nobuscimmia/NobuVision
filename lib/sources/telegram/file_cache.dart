@@ -26,8 +26,7 @@ class TgFileCache {
   Map<String, List<dynamic>>? _dati;
   Timer? _salvataggio;
 
-  File get _file =>
-      File(percorso ?? p.join(appDir ?? Directory.systemTemp.path, 'tg_files.json'));
+  File get _file => File(percorso ?? p.join(appDir ?? Directory.systemTemp.path, 'tg_files.json'));
 
   Map<String, List<dynamic>> _carica() {
     final d = _dati;
@@ -76,13 +75,32 @@ class TgFileCache {
     return out;
   }
 
-  void metti(int chat, int msg, int size, String name) {
+  /// Qualita' e lingue di un file («1080p», «ITA · SUB ENG»), lette dal nome,
+  /// dalla didascalia o dall'altezza del video quando si e' letto il canale.
+  /// null se di quel file non si sa niente.
+  ({String quality, String langs})? etichette(int chat, int msg) {
+    final v = _carica()['$chat:$msg'];
+    if (v == null || v.length < 4) return null;
+    return (quality: v[2] as String, langs: v[3] as String);
+  }
+
+  void metti(int chat, int msg, int size, String name, {String quality = '', String langs = ''}) {
     if (size <= 0) return;
     final d = _carica();
     final k = '$chat:$msg';
     final gia = d[k];
-    if (gia != null && gia[0] == size && gia[1] == name) return;
-    d[k] = [size, name];
+    final etichette = quality.isNotEmpty || langs.isNotEmpty;
+    if (gia != null &&
+        gia[0] == size &&
+        gia[1] == name &&
+        (!etichette || gia.length >= 4 && gia[2] == quality && gia[3] == langs)) {
+      return;
+    }
+    d[k] = [
+      size,
+      name,
+      if (etichette) ...[quality, langs],
+    ];
     // Tante scritture ravvicinate (un canale intero), un salvataggio solo.
     _salvataggio?.cancel();
     _salvataggio = Timer(const Duration(seconds: 3), salva);

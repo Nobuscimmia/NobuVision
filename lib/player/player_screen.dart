@@ -18,6 +18,9 @@ import '../sources/scrapers/youtubemusic.dart';
 import '../sources/telegram/stream_server.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
+import '../library/versioni.dart';
+import 'traduttore.dart';
+import '../sources/census.dart' show formatBytes;
 import 'session.dart';
 import 'skip_times.dart';
 import 'progress.dart';
@@ -28,6 +31,7 @@ Future<void> openPlayer(
   BuildContext context,
   MediaRepository repo,
   MediaItem media, {
+
   /// Riproduzione casuale: parte una puntata a caso e continua a caso.
   bool casuale = false,
 }) async {
@@ -63,8 +67,7 @@ Future<void> openPlayer(
   if (!context.mounted) return;
   Navigator.of(context).push(
     MaterialPageRoute(
-      builder: (_) => PlayerScreen(
-          repo: repo, media: media, episode: episode, casuale: casuale && episode != null),
+      builder: (_) => PlayerScreen(repo: repo, media: media, episode: episode, casuale: casuale && episode != null),
     ),
   );
 }
@@ -75,13 +78,7 @@ class PlayerScreen extends StatefulWidget {
   final Episode? episode;
   final bool casuale;
 
-  const PlayerScreen({
-    super.key,
-    required this.repo,
-    required this.media,
-    this.episode,
-    this.casuale = false,
-  });
+  const PlayerScreen({super.key, required this.repo, required this.media, this.episode, this.casuale = false});
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -99,8 +96,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Su telefono e TV non serve: il player è già immersivo di suo.
   bool _fullscreen = false;
 
-  bool get _desktopConFinestra =>
-      !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+  bool get _desktopConFinestra => !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
   Future<void> _toggleFullscreen() async {
     if (!_desktopConFinestra) return;
@@ -122,8 +118,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     super.initState();
     _s.addListener(_onSession);
     _enterImmersive();
-    _s.start(widget.repo, widget.media,
-        episode: widget.episode, shuffle: widget.casuale);
+    _s.start(widget.repo, widget.media, episode: widget.episode, shuffle: widget.casuale);
     _scheduleHide();
   }
 
@@ -136,10 +131,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _enterImmersive() {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   }
 
   void _exitImmersive() {
@@ -179,8 +171,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final key = event.logicalKey;
     // Il telecomando Android TV manda tasti dedicati: il centro del D-pad è
     // select/enter e vale come "play/pausa" quando i controlli sono nascosti.
-    final isSelect =
-        key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter;
+    final isSelect = key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter;
     if (key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.mediaPlayPause ||
         key == LogicalKeyboardKey.mediaPlay ||
@@ -196,8 +187,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _leave();
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.keyN ||
-        key == LogicalKeyboardKey.mediaTrackNext) {
+    if (key == LogicalKeyboardKey.keyN || key == LogicalKeyboardKey.mediaTrackNext) {
       _s.playNext();
       return KeyEventResult.handled;
     }
@@ -229,8 +219,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _showControls();
         return KeyEventResult.handled;
       }
-      if (key == LogicalKeyboardKey.arrowUp ||
-          key == LogicalKeyboardKey.arrowDown) {
+      if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
         _showControls();
         return KeyEventResult.handled;
       }
@@ -244,12 +233,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: NobuTheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: StatefulBuilder(
-          builder: (ctx, setSheet) => ListView(
+        child: AnimatedBuilder(
+          animation: _s,
+          builder: (ctx, _) => ListView(
             shrinkWrap: true,
             padding: const EdgeInsets.symmetric(vertical: 12),
             children: [
@@ -259,16 +247,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ListTile(
                     dense: true,
                     leading: Icon(
-                      a.selected
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_unchecked_rounded,
+                      a.selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
                       color: a.selected ? NobuTheme.gold : NobuTheme.textDim,
                     ),
                     title: Text(a.label),
-                    onTap: () async {
-                      await _s.selectAudio(a);
-                      setSheet(() {});
-                    },
+                    onTap: () => _s.selectAudio(a),
                   ),
               ],
               if (_s.tracks.subtitles.isNotEmpty) ...[
@@ -276,18 +259,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ListTile(
                   dense: true,
                   leading: Icon(
-                    _s.subtitleLang == null
-                        ? Icons.radio_button_checked_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    color: _s.subtitleLang == null
-                        ? NobuTheme.gold
-                        : NobuTheme.textDim,
+                    _s.subtitleLang == null ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                    color: _s.subtitleLang == null ? NobuTheme.gold : NobuTheme.textDim,
                   ),
                   title: Text(t('player.subtitles.off')),
-                  onTap: () async {
-                    await _s.selectSubtitle(null);
-                    setSheet(() {});
-                  },
+                  onTap: () => _s.selectSubtitle(null),
                 ),
                 for (final sub in _s.tracks.subtitles)
                   ListTile(
@@ -296,15 +272,49 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       _s.subtitleLang == sub.language
                           ? Icons.radio_button_checked_rounded
                           : Icons.radio_button_unchecked_rounded,
-                      color: _s.subtitleLang == sub.language
-                          ? NobuTheme.gold
-                          : NobuTheme.textDim,
+                      color: _s.subtitleLang == sub.language ? NobuTheme.gold : NobuTheme.textDim,
                     ),
                     title: Text(sub.label),
-                    onTap: () async {
-                      await _s.selectSubtitle(sub);
-                      setSheet(() {});
-                    },
+                    onTap: () => _s.selectSubtitle(sub),
+                  ),
+                // Il traduttore: gli stessi sottotitoli in un'altra lingua,
+                // coi tempi di prima.
+                _sheetHeader(t('player.translate')),
+                for (final sub in _s.tracks.subtitles)
+                  for (final verso in lingueVerso(sub.language, I18n.instance.lang))
+                    ListTile(
+                      dense: true,
+                      leading: Icon(
+                        _s.subtitleLang == PlaybackSession.chiaveTradotta(sub, verso)
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.translate_rounded,
+                        color: _s.subtitleLang == PlaybackSession.chiaveTradotta(sub, verso)
+                            ? NobuTheme.gold
+                            : NobuTheme.textDim,
+                      ),
+                      title: Text(t('player.translate.to', {'a': sub.label, 'b': t('lang.$verso')})),
+                      enabled: _s.traduzione == null,
+                      onTap: () => _s.traduciSottotitolo(sub, verso),
+                    ),
+                if (_s.traduzione != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t('player.translate.doing', {'n': (_s.traduzione! * 100).round()}),
+                          style: const TextStyle(color: NobuTheme.textDim),
+                        ),
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(value: _s.traduzione),
+                      ],
+                    ),
+                  ),
+                if (_s.erroreTraduzione.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                    child: Text(t(_s.erroreTraduzione), style: const TextStyle(color: Colors.orangeAccent)),
                   ),
               ],
             ],
@@ -327,13 +337,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
         builder: (ctx, _) {
           final ora = formatTime(_s.position);
           Widget segna(String cosa, String chiave, IconData icona) => ListTile(
-                leading: Icon(icona, color: Colors.white70),
-                title: Text(t(chiave, {'t': ora})),
-                onTap: () async {
-                  await _s.segnaSigla(cosa);
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-              );
+            leading: Icon(icona, color: Colors.white70),
+            title: Text(t(chiave, {'t': ora})),
+            onTap: () async {
+              await _s.segnaSigla(cosa);
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+          );
           return SafeArea(
             child: ListView(
               shrinkWrap: true,
@@ -342,8 +352,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 StatefulBuilder(
                   builder: (_, aggiorna) => SwitchListTile(
                     title: Text(t('skip.auto')),
-                    subtitle: Text(t('skip.auto.desc'),
-                        style: const TextStyle(color: NobuTheme.textDim)),
+                    subtitle: Text(t('skip.auto.desc'), style: const TextStyle(color: NobuTheme.textDim)),
                     value: autoSkipGetter(),
                     activeThumbColor: NobuTheme.gold,
                     onChanged: (v) async {
@@ -385,18 +394,72 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  Widget _sheetHeader(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
-        child: Text(
-          text.toUpperCase(),
-          style: const TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.1,
-            color: NobuTheme.textDim,
-          ),
+  /// Le versioni dello stesso titolo: la lingua (se ce n'e' piu' d'una) e
+  /// la qualita' fra i file di quella lingua. Si cambia dallo stesso punto.
+  void _showVersionSheet() {
+    _hideTimer?.cancel();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: NobuTheme.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: AnimatedBuilder(
+          animation: _s,
+          builder: (ctx, _) {
+            final tutte = _s.versioni;
+            final ora = _s.versione;
+            final lingue = lingueDiverse(tutte);
+            final qualita = qualitaDiverse(tutte, ora?.langs ?? '');
+            Widget scelta(String testo, bool scelta, VoidCallback tocca, {String sotto = ''}) => ListTile(
+              dense: true,
+              leading: Icon(
+                scelta ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                color: scelta ? NobuTheme.gold : NobuTheme.textDim,
+              ),
+              title: Text(testo),
+              subtitle: sotto.isEmpty ? null : Text(sotto, style: const TextStyle(color: NobuTheme.textDim)),
+              onTap: tocca,
+            );
+            return ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              children: [
+                if (lingue.length > 1) ...[
+                  _sheetHeader(t('player.version.lang')),
+                  for (final l in lingue)
+                    scelta(l.isEmpty ? t('player.version.unknownlang') : l, (ora?.langs ?? '') == l, () {
+                      final v = miglioreInLingua(tutte, l, I18n.instance.lang);
+                      if (v != null) unawaited(_s.cambiaVersione(v));
+                    }),
+                ],
+                if (qualita.length > 1 || lingue.length <= 1) ...[
+                  _sheetHeader(t('player.version.quality')),
+                  for (final v in qualita)
+                    scelta(
+                      nomeVersione(v),
+                      ora?.ref == v.ref,
+                      () => unawaited(_s.cambiaVersione(v)),
+                      sotto: [
+                        if (v.size > 0) formatBytes(v.size),
+                        if (v.quality.isNotEmpty) v.name,
+                      ].where((x) => x.isNotEmpty).join(' · '),
+                    ),
+                ],
+              ],
+            );
+          },
         ),
-      );
+      ),
+    ).whenComplete(_scheduleHide);
+  }
+
+  Widget _sheetHeader(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+    child: Text(
+      text.toUpperCase(),
+      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 1.1, color: NobuTheme.textDim),
+    ),
+  );
 
   @override
   void dispose() {
@@ -416,8 +479,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ? '${m.year} · ${t(m.typeLabelKey)}'
         // Il brano di un album: «3 · Titolo», non «S1 E3».
         : m.isAudio
-            ? '${ep.episode}${ep.title.isNotEmpty ? " · ${ep.title}" : ""}'
-            : '${ep.code}${ep.title.isNotEmpty ? " · ${ep.title}" : ""}';
+        ? '${ep.episode}${ep.title.isNotEmpty ? " · ${ep.title}" : ""}'
+        : '${ep.code}${ep.title.isNotEmpty ? " · ${ep.title}" : ""}';
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -439,10 +502,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               children: [
                 (_s.engine?.view() ?? const SizedBox.expand()),
                 if (m.isAudio) _audioArtwork(m),
-                if (_s.error)
-                  _errorView(m)
-                else if (_s.buffering)
-                  _attesa(m),
+                if (_s.error) _errorView(m) else if (_s.buffering) _attesa(m),
                 _controlsOverlay(m, subtitle),
                 // «Salta sigla»: compare da solo quando si e' dentro la sigla
                 // o i titoli di coda, anche coi comandi nascosti.
@@ -454,18 +514,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       style: FilledButton.styleFrom(
                         backgroundColor: Colors.white,
                         foregroundColor: Colors.black,
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                       ),
                       onPressed: _s.saltaOra,
                       icon: const Icon(Icons.fast_forward_rounded),
-                      label: Text(t(switch (_s.skipOra!.kind) {
-                        SkipKind.intro => 'skip.intro',
-                        SkipKind.recap => 'skip.recap',
-                        SkipKind.outro => _s.skipOra!.end == null
-                            ? 'skip.next'
-                            : 'skip.outro',
-                      })),
+                      label: Text(
+                        t(switch (_s.skipOra!.kind) {
+                          SkipKind.intro => 'skip.intro',
+                          SkipKind.recap => 'skip.recap',
+                          SkipKind.outro => _s.skipOra!.end == null ? 'skip.next' : 'skip.outro',
+                        }),
+                      ),
                     ),
                   ),
               ],
@@ -481,9 +540,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// buffer e' normale — ma se non lo scrivi sembra che si sia piantato.
   Widget _attesa(MediaItem m) {
     if (m.sourceType != 'tg') {
-      return const Center(
-        child: CircularProgressIndicator(color: NobuTheme.gold),
-      );
+      return const Center(child: CircularProgressIndicator(color: NobuTheme.gold));
     }
     return Center(
       child: StreamBuilder<void>(
@@ -495,14 +552,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
               const SizedBox(
                 width: 48,
                 height: 48,
-                child: CircularProgressIndicator(
-                    color: NobuTheme.gold, strokeWidth: 3),
+                child: CircularProgressIndicator(color: NobuTheme.gold, strokeWidth: 3),
               ),
               const SizedBox(height: 16),
               Text(
-                TelegramStreamServer.instance.inAttesa
-                    ? t('tg.buffering')
-                    : t('tg.preparing'),
+                TelegramStreamServer.instance.inAttesa ? t('tg.buffering') : t('tg.preparing'),
                 style: const TextStyle(color: Colors.white70),
               ),
             ],
@@ -535,10 +589,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 6),
-            Text(
-              m.genreList.join(' · '),
-              style: const TextStyle(color: Colors.white70),
-            ),
+            Text(m.genreList.join(' · '), style: const TextStyle(color: Colors.white70)),
           ],
         ),
       ),
@@ -556,9 +607,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           end: Alignment.bottomRight,
         ),
       ),
-      child: Center(
-        child: Text(m.emoji, style: const TextStyle(fontSize: 96)),
-      ),
+      child: Center(child: Text(m.emoji, style: const TextStyle(fontSize: 96))),
     );
     final url = m.posterUrl;
     return ClipRRect(
@@ -592,8 +641,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Si dice prima, invece di far comparire "trasmissione avviata" su uno
     // schermo che resta nero.
     if (richiedeHeaderNostri(_s.headersCorrenti)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t('cast.needsheaders'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('cast.needsheaders'))));
       return;
     }
 
@@ -605,24 +653,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final url = await _urlPerLaTv(m);
     if (url == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(t('cast.nourl'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('cast.nourl'))));
       return;
     }
 
     final ok = await scelto.protocol.riproduci(
       scelto,
-      CastMedia(
-        url: url,
-        title: m.title,
-        posterUrl: m.posterUrl,
-        mimeType: await _mimePerLaTv(url),
-      ),
+      CastMedia(url: url, title: m.title, posterUrl: m.posterUrl, mimeType: await _mimePerLaTv(url)),
     );
     if (!mounted) return;
     if (!ok) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(t('cast.failed'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('cast.failed'))));
       return;
     }
     // Da qui in poi comanda la TV: qui si mette in pausa per non riprodurre
@@ -636,9 +677,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_s.playing) await _s.playOrPause();
     setState(() => _s.suTv = scelto);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(t('cast.playing', {'d': scelto.name}))),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('cast.playing', {'d': scelto.name}))));
     }
   }
 
@@ -655,9 +694,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return 'application/x-mpegURL';
     }
     try {
-      final r = await http.head(Uri.parse(url)).timeout(
-            const Duration(seconds: 4),
-          );
+      final r = await http.head(Uri.parse(url)).timeout(const Duration(seconds: 4));
       final tipo = r.headers['content-type']?.split(';').first.trim();
       if (tipo != null && tipo.startsWith('video/')) return tipo;
     } catch (_) {
@@ -671,13 +708,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// schermo, che e' anche quello che l'utente sta guardando.
   Future<void> _comandaTv(CastDevice tv) async {
     final inPausa = !_s.playing;
-    final ok = inPausa
-        ? await tv.protocol.riprendi(tv)
-        : await tv.protocol.pausa(tv);
+    final ok = inPausa ? await tv.protocol.riprendi(tv) : await tv.protocol.pausa(tv);
     if (!mounted) return;
     if (!ok) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(t('cast.failed'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('cast.failed'))));
       return;
     }
     // Lo stato locale segue quello della TV: il motore qui e' in pausa, quindi
@@ -709,26 +743,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
         child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.error_outline_rounded,
-              size: 64, color: NobuTheme.gold),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(
-                t(m.sourceType == 'ytm' && YoutubeMusicScraper.instance.rifiutato
-                    ? 'player.error.yt'
-                    : 'player.error'),
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error_outline_rounded, size: 64, color: NobuTheme.gold),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                t(m.sourceType == 'ytm' && YoutubeMusicScraper.instance.rifiutato ? 'player.error.yt' : 'player.error'),
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70, height: 1.5)),
-          ),
-          const SizedBox(height: 20),
-          OutlinedButton(
-            onPressed: _leave,
-            child: Text(t('player.back')),
-          ),
-        ],
+                style: const TextStyle(color: Colors.white70, height: 1.5),
+              ),
+            ),
+            const SizedBox(height: 20),
+            OutlinedButton(onPressed: _leave, child: Text(t('player.back'))),
+          ],
         ),
       ),
     );
@@ -746,10 +775,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [
-                    Colors.black.withValues(alpha: 0.75),
-                    Colors.transparent,
-                  ],
+                  colors: [Colors.black.withValues(alpha: 0.75), Colors.transparent],
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                 ),
@@ -757,10 +783,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
               child: Row(
                 children: [
-                  IconButton(
-                    onPressed: _leave,
-                    icon: const Icon(Icons.arrow_back_rounded),
-                  ),
+                  IconButton(onPressed: _leave, icon: const Icon(Icons.arrow_back_rounded)),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
@@ -770,15 +793,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           m.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 17, fontWeight: FontWeight.w700),
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                         ),
                         Text(
                           subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12.5, color: Colors.white70),
+                          style: const TextStyle(fontSize: 12.5, color: Colors.white70),
                         ),
                       ],
                     ),
@@ -791,10 +812,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.8),
-                  ],
+                  colors: [Colors.transparent, Colors.black.withValues(alpha: 0.8)],
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                 ),
@@ -804,31 +822,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 children: [
                   Row(
                     children: [
-                      Text(formatTime(_s.position),
-                          style: const TextStyle(
-                              fontSize: 12.5, color: Colors.white70)),
+                      Text(formatTime(_s.position), style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
                       Expanded(
                         child: SliderTheme(
                           data: SliderThemeData(
                             trackHeight: 3,
                             activeTrackColor: NobuTheme.gold,
-                            inactiveTrackColor:
-                                Colors.white.withValues(alpha: 0.25),
+                            inactiveTrackColor: Colors.white.withValues(alpha: 0.25),
                             thumbColor: NobuTheme.gold,
-                            thumbShape: const RoundSliderThumbShape(
-                                enabledThumbRadius: 7),
-                            overlayShape: const RoundSliderOverlayShape(
-                                overlayRadius: 14),
+                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
                           ),
                           child: Slider(
                             value: _s.duration.inMilliseconds > 0
-                                ? _s.position.inMilliseconds
-                                    .clamp(0, _s.duration.inMilliseconds)
-                                    .toDouble()
+                                ? _s.position.inMilliseconds.clamp(0, _s.duration.inMilliseconds).toDouble()
                                 : 0,
-                            max: _s.duration.inMilliseconds > 0
-                                ? _s.duration.inMilliseconds.toDouble()
-                                : 1,
+                            max: _s.duration.inMilliseconds > 0 ? _s.duration.inMilliseconds.toDouble() : 1,
                             onChanged: (v) {
                               _s.seek(Duration(milliseconds: v.round()));
                               _showControls();
@@ -836,9 +845,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ),
                         ),
                       ),
-                      Text(formatTime(_s.duration),
-                          style: const TextStyle(
-                              fontSize: 12.5, color: Colors.white70)),
+                      Text(formatTime(_s.duration), style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
                     ],
                   ),
                   Row(
@@ -860,15 +867,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         },
                         iconSize: 42,
                         icon: Icon(
-                          _s.playing
-                              ? Icons.pause_circle_filled_rounded
-                              : Icons.play_circle_filled_rounded,
+                          _s.playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
                           color: NobuTheme.gold,
                         ),
                       ),
                       IconButton(
-                        onPressed:
-                            _s.suTv == null ? () => _s.seekBy(-10) : null,
+                        onPressed: _s.suTv == null ? () => _s.seekBy(-10) : null,
                         icon: const Icon(Icons.replay_10_rounded),
                       ),
                       IconButton(
@@ -878,28 +882,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       if (_s.episode != null || _s.inLista)
                         Tooltip(
                           message: t('player.next'),
-                          child: IconButton(
-                            onPressed: _s.playNext,
-                            icon: const Icon(Icons.skip_next_rounded),
-                          ),
+                          child: IconButton(onPressed: _s.playNext, icon: const Icon(Icons.skip_next_rounded)),
                         ),
                       if (_s.episode != null && m.hasEpisodes) ...[
                         Tooltip(
                           message: t('player.shuffle'),
                           child: IconButton(
                             onPressed: _s.toggleShuffle,
-                            icon: Icon(Icons.shuffle_rounded,
-                                color: _s.shuffle ? NobuTheme.gold : Colors.white),
+                            icon: Icon(Icons.shuffle_rounded, color: _s.shuffle ? NobuTheme.gold : Colors.white),
                           ),
                         ),
                         Tooltip(
                           message: t('skip.title'),
                           child: IconButton(
                             onPressed: _showSkipSheet,
-                            icon: Icon(Icons.fast_forward_rounded,
-                                color: _s.skipSegments.isNotEmpty
-                                    ? NobuTheme.gold
-                                    : Colors.white),
+                            icon: Icon(
+                              Icons.fast_forward_rounded,
+                              color: _s.skipSegments.isNotEmpty ? NobuTheme.gold : Colors.white,
+                            ),
                           ),
                         ),
                       ],
@@ -910,15 +910,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         child: IconButton(
                           onPressed: () => _trasmetti(m),
                           icon: Icon(
-                            _s.suTv == null
-                                ? Icons.cast_rounded
-                                : Icons.cast_connected_rounded,
-                            color: _s.suTv == null
-                                ? Colors.white
-                                : NobuTheme.gold,
+                            _s.suTv == null ? Icons.cast_rounded : Icons.cast_connected_rounded,
+                            color: _s.suTv == null ? Colors.white : NobuTheme.gold,
                           ),
                         ),
                       ),
+                      // Le versioni dello stesso titolo (480p, 720p, 1080p;
+                      // italiano, inglese): solo se ce n'e' piu' d'una.
+                      if (_s.haVersioni)
+                        Tooltip(
+                          message: t('player.version'),
+                          child: IconButton(
+                            onPressed: _showVersionSheet,
+                            icon: const Icon(Icons.high_quality_rounded, color: NobuTheme.gold),
+                          ),
+                        ),
                       // Lingue: compare solo se il flusso ha più di una traccia
                       // audio o dei sottotitoli (vixcloud sì, AnimeSaturn no).
                       if (_s.hasLanguageChoices)
@@ -928,9 +934,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             onPressed: _showLanguageSheet,
                             icon: Icon(
                               Icons.subtitles_rounded,
-                              color: _s.subtitleLang != null
-                                  ? NobuTheme.gold
-                                  : Colors.white,
+                              color: _s.subtitleLang != null ? NobuTheme.gold : Colors.white,
                             ),
                           ),
                         ),
@@ -941,9 +945,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           message: t('player.fullscreen'),
                           child: IconButton(
                             onPressed: _toggleFullscreen,
-                            icon: Icon(_fullscreen
-                                ? Icons.fullscreen_exit_rounded
-                                : Icons.fullscreen_rounded),
+                            icon: Icon(_fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded),
                           ),
                         ),
                       const Spacer(),
@@ -952,8 +954,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           _s.volume <= 0
                               ? Icons.volume_off_rounded
                               : _s.volume < 50
-                                  ? Icons.volume_down_rounded
-                                  : Icons.volume_up_rounded,
+                              ? Icons.volume_down_rounded
+                              : Icons.volume_up_rounded,
                           size: 20,
                           color: Colors.white70,
                         ),
@@ -963,13 +965,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             data: SliderThemeData(
                               trackHeight: 2.5,
                               activeTrackColor: Colors.white,
-                              inactiveTrackColor:
-                                  Colors.white.withValues(alpha: 0.25),
+                              inactiveTrackColor: Colors.white.withValues(alpha: 0.25),
                               thumbColor: Colors.white,
-                              thumbShape: const RoundSliderThumbShape(
-                                  enabledThumbRadius: 5),
-                              overlayShape: const RoundSliderOverlayShape(
-                                  overlayRadius: 10),
+                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
                             ),
                             child: Slider(
                               value: _s.volume.clamp(0, 100),

@@ -20,6 +20,7 @@ import 'share_settings.dart';
 import 'tg_accounts.dart';
 import 'profiles_screen.dart';
 import 'vfs_settings.dart';
+import '../../player/traduttore.dart';
 import '../../sync/lan.dart';
 import '../../downloads/sottofondo.dart';
 
@@ -37,8 +38,13 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _tmdbController;
+  late final TextEditingController _deeplController;
+
+  /// Quanto si e' usato di DeepL questo mese (dopo «Controlla»).
+  String _usoDeepl = '';
   late final TextEditingController _nobuController;
   late final TextEditingController _syncController;
+
   /// Un controller per sorgente, creato alla prima comparsa.
   final Map<String, TextEditingController> _dominiControllers = {};
   bool _syncing2 = false;
@@ -53,6 +59,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _tmdbController = TextEditingController(text: widget.state.tmdbApiKey);
+    _deeplController = TextEditingController(text: widget.state.deeplKey);
     _nobuController = TextEditingController(text: widget.state.nobuServerUrl);
     _syncController = TextEditingController(text: widget.state.syncCode);
   }
@@ -60,6 +67,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() {
     _tmdbController.dispose();
+    _deeplController.dispose();
     _nobuController.dispose();
     _syncController.dispose();
     for (final c in _dominiControllers.values) {
@@ -67,11 +75,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     super.dispose();
   }
-
-
-
-
-
 
   /// Riga di impostazione con un controllo a destra (un menu a tendina).
   ///
@@ -92,10 +95,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final riga = ListTile(
           leading: Icon(icona, color: NobuTheme.gold),
           title: Text(titolo),
-          subtitle: descrizione == null
-              ? null
-              : Text(descrizione,
-                  style: const TextStyle(color: NobuTheme.textDim)),
+          subtitle: descrizione == null ? null : Text(descrizione, style: const TextStyle(color: NobuTheme.textDim)),
           trailing: stretto ? null : controllo,
         );
         if (!stretto) return riga;
@@ -125,11 +125,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           children: pulsanti,
         );
         if (vincoli.maxWidth >= 420) {
-          return Row(children: [
-            Expanded(child: campo),
-            const SizedBox(width: 12),
-            gruppo,
-          ]);
+          return Row(
+            children: [
+              Expanded(child: campo),
+              const SizedBox(width: 12),
+              gruppo,
+            ],
+          );
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -144,13 +146,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// aggiornamento dell'app.
   Widget _campoDominio(MediaSource sorgente) {
     final dominio = sorgente.domain!;
-    final controller = _dominiControllers.putIfAbsent(
-        sorgente.id, () => TextEditingController(text: dominio.read()));
+    final controller = _dominiControllers.putIfAbsent(sorgente.id, () => TextEditingController(text: dominio.read()));
     Future<void> salva() async {
       await dominio.write(controller.text);
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(t('settings.saved'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('settings.saved'))));
     }
 
     return Row(
@@ -188,8 +188,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final count = await src.sync(
         onProgress: (section, done) {
           if (mounted) {
-            setState(() => _syncStatus =
-                t('settings.nobustream.running', {'n': done}));
+            setState(() => _syncStatus = t('settings.nobustream.running', {'n': done}));
           }
         },
       );
@@ -214,9 +213,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _syncController.text = widget.state.syncCode;
     await LanSync.instance.restart();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(t('settings.saved'))),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('settings.saved'))));
   }
 
   Future<void> _syncLan() async {
@@ -238,21 +235,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _syncStatus2 = r.trovati == 0
           ? t('settings.sync.none')
           : r.peers == 0
-              ? t('settings.sync.refused', {'n': r.trovati})
-              : t('settings.sync.done', {
-                  'n': r.peers,
-                  'a': r.aggiunti,
-                  'u': r.aggiornati,
-                });
+          ? t('settings.sync.refused', {'n': r.trovati})
+          : t('settings.sync.done', {'n': r.peers, 'a': r.aggiunti, 'u': r.aggiornati});
     });
+  }
+
+  /// Salva la chiave DeepL e dice quanti caratteri restano questo mese.
+  Future<void> _saveDeeplKey() async {
+    await widget.state.setDeeplKey(_deeplController.text);
+    if (!mounted) return;
+    if (widget.state.deeplKey.isEmpty) {
+      setState(() => _usoDeepl = '');
+      return;
+    }
+    setState(() => _usoDeepl = t('translate.checking'));
+    String testo;
+    try {
+      final u = await DeepL(widget.state.deeplKey).uso();
+      testo = t('translate.usage', {'u': u.usati, 'l': u.limite});
+    } on ErroreTraduzione catch (e) {
+      testo = t(e.chiave);
+    } catch (_) {
+      testo = t('translate.err.generic');
+    }
+    if (mounted) setState(() => _usoDeepl = testo);
   }
 
   Future<void> _saveTmdbKey() async {
     await widget.state.setTmdbApiKey(_tmdbController.text);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(t('settings.saved'))),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('settings.saved'))));
   }
 
   Future<void> _backfill() async {
@@ -276,9 +288,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          total == 0
-              ? t('settings.backfill.none')
-              : t('settings.backfill.done', {'found': found, 'total': total}),
+          total == 0 ? t('settings.backfill.none') : t('settings.backfill.done', {'found': found, 'total': total}),
         ),
       ),
     );
@@ -290,10 +300,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        Text(
-          t('settings.title'),
-          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-        ),
+        Text(t('settings.title'), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
         const SizedBox(height: 24),
         // Profili: sul telefono non c'e' la barra laterale con l'avatar,
         // quindi la porta d'ingresso sta qui.
@@ -307,11 +314,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? const Icon(Icons.person_rounded, color: NobuTheme.gold)
                     : ProfileAvatar.of(p, size: 40),
                 title: Text(t('profile.title')),
-                subtitle: Text(p?.name ?? '',
-                    style: const TextStyle(color: NobuTheme.textDim)),
+                subtitle: Text(p?.name ?? '', style: const TextStyle(color: NobuTheme.textDim)),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => ProfilesScreen(state: state))),
+                onTap: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProfilesScreen(state: state))),
               );
             },
           ),
@@ -329,11 +335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 underline: const SizedBox.shrink(),
                 borderRadius: BorderRadius.circular(14),
                 items: [
-                  for (final lang in I18n.supported)
-                    DropdownMenuItem(
-                      value: lang,
-                      child: Text(I18n.names[lang]!),
-                    ),
+                  for (final lang in I18n.supported) DropdownMenuItem(value: lang, child: Text(I18n.names[lang]!)),
                 ],
                 onChanged: (lang) {
                   if (lang != null) state.setLocale(lang);
@@ -343,17 +345,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         const SizedBox(height: 16),
+        // Il traduttore dei sottotitoli (nel lettore, «Lingue» → «Traduci»).
+        _section(
+          title: t('translate.title'),
+          children: [
+            ListTile(
+              leading: const Icon(Icons.translate_rounded, color: NobuTheme.gold),
+              title: Text(t('translate.key')),
+              subtitle: Text(t('translate.key.desc'), style: const TextStyle(color: NobuTheme.textDim)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('deepl-key'),
+                      controller: _deeplController,
+                      obscureText: true,
+                      style: const TextStyle(fontSize: 13.5),
+                      decoration: const InputDecoration(hintText: 'xxxxxxxx-xxxx-…:fx', isDense: true),
+                      onSubmitted: (_) => _saveDeeplKey(),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton(onPressed: _saveDeeplKey, child: Text(t('settings.save'))),
+                ],
+              ),
+            ),
+            if (_usoDeepl.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text(_usoDeepl, style: const TextStyle(color: NobuTheme.textDim)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
         _section(
           title: t('settings.metadata'),
           children: [
             ListTile(
-              leading: const Icon(Icons.image_search_rounded,
-                  color: NobuTheme.gold),
+              leading: const Icon(Icons.image_search_rounded, color: NobuTheme.gold),
               title: Text(t('settings.tmdb_key')),
-              subtitle: Text(
-                t('settings.tmdb_key.desc'),
-                style: const TextStyle(color: NobuTheme.textDim),
-              ),
+              subtitle: Text(t('settings.tmdb_key.desc'), style: const TextStyle(color: NobuTheme.textDim)),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -363,18 +397,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: TextField(
                       controller: _tmdbController,
                       style: const TextStyle(fontSize: 13.5),
-                      decoration: const InputDecoration(
-                        hintText: 'es. 1a2b3c4d5e6f…',
-                        isDense: true,
-                      ),
+                      decoration: const InputDecoration(hintText: 'es. 1a2b3c4d5e6f…', isDense: true),
                       onSubmitted: (_) => _saveTmdbKey(),
                     ),
                   ),
                   const SizedBox(width: 12),
-                  FilledButton(
-                    onPressed: _saveTmdbKey,
-                    child: Text(t('settings.save')),
-                  ),
+                  FilledButton(onPressed: _saveTmdbKey, child: Text(t('settings.save'))),
                 ],
               ),
             ),
@@ -384,16 +412,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? const SizedBox(
                       width: 24,
                       height: 24,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2.5, color: NobuTheme.gold),
+                      child: CircularProgressIndicator(strokeWidth: 2.5, color: NobuTheme.gold),
                     )
-                  : const Icon(Icons.auto_awesome_rounded,
-                      color: NobuTheme.gold),
+                  : const Icon(Icons.auto_awesome_rounded, color: NobuTheme.gold),
               title: Text(t('settings.backfill')),
               subtitle: Text(
                 _backfilling
-                    ? t('settings.backfill.running',
-                        {'done': _done, 'total': _total})
+                    ? t('settings.backfill.running', {'done': _done, 'total': _total})
                     : t('settings.backfill.desc'),
                 style: const TextStyle(color: NobuTheme.textDim),
               ),
@@ -415,15 +440,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ListTile(
                 leading: Icon(sorgente.icon, color: NobuTheme.gold),
                 title: Text(sorgente.name),
-                subtitle: Text(
-                  t('settings.${sorgente.id}.desc'),
-                  style: const TextStyle(color: NobuTheme.textDim),
-                ),
+                subtitle: Text(t('settings.${sorgente.id}.desc'), style: const TextStyle(color: NobuTheme.textDim)),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: _campoDominio(sorgente),
-              ),
+              Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: _campoDominio(sorgente)),
               const Divider(height: 1, color: NobuTheme.surfaceHigh),
             ],
             const Divider(height: 1, color: NobuTheme.surfaceHigh),
@@ -431,9 +450,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               leading: const Icon(Icons.dns_rounded, color: NobuTheme.gold),
               title: Text(t('settings.nobustream')),
               subtitle: Text(
-                _syncStatus.isNotEmpty
-                    ? _syncStatus
-                    : t('settings.nobustream.desc2'),
+                _syncStatus.isNotEmpty ? _syncStatus : t('settings.nobustream.desc2'),
                 style: const TextStyle(color: NobuTheme.textDim),
               ),
             ),
@@ -443,10 +460,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 TextField(
                   controller: _nobuController,
                   style: const TextStyle(fontSize: 13.5),
-                  decoration: const InputDecoration(
-                    hintText: 'http://192.168.1.10:18080',
-                    isDense: true,
-                  ),
+                  decoration: const InputDecoration(hintText: 'http://192.168.1.10:18080', isDense: true),
                   onSubmitted: (_) => _syncNobuStream(),
                 ),
                 [
@@ -456,8 +470,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ? const SizedBox(
                             width: 16,
                             height: 16,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Color(0xFF1A1405)),
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF1A1405)),
                           )
                         : const Icon(Icons.sync_rounded, size: 18),
                     label: Text(t('settings.nobustream.sync')),
@@ -476,8 +489,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             SwitchListTile(
               secondary: const Icon(Icons.fast_forward_rounded, color: NobuTheme.gold),
               title: Text(t('skip.auto')),
-              subtitle: Text(t('skip.auto.desc'),
-                  style: const TextStyle(color: NobuTheme.textDim)),
+              subtitle: Text(t('skip.auto.desc'), style: const TextStyle(color: NobuTheme.textDim)),
               value: state.autoSkip,
               activeThumbColor: NobuTheme.gold,
               onChanged: state.setAutoSkip,
@@ -493,12 +505,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 underline: const SizedBox.shrink(),
                 borderRadius: BorderRadius.circular(14),
                 items: [
-                  DropdownMenuItem(
-                      value: 'max', child: Text(t('quality.max'))),
-                  DropdownMenuItem(
-                      value: '720', child: Text(t('quality.720'))),
-                  DropdownMenuItem(
-                      value: '480', child: Text(t('quality.480'))),
+                  DropdownMenuItem(value: 'max', child: Text(t('quality.max'))),
+                  DropdownMenuItem(value: '720', child: Text(t('quality.720'))),
+                  DropdownMenuItem(value: '480', child: Text(t('quality.480'))),
                 ],
                 onChanged: (q) {
                   if (q != null) state.setStreamQuality(q);
@@ -516,10 +525,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             SwitchListTile(
               secondary: const Icon(Icons.tv_rounded, color: NobuTheme.gold),
               title: Text(t('settings.tv_mode')),
-              subtitle: Text(
-                t('settings.tv_mode.desc'),
-                style: const TextStyle(color: NobuTheme.textDim),
-              ),
+              subtitle: Text(t('settings.tv_mode.desc'), style: const TextStyle(color: NobuTheme.textDim)),
               value: state.tvMode,
               activeThumbColor: NobuTheme.gold,
               onChanged: state.setTvMode,
@@ -533,10 +539,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ListTile(
               leading: const Icon(Icons.devices_rounded, color: NobuTheme.gold),
               title: Text(t('settings.sync.lan')),
-              subtitle: Text(
-                t('settings.sync.desc'),
-                style: const TextStyle(color: NobuTheme.textDim),
-              ),
+              subtitle: Text(t('settings.sync.desc'), style: const TextStyle(color: NobuTheme.textDim)),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -544,12 +547,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 TextField(
                   controller: _syncController,
                   textCapitalization: TextCapitalization.characters,
-                  style: const TextStyle(
-                      fontSize: 15, letterSpacing: 2, fontFamily: 'monospace'),
-                  decoration: InputDecoration(
-                    hintText: t('settings.sync.code'),
-                    isDense: true,
-                  ),
+                  style: const TextStyle(fontSize: 15, letterSpacing: 2, fontFamily: 'monospace'),
+                  decoration: InputDecoration(hintText: t('settings.sync.code'), isDense: true),
                   onSubmitted: (_) => _saveSyncCode(),
                 ),
                 [
@@ -560,14 +559,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _syncController.text = LanSync.generaCodice();
                         _saveSyncCode();
                       },
-                      icon: const Icon(Icons.casino_rounded,
-                          color: NobuTheme.gold),
+                      icon: const Icon(Icons.casino_rounded, color: NobuTheme.gold),
                     ),
                   ),
-                  FilledButton(
-                    onPressed: _saveSyncCode,
-                    child: Text(t('settings.save')),
-                  ),
+                  FilledButton(onPressed: _saveSyncCode, child: Text(t('settings.save'))),
                 ],
               ),
             ),
@@ -576,37 +571,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Wrap(
-                spacing: 14,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilledButton.icon(
-                    onPressed: _syncing2 ? null : _syncLan,
-                    icon: _syncing2
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.sync_rounded, size: 18),
-                    label: Text(t('settings.sync.now')),
-                  ),
-                  if (_syncStatus2.isNotEmpty)
-                    Text(
-                      _syncStatus2,
-                      style: const TextStyle(
-                          color: NobuTheme.textDim, fontSize: 12.5),
+                  spacing: 14,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _syncing2 ? null : _syncLan,
+                      icon: _syncing2
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.sync_rounded, size: 18),
+                      label: Text(t('settings.sync.now')),
                     ),
-                ],
-              )),
+                    if (_syncStatus2.isNotEmpty)
+                      Text(_syncStatus2, style: const TextStyle(color: NobuTheme.textDim, fontSize: 12.5)),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
         const SizedBox(height: 16),
         BotSettingsSection(state: state),
         const SizedBox(height: 16),
-        if (widget.repo != null)
-          VfsSettingsSection(state: state, repo: widget.repo!),
+        if (widget.repo != null) VfsSettingsSection(state: state, repo: widget.repo!),
         const SizedBox(height: 16),
         // Account Telegram in piu', per lo streaming a blocchi in parallelo.
         const TgAccountsSection(),
@@ -633,8 +620,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ListTile(
               leading: const Icon(Icons.favorite_rounded, color: NobuTheme.gold),
               title: Text(t('settings.credits')),
-              subtitle: Text(t('settings.credits.teejay'),
-                  style: const TextStyle(color: NobuTheme.textDim, height: 1.5)),
+              subtitle: Text(
+                t('settings.credits.teejay'),
+                style: const TextStyle(color: NobuTheme.textDim, height: 1.5),
+              ),
             ),
           ],
         ),
@@ -657,16 +646,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _rigaControllo(
           icona: Icons.folder_open_rounded,
           titolo: t('settings.dl.folder'),
-          descrizione: state.downloadDir.isEmpty
-              ? t('settings.dl.folder.default')
-              : state.downloadDir,
+          descrizione: state.downloadDir.isEmpty ? t('settings.dl.folder.default') : state.downloadDir,
           controllo: Wrap(
             spacing: 4,
             children: [
-              TextButton(
-                onPressed: _scegliCartellaScaricamenti,
-                child: Text(t('settings.dl.folder.pick')),
-              ),
+              TextButton(onPressed: _scegliCartellaScaricamenti, child: Text(t('settings.dl.folder.pick'))),
               if (state.downloadDir.isNotEmpty)
                 IconButton(
                   tooltip: t('settings.dl.folder.reset'),
@@ -685,11 +669,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             underline: const SizedBox.shrink(),
             borderRadius: BorderRadius.circular(14),
             items: [
-              DropdownMenuItem(
-                  value: 'disco', child: Text(t('settings.dl.dest.disk'))),
-              DropdownMenuItem(
-                  value: 'telegram',
-                  child: Text(t('settings.dl.dest.telegram'))),
+              DropdownMenuItem(value: 'disco', child: Text(t('settings.dl.dest.disk'))),
+              DropdownMenuItem(value: 'telegram', child: Text(t('settings.dl.dest.telegram'))),
             ],
             onChanged: (v) {
               if (v != null) state.setDownloadDest(v);
@@ -702,20 +683,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _rigaControllo(
             icona: Icons.send_rounded,
             titolo: t('settings.dl.channel'),
-            descrizione: state.tgUploadChatName.isEmpty
-                ? t('settings.dl.channel.none')
-                : state.tgUploadChatName,
-            controllo: TextButton(
-              onPressed: _scegliCanaleUpload,
-              child: Text(t('settings.dl.channel.pick')),
-            ),
+            descrizione: state.tgUploadChatName.isEmpty ? t('settings.dl.channel.none') : state.tgUploadChatName,
+            controllo: TextButton(onPressed: _scegliCanaleUpload, child: Text(t('settings.dl.channel.pick'))),
           ),
           SwitchListTile(
-            secondary:
-                const Icon(Icons.delete_sweep_rounded, color: NobuTheme.gold),
+            secondary: const Icon(Icons.delete_sweep_rounded, color: NobuTheme.gold),
             title: Text(t('settings.dl.delete')),
-            subtitle: Text(t('settings.dl.delete.desc'),
-                style: const TextStyle(color: NobuTheme.textDim)),
+            subtitle: Text(t('settings.dl.delete.desc'), style: const TextStyle(color: NobuTheme.textDim)),
             value: state.eliminaDopoUpload,
             activeThumbColor: NobuTheme.gold,
             onChanged: state.setEliminaDopoUpload,
@@ -727,8 +701,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           key: const Key('imp-avvisi-arrivi'),
           secondary: const Icon(Icons.notifications_rounded, color: NobuTheme.gold),
           title: Text(t('arr.switch')),
-          subtitle: Text(t('arr.switch.desc'),
-              style: const TextStyle(color: NobuTheme.textDim)),
+          subtitle: Text(t('arr.switch.desc'), style: const TextStyle(color: NobuTheme.textDim)),
           value: state.avvisiArrivi,
           activeThumbColor: NobuTheme.gold,
           onChanged: state.setAvvisiArrivi,
@@ -736,11 +709,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // Solo su Android: altrove l'app non viene fermata quando non si vede.
         if (Sottofondo.disponibile)
           SwitchListTile(
-            secondary:
-                const Icon(Icons.notifications_active_rounded, color: NobuTheme.gold),
+            secondary: const Icon(Icons.notifications_active_rounded, color: NobuTheme.gold),
             title: Text(t('settings.bg')),
-            subtitle: Text(t('settings.bg.desc'),
-                style: const TextStyle(color: NobuTheme.textDim)),
+            subtitle: Text(t('settings.bg.desc'), style: const TextStyle(color: NobuTheme.textDim)),
             value: state.sottofondo,
             activeThumbColor: NobuTheme.gold,
             onChanged: state.setSottofondo,
@@ -784,7 +755,8 @@ class _FilmTenuti extends StatefulWidget {
     required String titolo,
     String? descrizione,
     required Widget controllo,
-  }) riga;
+  })
+  riga;
   const _FilmTenuti({required this.state, required this.riga});
 
   @override
@@ -841,8 +813,7 @@ class _FilmTenutiState extends State<_FilmTenuti> {
     return widget.riga(
       icona: Icons.movie_filter_rounded,
       titolo: t('films.kept'),
-      descrizione: t('films.kept.desc') +
-          (ora == null ? '' : '\n${t('films.now', {'n': ora.film, 'gb': gb})}'),
+      descrizione: t('films.kept.desc') + (ora == null ? '' : '\n${t('films.now', {'n': ora.film, 'gb': gb})}'),
       controllo: Wrap(
         spacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -854,8 +825,7 @@ class _FilmTenutiState extends State<_FilmTenuti> {
             borderRadius: BorderRadius.circular(14),
             items: [
               for (final n in scelte)
-                DropdownMenuItem(
-                    value: n, child: Text(n == 0 ? t('films.all') : t('films.last', {'n': n}))),
+                DropdownMenuItem(value: n, child: Text(n == 0 ? t('films.all') : t('films.last', {'n': n}))),
             ],
             onChanged: _cambia,
           ),

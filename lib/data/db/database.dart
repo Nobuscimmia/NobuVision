@@ -191,6 +191,33 @@ class ProfileStates extends Table {
   Set<Column> get primaryKey => {profileId, itemKey};
 }
 
+/// Le versioni di un film o di una puntata di un canale Telegram: lo stesso
+/// titolo caricato piu' volte, in qualita' o lingue diverse (480p, 720p,
+/// 1080p; italiano, inglese). Nella libreria resta UN titolo (o una puntata):
+/// qui ci sono tutti i suoi file, quello del titolo compreso, e il lettore fa
+/// scegliere quale guardare. I file su Telegram non si toccano.
+@DataClassName('Versione')
+class Versioni extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get mediaId =>
+      integer().references(MediaItems, #id, onDelete: KeyAction.cascade)();
+
+  /// La puntata, per le serie; null per un film.
+  IntColumn get episodeId =>
+      integer().nullable().references(Episodes, #id, onDelete: KeyAction.cascade)();
+
+  /// Il riferimento del file (`tgRef`): e' quello che il lettore apre.
+  TextColumn get sourceRef => text().unique()();
+
+  /// «1080p», «720p HDR»... vuota se non si sa.
+  TextColumn get quality => text().withDefault(const Constant(''))();
+
+  /// «ITA · SUB ENG», come le etichette delle copertine.
+  TextColumn get langs => text().withDefault(const Constant(''))();
+  IntColumn get size => integer().withDefault(const Constant(0))();
+  TextColumn get name => text().withDefault(const Constant(''))();
+}
+
 @DriftDatabase(tables: [
   Libraries,
   MediaItems,
@@ -200,12 +227,13 @@ class ProfileStates extends Table {
   RequestFollowers,
   Profiles,
   ProfileStates,
+  Versioni,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _open());
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -235,6 +263,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 8) {
             await m.addColumn(episodes, episodes.overview);
             await m.addColumn(episodes, episodes.stillUrl);
+          }
+          if (from < 9) {
+            await m.createTable(versioni);
           }
         },
         beforeOpen: (details) async {
