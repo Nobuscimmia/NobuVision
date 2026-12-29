@@ -37,7 +37,14 @@ extension MediaItemX on MediaItem {
   /// vale anche per un album.
   bool get hasEpisodes => type == 'series' || type == 'anime' || isAlbum;
 
-  bool get isManga => type == 'manga';
+  /// Si legge a pagine, un capitolo (o un numero) alla volta: i manga e i
+  /// fumetti. Tutto quello che vale per un manga — il lettore, il .cbz, i
+  /// capitoli da scaricare — vale anche per un fumetto.
+  bool get isManga => type == 'manga' || type == 'comic';
+
+  /// Un fumetto (italiano o no): si legge come un manga, ma sta nella sua
+  /// sezione, con la sua scheda (autori, editore, saga).
+  bool get isComic => type == 'comic';
 
   /// Ha una lista di "puntate" da sfogliare (episodi video o capitoli manga).
   bool get hasParts => hasEpisodes || isManga;

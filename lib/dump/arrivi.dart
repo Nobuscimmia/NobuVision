@@ -136,7 +136,7 @@ String cosaArrivata(Arrivo a, {int? solo}) {
   final ultime = a.puntate.sublist(a.puntate.length - n);
   // Dei capitoli e dei brani si dice quanti: il loro numero d'ordine non e'
   // quello stampato sul capitolo («172» puo' essere il capitolo 171.5).
-  if (a.tipo == 'manga') {
+  if (a.tipo == 'manga' || a.tipo == 'comic') {
     return n == 1 ? t('arr.ch.one') : t('arr.ch.many', {'n': n});
   }
   if (a.tipo == 'music') {

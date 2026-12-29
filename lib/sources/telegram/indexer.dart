@@ -76,8 +76,13 @@ List<ScannedItem> scannedFromChannel({
 }) {
   if (trovati.isEmpty) return const [];
   final chat = trovati.first.chatId;
-  final altri = trovati.where((m) => m.type != 'movie' && m.type != 'manga');
   final perId = {for (final s in schede) s.msgId: s};
+  // I volumi di un FUMETTO: .cbz e .cbr, ma anche i .pdf, sotto una scheda di
+  // fumetto o in un canale di fumetti.
+  bool fumetto(TgMedia m) =>
+      (m.type == 'manga' || m.type == 'book') &&
+      (perId[m.replyTo]?.fumetto == true || kind == ChannelKind.fumetti);
+  final altri = trovati.where((m) => m.type != 'movie' && m.type != 'manga' && !fumetto(m));
   // Le schede degli album non c'entrano coi film: tenerle fra le altre
   // farebbe passare un video vicino per «il film di quell'album».
   final opere = _opere(trovati, [
@@ -121,7 +126,7 @@ List<ScannedItem> scannedFromChannel({
     // il manga), altrimenti dal nome; il numero dal nome del file («Cap 017»)
     // o dalla didascalia («S1E17»).
     for (final m in trovati)
-      if (m.type == 'manga') _capitolo(m, perId[m.replyTo], copertine),
+      if (m.type == 'manga' || fumetto(m)) _capitolo(m, perId[m.replyTo], copertine, fumetto: fumetto(m)),
     ...completo ? numeraBrani(brani) : brani,
     for (final m in altri)
       if (m.type != 'music')
@@ -253,21 +258,39 @@ List<ScannedItem> numeraBrani(List<ScannedItem> brani) {
   ];
 }
 
-ScannedItem _capitolo(TgMedia m, TgCard? scheda, Map<int, String> copertine) {
-  final daNome = parseChapter(m.fileName) ?? parseChapter(m.caption.split('\n').first);
-  final numero = daNome?.chapter ?? m.episode;
+ScannedItem _capitolo(TgMedia m, TgCard? scheda, Map<int, String> copertine, {bool fumetto = false}) {
+  // Del fumetto vale prima la didascalia: e' l'app che l'ha scritta («Dune
+  // Vol. 2»), il nome del file e' quello di chi l'ha pubblicato per primo.
+  final daNome = fumetto
+      ? parseChapter(m.caption.split('\n').first) ?? parseChapter(m.fileName)
+      : parseChapter(m.fileName) ?? parseChapter(m.caption.split('\n').first);
+  // Un volume unico senza numero e' il volume 1: senza numero non si legge.
+  final numero = daNome?.chapter ?? m.episode ?? (fumetto ? 1 : null);
   final titolo = scheda != null && scheda.title.trim().isNotEmpty ? scheda.title.trim() : daNome?.title ?? m.title;
   return ScannedItem(
     ref: tgRef(m.chatId, m.messageId),
     title: titolo,
-    type: 'manga',
+    type: fumetto ? 'comic' : 'manga',
     season: numero == null ? null : 1,
     episode: numero,
     year: scheda?.year ?? m.year,
     cover: scheda == null ? null : copertine[scheda.msgId],
-    overview: scheda?.overview ?? '',
+    overview: fumetto && scheda != null ? tramaFumetto(scheda) : scheda?.overview ?? '',
     certain: scheda != null,
   );
+}
+
+/// La trama di un fumetto con sopra i suoi dati (autori, editore, saga): la
+/// scheda dell'app li mostra cosi'. Pura.
+String tramaFumetto(TgCard s) {
+  final dati = [
+    if (s.autori.isNotEmpty) '✍️ Autori: ${s.autori}',
+    if (s.editore.isNotEmpty) '🏢 Editore: ${s.editore}',
+    if (s.saga.isNotEmpty) '🗂 Saga: ${s.saga}',
+    if (s.lingua.isNotEmpty) '🌍 Lingua: ${s.lingua}',
+  ];
+  final trama = s.overview.trim();
+  return [if (dati.isNotEmpty) dati.join('\n'), if (trama.isNotEmpty) trama].join('\n\n');
 }
 
 List<TgWork> _opere(List<TgMedia> trovati, List<TgCard> schede, ChannelKind kind) => classifyChannel([
@@ -342,7 +365,7 @@ Future<IndexResult> indicizzaCanale({
       // Le schede dei manga e degli album: capitoli e brani le indicano
       // rispondendo.
       for (final m in trovati)
-        if ((m.type == 'manga' || m.type == 'music') &&
+        if ((m.type == 'manga' || m.type == 'music' || m.type == 'book') &&
             m.replyTo != 0 &&
             (ultimoVisto == null || m.messageId > ultimoVisto))
           m.replyTo,

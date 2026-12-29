@@ -144,7 +144,7 @@ class ScannedItem {
   bool get isEpisode => episode != null;
 
   /// Il capitolo di un manga: come una puntata, ma di un fumetto.
-  bool get isChapter => type == 'manga' && episode != null;
+  bool get isChapter => (type == 'manga' || type == 'comic') && episode != null;
 
   /// Due puntate con la stessa chiave sono della stessa serie. I manga hanno
   /// le loro: un manga e l'anime che ne e' tratto si chiamano uguale.
@@ -155,7 +155,7 @@ class ScannedItem {
     // Un titolo senza lettere latine (giapponese, coreano) darebbe una
     // chiave vuota, cioe' la stessa per tutti.
     if (k.isEmpty) k = 'x${title.trim().toLowerCase().hashCode.abs()}';
-    return type == 'manga' ? 'manga$k' : k;
+    return type == 'manga' ? 'manga$k' : type == 'comic' ? 'fumetto$k' : k;
   }
 }
 
@@ -293,7 +293,7 @@ Future<IndexResult> indicizzaTrovati({
       title: titolo,
       // Un album e' musica coi dischi (`seasons` >= 1: vedi `isAlbum`).
       type: manga
-          ? 'manga'
+          ? gruppo.first.type
           : musica
           ? 'music'
           : 'series',

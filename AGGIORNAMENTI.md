@@ -5,6 +5,36 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.30 — 29 dicembre 2026
+
+### Nuovo: i fumetti, copiati da un altro canale con le loro schede
+- In **Telegram → Copia da un altro canale** c'è la scelta nuova **«Fumetti»**, accanto a «Film, serie e anime» e
+  «Musica». Legge un canale di fumetti (per esempio uno di fumetti italiani) e mostra un'opera per riga, coi suoi
+  volumi, gli autori e l'editore; c'è la ricerca per titolo, autore o saga.
+- Sul canale di arrivo ogni opera ha **una scheda dell'app** (📚 titolo e anno, ✍️ autori, 🏢 editore, 🗂 saga
+  con l'hashtag, 🌍 lingua, 📖 quanti volumi, trama) e **sotto i suoi volumi in ordine** («Dune: Casa degli Atreides
+  Vol. 2», con editore, anno, formato e peso). Se la scheda di partenza aveva la copertina, la copertina resta.
+- I dati vengono dalle schede del canale di partenza («📌 Fumetto:», «✍️ Autori:», «📆 Data di uscita:»…, senza
+  l'avviso sul copyright né i rimandi al canale); l'editore si legge anche dal nome dei file (Panini, Bonelli,
+  Oscar Ink, BAO, Star Comics…). Il numero del volume si legge dal nome del file; se i nomi non lo dicono, vale
+  l'ordine in cui sono stati pubblicati.
+- La copia la fa Telegram: niente da scaricare, niente «Inoltrato da». I volumi già nel tuo canale (o già in una
+  copia in fila) si saltano, quindi rifarla porta solo le cose nuove. La si segue e la si ferma nella sezione
+  Telegram, come le altre copie.
+- **«Copia da sola anche le novità»**: ogni 6 ore l'app ricontrolla il canale di partenza e copia i fumetti nuovi.
+- Il canale di arrivo entra da solo nella sezione Telegram come **«Canale di fumetti»** (nuova voce anche nel menu
+  «Come leggere le schede del canale»).
+
+### Nuovo: i fumetti nell'app
+- Un tipo nuovo, **Fumetti**, accanto ai Manga: si leggono nello stesso lettore, volume per volume.
+- Il lettore apre anche i **.cbr** (archivi RAR, con 7-Zip installato sul PC; sul telefono non ancora) e i
+  **.pdf**, che si aprono col programma dei PDF del dispositivo. Il formato si riconosce da dentro il file, non dal
+  nome (un .cbr che in realtà è uno zip si apre lo stesso).
+- Un fumetto scaricato sul PC tiene la sua estensione vera (.cbz, .cbr o .pdf).
+- Nel disco virtuale i fumetti stanno in **Fumetti/<opera>/Vol. 001**.
+
+---
+
 ## 0.4.29 — 29 dicembre 2026
 
 ### Nuovo: un titolo solo con più qualità e lingue

@@ -812,7 +812,7 @@ SourceResult? sceltaDalSito(MediaItem m, List<SourceResult> trovati) {
   SourceResult? meglio;
   var top = 0.0;
   for (final r in trovati) {
-    if (r.tipo == 'movie' || r.tipo == 'manga') continue;
+    if (r.tipo == 'movie' || r.tipo == 'manga' || r.tipo == 'comic') continue;
     if (m.year > 0 && r.anno > 0 && (r.anno - m.year).abs() > 1) continue;
     var s = TmdbProvider.titleScore(nome, senzaLingua(r.title));
     final rIta = RegExp(r'\(ita\)', caseSensitive: false).hasMatch(r.title);

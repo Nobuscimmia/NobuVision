@@ -723,7 +723,9 @@ class TelegramService extends ChangeNotifier {
         final link = t.contains('themoviedb.org') || _urlsDi(m, testo).any((u) => u.contains('themoviedb.org'));
         // Oppure se e' la scheda di un album pubblicata dall'app senza
         // copertina: comincia con 🎵 e dice l'artista su una riga sua.
-        if (!link && !RegExp(r'^\s*🎵[^\n]+\n+🎤 Artista: \S', unicode: true).hasMatch(t)) {
+        // O la scheda di un fumetto («📌 Fumetto: Dune», o quella dell'app
+        // senza copertina, «📚 Dune»).
+        if (!link && !RegExp(r'^\s*🎵[^\n]+\n+🎤 Artista: \S', unicode: true).hasMatch(t) && !eSchedaFumetto(t)) {
           return null;
         }
         // Una scheda pubblicata mentre un film stava salendo: la copertina

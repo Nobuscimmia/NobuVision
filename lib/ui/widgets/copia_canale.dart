@@ -15,6 +15,7 @@ import '../../sources/telegram/copia_canali.dart';
 import '../../sources/telegram/gia_su_telegram.dart';
 import 'carica_disco.dart';
 import 'channel_picker.dart';
+import 'copia_fumetti.dart';
 import 'copia_musica.dart';
 
 /// Chiede da quale canale e apre la finestra. Con [canale] va tutto li' (si
@@ -33,9 +34,18 @@ Future<void> copiaDaCanale(BuildContext context,
   final origine = da ?? await scegliCanaleTelegram(context, titolo: t('copy.from'));
   if (origine == null || !context.mounted) return;
   if (origine.id == canale?.id) return di(t('admin.err.samechannel'));
-  final cosa = musica ? true : await _filmOMusica(context);
+  final cosa = musica ? 'musica' : await _cosaCopiare(context);
   if (cosa == null || !context.mounted) return;
-  if (cosa) {
+  if (cosa == 'fumetti') {
+    final fatto = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => CopiaFumettiDialog(state: state, da: origine, canale: canale, repo: repo),
+    );
+    if (fatto != null) di(fatto);
+    return;
+  }
+  if (cosa == 'musica') {
     final fatto = await showDialog<String>(
       context: context,
       barrierDismissible: false,
@@ -61,16 +71,17 @@ Future<void> copiaDaCanale(BuildContext context,
   if (e != null) di(e.testo);
 }
 
-/// false = film e serie, true = musica, null = ci ha ripensato.
-Future<bool?> _filmOMusica(BuildContext context) => showDialog<bool>(
+/// 'video' = film e serie, 'musica', 'fumetti'; null = ci ha ripensato.
+Future<String?> _cosaCopiare(BuildContext context) => showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
         backgroundColor: NobuTheme.surface,
         title: Text(t('mcopy.what')),
         children: [
           for (final (m, icona, chiave) in const [
-            (false, Icons.movie_rounded, 'mcopy.what.video'),
-            (true, Icons.library_music_rounded, 'mcopy.what.music'),
+            ('video', Icons.movie_rounded, 'mcopy.what.video'),
+            ('musica', Icons.library_music_rounded, 'mcopy.what.music'),
+            ('fumetti', Icons.auto_stories_rounded, 'mcopy.what.comics'),
           ])
             ListTile(
               key: Key(chiave),

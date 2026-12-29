@@ -27,11 +27,12 @@ library;
 import 'naming.dart';
 
 /// Come e' organizzato un canale. `auto` = lo si capisce dai file.
-enum ChannelKind { auto, film, serie }
+enum ChannelKind { auto, film, serie, fumetti }
 
 ChannelKind channelKindFromName(String? s) => switch (s) {
       'film' => ChannelKind.film,
       'serie' => ChannelKind.serie,
+      'fumetti' => ChannelKind.fumetti,
       _ => ChannelKind.auto,
     };
 
@@ -66,6 +67,17 @@ class TgCard {
   /// Il genere scritto sulla scheda («Jazz, Fusion»), per gli album.
   final String genre;
 
+  /// La scheda di un FUMETTO: quella di chi pubblica fumetti («📌 Fumetto:
+  /// Dune», «✍️ Autori: …») o quella dell'app («📚 Dune (2021)»). I file che
+  /// le stanno sotto sono i suoi volumi.
+  final bool fumetto;
+  final String autori;
+  final String editore;
+  final String lingua;
+
+  /// La saga a cui appartiene («Dune»), dall'hashtag della scheda.
+  final String saga;
+
   const TgCard({
     required this.msgId,
     required this.title,
@@ -79,6 +91,11 @@ class TgCard {
     this.music = false,
     this.artist = '',
     this.genre = '',
+    this.fumetto = false,
+    this.autori = '',
+    this.editore = '',
+    this.lingua = '',
+    this.saga = '',
   });
 }
 
@@ -166,7 +183,8 @@ final _etichetta = RegExp(
 /// trama, anche quando sono lunghe, e non dicono la stagione.
 final _rigaDati = RegExp(
     r'^(?:titolo originale|original title|voto|rating|durata|runtime|genere|generi|genres?|'
-    r'regia|director|studio|cast|anno|year|uscita|artista|artist|brani|tracks)\s*[:：]',
+    r'regia|director|studio|cast|anno|year|uscita|artista|artist|brani|tracks|'
+    r'autori|autore|editore|saga|lingua|volumi|formato|descrizione)\s*[:：]',
     caseSensitive: false);
 
 /// Emoji, frecce e decorazioni con cui i canali "abbelliscono" le schede.
@@ -186,6 +204,9 @@ TgCard? parseCard(
   int photoFileId = 0,
   bool testo = false,
 }) {
+  if (eSchedaFumetto(text)) {
+    return schedaFumetto(msgId, text, photoFileId: photoFileId, testo: testo);
+  }
   final tutto = [text, ...urls].join('\n');
   int? tmdbId;
   bool? tv;
@@ -294,6 +315,125 @@ TgCard? parseCard(
     music: musica,
     artist: artista,
     genre: musica ? genere : '',
+  );
+}
+
+// ------------------------------------------------------------ fumetti
+
+/// «📌 Fumetto: Dune» (chi pubblica fumetti) o «📚 Dune (2021)» in testa
+/// (l'app). Pura.
+bool eSchedaFumetto(String text) {
+  final t = text.trimLeft();
+  if (t.startsWith('📚')) return true;
+  return RegExp(r'^[^\p{L}\n]*(?:fumetto|comic)\s*[:：]\s*\S', caseSensitive: false, multiLine: true, unicode: true)
+      .hasMatch(text);
+}
+
+final _rigaFumetto = RegExp(
+  r'^(fumetto|comic|autori|autore|authors?|editore|publisher|lingua|language|saga|'
+  r'data di uscita|uscita|anno|year|formato|format|descrizione|trama|genere|generi|volumi)\s*[:：]\s*(.*)$',
+  caseSensitive: false,
+);
+
+/// Gli editori che si riconoscono nel nome di un file o in un titolo. Pura.
+const editoriNoti = [
+  'Sergio Bonelli', 'Bonelli', 'Panini Comics', 'Panini', 'Oscar Ink', 'Mondadori', 'BAO Publishing', 'BAO',
+  'Star Comics', 'J-Pop', 'Planet Manga', 'Saldapress', 'Edizioni BD', 'Coconino', 'Tunué', 'Tunue',
+  'ReNoir', 'Cosmo', 'Editoriale Cosmo', 'Feltrinelli', 'Rizzoli Lizard', 'Rizzoli', 'Magic Press',
+  'Disney', 'Astorina', 'Lion', 'RW Edizioni', 'Edizioni Star', 'Aurea', 'Eura', 'Comicon', 'Mondadori Comics',
+  'Marvel', 'DC Comics', 'Image Comics', 'Dark Horse', 'IDW', 'Boom! Studios',
+];
+
+/// L'editore scritto in un testo («Dune_1_Panini_2021...», «[Oscar Ink
+/// Mondadori]»), il primo che si trova. Vuoto se nessuno. Pura.
+String editoreIn(String testo) {
+  final t = testo.replaceAll(RegExp(r'[_.]+'), ' ');
+  for (final e in editoriNoti) {
+    if (RegExp('(?<![\\p{L}])${RegExp.escape(e)}(?![\\p{L}])', caseSensitive: false, unicode: true).hasMatch(t)) {
+      return e;
+    }
+  }
+  return '';
+}
+
+/// Legge la scheda di un fumetto. null se non dice il titolo. Pura.
+TgCard? schedaFumetto(int msgId, String text, {int photoFileId = 0, bool testo = false}) {
+  var titolo = '';
+  int? anno;
+  var autori = '', editore = '', lingua = '', saga = '', genere = '';
+  final trama = <String>[];
+  final righe = text.split('\n').map((r) => r.trim()).where((r) => r.isNotEmpty).toList();
+  for (final (i, grezza) in righe.indexed) {
+    // Gli avvisi sul copyright e i rimandi al canale non sono la trama.
+    if (RegExp(r'copyright|^@\w+|t\.me/|^https?://', caseSensitive: false).hasMatch(grezza)) continue;
+    final pulita = grezza.replaceAll(_decorazioni, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (pulita.isEmpty) {
+      // Una riga di soli hashtag: «#Dune» e' la saga, «#Fumetto» no.
+      for (final h in RegExp(r'#([\p{L}\p{N}_]+)', unicode: true).allMatches(grezza)) {
+        final n = h.group(1)!.replaceAll('_', ' ');
+        if (saga.isEmpty && !RegExp(r'^(fumetto|fumetti|comic|comics|manga)$', caseSensitive: false).hasMatch(n)) {
+          saga = n;
+        }
+      }
+      continue;
+    }
+    if (i == 0 && grezza.startsWith('📚')) {
+      // La scheda dell'app: «📚 Titolo (2021)».
+      titolo = pulita;
+      final ap = _annoTraParentesi.firstMatch(titolo);
+      if (ap != null) {
+        anno = int.tryParse(ap.group(1)!);
+        titolo = titolo.replaceRange(ap.start, ap.end, ' ').trim();
+      }
+      continue;
+    }
+    final m = _rigaFumetto.firstMatch(pulita);
+    if (m == null) {
+      for (final h in RegExp(r'#([\p{L}\p{N}_]+)', unicode: true).allMatches(grezza)) {
+        final n = h.group(1)!.replaceAll('_', ' ');
+        if (saga.isEmpty && !RegExp(r'^(fumetto|fumetti|comic|comics|manga)$', caseSensitive: false).hasMatch(n)) {
+          saga = n;
+        }
+      }
+      if (!pulita.startsWith('#') && pulita.length > 40) trama.add(pulita);
+      continue;
+    }
+    final valore = m.group(2)!.trim();
+    switch (m.group(1)!.toLowerCase()) {
+      case 'fumetto' || 'comic':
+        titolo = valore;
+      case 'autori' || 'autore' || 'authors' || 'author':
+        autori = valore;
+      case 'editore' || 'publisher':
+        editore = valore;
+      case 'lingua' || 'language':
+        lingua = valore;
+      case 'saga':
+        saga = valore.replaceAll('#', '').trim();
+      case 'genere' || 'generi':
+        genere = valore;
+      case 'data di uscita' || 'uscita' || 'anno' || 'year':
+        anno = int.tryParse(RegExp(r'(?:19|20)\d{2}').firstMatch(valore)?.group(0) ?? '');
+      case 'descrizione' || 'trama':
+        if (valore.isNotEmpty) trama.add(valore);
+    }
+  }
+  titolo = titolo.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (titolo.isEmpty || titolo.length > 120) return null;
+  if (editore.isEmpty) editore = editoreIn(titolo);
+  return TgCard(
+    msgId: msgId,
+    title: titolo,
+    year: anno,
+    overview: trama.join('\n'),
+    photoFileId: photoFileId,
+    testo: testo,
+    genre: genere,
+    fumetto: true,
+    autori: autori,
+    editore: editore,
+    lingua: lingua,
+    saga: saga,
   );
 }
 

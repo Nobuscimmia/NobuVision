@@ -65,6 +65,11 @@ String _due(int n) => n.toString().padLeft(2, '0');
 List<String> vfsPathFor(MediaItem m, {Episode? episode, required String ext, int? part}) {
   final anno = m.year > 0 ? ' (${m.year})' : '';
   final nome = safeName('${m.title}$anno');
+  if (m.isComic) {
+    // Un fumetto: una cartella per opera, un file per volume (o numero).
+    if (episode == null) return ['Fumetti', '$nome$ext'];
+    return ['Fumetti', nome, 'Vol. ${episode.episode.toString().padLeft(3, '0')}$ext'];
+  }
   if (m.isManga) {
     if (episode == null) return ['Manga', '$nome$ext'];
     return ['Manga', nome, 'Capitolo ${episode.episode.toString().padLeft(3, '0')}$ext'];
@@ -318,7 +323,7 @@ class WebDavServer extends ChangeNotifier {
     _nomiCanali = {for (final c in await repo.watchTgChannels().first) c.chatId: c.title};
     _mancanti.clear();
     for (final m in tutti) {
-      if (!const {'movie', 'series', 'anime', 'music', 'manga'}.contains(m.type)) continue;
+      if (!const {'movie', 'series', 'anime', 'music', 'manga', 'comic'}.contains(m.type)) continue;
       final episodi = perSerie[m.id] ?? const <Episode>[];
       if (episodi.isEmpty) {
         final e = _voce(m, null, null);

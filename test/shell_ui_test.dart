@@ -74,8 +74,7 @@ void main() {
     await prepara(tester, const Size(1400, 900));
     // In cima, le novita' piu' recenti (la lista e' lunga: quelle sotto si
     // costruiscono solo scorrendo, quindi qui si guardano le prime).
-    expect(find.text('Traduttore dei sottotitoli'), findsOneWidget);
-    expect(find.text('Disco virtuale: una cartella per ogni canale'), findsOneWidget);
+    expect(find.text('Fumetti: copia da un altro canale, con le schede'), findsOneWidget);
     expect(find.text('Un titolo solo, più qualità e lingue'), findsOneWidget);
     expect(state.seenVersion, AppState.appVersion);
 

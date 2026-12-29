@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/diag.dart';
 import '../../core/i18n.dart';
@@ -85,14 +87,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
       // funziona anche in aereo. Se il file e' stato spostato si torna alla
       // rete, invece di mostrare un capitolo bianco.
       final cbz = _chapter.localPath;
-      if (cbz.isNotEmpty && cbz.toLowerCase().endsWith('.cbz')) {
+      if (cbz.isNotEmpty && MangaDownloader.ePdf(cbz)) {
+        perche = 'pdf:$cbz';
+      } else if (cbz.isNotEmpty && RegExp(r'\.cb[zr]$', caseSensitive: false).hasMatch(cbz)) {
         pages = await MangaDownloader.instance.pagineDaCbz(cbz);
         daDisco = pages.isNotEmpty;
         if (!daDisco) {
           diag('lettore: CBZ non leggibile ($cbz), torno alla rete');
         }
       }
-      if (pages.isEmpty && suTelegram) {
+      if (pages.isEmpty && perche.isEmpty && suTelegram) {
         // Un capitolo caricato su un canale: il .cbz si prende da li'.
         pages = await tgChapterPages(
           _chapter.sourceRef,
@@ -102,7 +106,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           },
         );
         daDisco = pages.isNotEmpty;
-      } else if (pages.isEmpty) {
+      } else if (pages.isEmpty && perche.isEmpty) {
         pages = await mangaChapterPages(_chapter.sourceRef);
       }
     } catch (e) {
@@ -114,6 +118,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _error = true;
         _perche = perche;
       });
+      // Un PDF si apre subito col programma del PC (il tasto resta, per
+      // riaprirlo).
+      if (perche.startsWith('pdf:')) {
+        widget.repo.setEpisodeWatched(_chapter.id, true);
+        unawaited(_apriPdf());
+      }
       return;
     }
     // segna il capitolo come letto e aggiorna la posizione sul manga
@@ -269,17 +279,36 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   t(switch (_perche) {
                     'telegram' => 'reader.tg.off',
                     'sparito' => 'reader.tg.gone',
+                    'rar' => Platform.isWindows ? 'reader.rar.pc' : 'reader.rar.phone',
+                    _ when _perche.startsWith('pdf:') => 'reader.pdf',
                     _ => 'reader.error',
                   }),
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white70)),
             ),
             const SizedBox(height: 20),
-            OutlinedButton(
-              onPressed: _load,
-              child: Text(t('reader.retry')),
-            ),
+            if (_perche.startsWith('pdf:'))
+              FilledButton.icon(
+                onPressed: _apriPdf,
+                icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                label: Text(t('reader.pdf.open')),
+              )
+            else
+              OutlinedButton(
+                onPressed: _load,
+                child: Text(t('reader.retry')),
+              ),
           ],
         ),
       );
+
+  /// Il PDF col programma del PC (o del telefono).
+  Future<void> _apriPdf() async {
+    final percorso = _perche.substring('pdf:'.length);
+    try {
+      await launchUrl(Uri.file(percorso), mode: LaunchMode.externalApplication);
+    } catch (e) {
+      diag('lettore: PDF non aperto ($e)');
+    }
+  }
 }

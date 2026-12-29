@@ -1384,6 +1384,7 @@ class DownloadQueue extends ChangeNotifier {
         'movie' => 'Film',
         'anime' => 'Anime',
         'manga' => 'Manga',
+        'comic' => 'Fumetti',
         'music' => 'Musica',
         _ => 'Serie TV',
       }, tipo);
@@ -1503,9 +1504,15 @@ class DownloadQueue extends ChangeNotifier {
         }
         return null;
       }
+      // L'estensione vera: un fumetto puo' essere un .cbr o un .pdf.
+      final est = p.extension(file!.fileName).toLowerCase().replaceFirst('.', '');
       final qui = p.join(
         (await Downloader.instance.cartella()).path,
-        nomeFileSicuro(j.titolo, estensione: 'cbz', chiave: '${j.mediaId}-${ep?.id ?? 0}'),
+        nomeFileSicuro(
+          j.titolo,
+          estensione: const {'cbr', 'pdf'}.contains(est) ? est : 'cbz',
+          chiave: '${j.mediaId}-${ep?.id ?? 0}',
+        ),
       );
       await File(preso).copy(qui);
       return qui;

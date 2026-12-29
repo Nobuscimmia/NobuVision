@@ -169,8 +169,28 @@ String cleanTitle(String pezzo) => _ripulisci(pezzo);
     r'(?<![a-zA-Z])(?:cap(?:itolo)?|ch(?:apter|ap)?)\.?[\s._-]*(\d{1,4})(?!\d)',
     caseSensitive: false,
   ).firstMatch(base);
-  if (m == null) return null;
+  if (m == null) return _volume(base);
   final titolo = m.group(1)!.replaceAll(RegExp(r'[\s._-]+$'), '').trim();
+  if (titolo.isEmpty) return null;
+  return (title: titolo, chapter: int.parse(m.group(2)!));
+}
+
+/// «Dune Vol. 2», «Tex n. 701», «Batman #12», «Dune - Volume unico»: il
+/// volume (o il numero) di un fumetto, come lo scrive l'app. In fondo al
+/// nome, per non prendere un «#1» che sta nel mezzo del titolo.
+({String title, int chapter})? _volume(String base) {
+  final unico = RegExp(r'^(.*?)[\s._-]*volume unico\s*$', caseSensitive: false).firstMatch(base);
+  if (unico != null) {
+    final t = unico.group(1)!.replaceAll(RegExp(r'[\s._:-]+$'), '').trim();
+    return t.isEmpty ? null : (title: t, chapter: 1);
+  }
+  final m = RegExp(
+    r'^(.*?)[\s._-]*(?<![\p{L}])(?:vol(?:ume)?|n|num(?:ero)?|issue|#)\.?[\s._-]*(\d{1,4})\s*$',
+    caseSensitive: false,
+    unicode: true,
+  ).firstMatch(base);
+  if (m == null) return null;
+  final titolo = m.group(1)!.replaceAll(RegExp(r'[\s._:-]+$'), '').trim();
   if (titolo.isEmpty) return null;
   return (title: titolo, chapter: int.parse(m.group(2)!));
 }

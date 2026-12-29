@@ -44,6 +44,7 @@ import '../../data/db/database.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import 'channel_context.dart';
+import 'copia_fumetti.dart' show cardaFumetto;
 import 'copie_film.dart';
 import 'indexer.dart';
 import 'musica.dart';
@@ -2394,7 +2395,11 @@ class ChannelAdmin extends ChangeNotifier {
     final opera = x['gruppo'] as String;
     final su = TelegramUploader.instance;
     final s = (x['scheda'] as Map).cast<String, dynamic>();
-    final carta = s['musica'] == true ? cardaMusica(s) : _uploadCard(s, (x['season'] as num?)?.toInt());
+    final carta = s['musica'] == true
+        ? cardaMusica(s)
+        : s['fumetto'] == true
+        ? cardaFumetto(s)
+        : _uploadCard(s, (x['season'] as num?)?.toInt());
     var id = 0;
     // Quella che c'e' gia' sul canale: le puntate nuove vanno li' sotto.
     for (final c in {(x['esiste'] as num?)?.toInt() ?? 0, su.schedeDi(l.destinazione)[opera] ?? 0}) {

@@ -1078,6 +1078,7 @@ class DumpManager extends ChangeNotifier {
       final libreria = await repo.ensureLibrary(switch (s.tipo) {
         'anime' => 'Anime',
         'manga' => 'Manga',
+        'comic' => 'Fumetti',
         _ => 'Serie TV',
       }, s.tipo);
       final id = await repo.upsertRemote(

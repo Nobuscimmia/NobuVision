@@ -22,6 +22,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/diag.dart';
 import '../sources/scrapers/mangaworld.dart';
+import 'archivi.dart';
 import 'downloader.dart';
 
 class MangaDownloader {
@@ -137,6 +138,12 @@ class MangaDownloader {
       } else {
         fuori.createSync(recursive: true);
       }
+      // Un .cbr e' un RAR (a volte e' uno zip col nome sbagliato: si guarda
+      // dentro, non al nome). Il PDF non e' un archivio di immagini: lo apre
+      // il programma del PC, vedi [ePdf].
+      final tipo = formatoArchivio(percorsoCbz);
+      if (tipo == 'pdf') return const [];
+      if (tipo == 'rar' || tipo == '7z') return _daRar(percorsoCbz, fuori);
       final archivio = ZipDecoder().decodeBytes(cbz.readAsBytesSync());
       for (final f in archivio.files) {
         if (!f.isFile) continue;
@@ -149,6 +156,63 @@ class MangaDownloader {
       return _immaginiOrdinate(fuori);
     } catch (e) {
       diag('manga: CBZ non apribile ($e)');
+      return const [];
+    }
+  }
+
+  /// 'zip', 'rar', '7z', 'pdf' o '' dai primi byte del file. Pura (legge solo
+  /// l'inizio del file).
+  static String formatoArchivio(String percorso) {
+    try {
+      final f = File(percorso).openSync();
+      final b = f.readSync(8);
+      f.closeSync();
+      if (b.length >= 4 && b[0] == 0x50 && b[1] == 0x4B) return 'zip';
+      if (b.length >= 4 && b[0] == 0x52 && b[1] == 0x61 && b[2] == 0x72 && b[3] == 0x21) return 'rar';
+      if (b.length >= 4 && b[0] == 0x37 && b[1] == 0x7A && b[2] == 0xBC && b[3] == 0xAF) return '7z';
+      if (b.length >= 4 && b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46) return 'pdf';
+    } catch (_) {}
+    return '';
+  }
+
+  /// «pag2» prima di «pag10»: i numeri dentro i nomi contano come numeri.
+  /// Pura.
+  static int ordineNaturale(String a, String b) {
+    final re = RegExp(r'(\d+)|(\D+)');
+    final x = re.allMatches(a.toLowerCase()).toList();
+    final y = re.allMatches(b.toLowerCase()).toList();
+    for (var i = 0; i < x.length && i < y.length; i++) {
+      final nx = x[i].group(1), ny = y[i].group(1);
+      final c = nx != null && ny != null
+          ? BigInt.parse(nx).compareTo(BigInt.parse(ny))
+          : x[i].group(0)!.compareTo(y[i].group(0)!);
+      if (c != 0) return c;
+    }
+    return x.length.compareTo(y.length);
+  }
+
+  /// Il file e' un PDF: il lettore lo fa aprire al programma del PC.
+  static bool ePdf(String percorso) => formatoArchivio(percorso) == 'pdf';
+
+  /// Le pagine di un .cbr. Dart non sa aprire i RAR: ci pensa 7-Zip (o il
+  /// `tar` di Windows), come per la musica negli archivi. Le immagini, anche
+  /// se stanno in sottocartelle, si portano tutte in cima numerate: cosi' la
+  /// volta dopo [_immaginiOrdinate] le ritrova senza riaprire l'archivio.
+  Future<List<String>> _daRar(String percorso, Directory fuori) async {
+    const buone = {'.jpg', '.jpeg', '.png', '.webp', '.gif'};
+    try {
+      final tmp = Directory(p.join(fuori.path, '_rar'));
+      final trovate = (await Archivi.instance.estrai(percorso, tmp.path, estensioni: buone))..sort(ordineNaturale);
+      for (final (i, x) in trovate.indexed) {
+        final nome = '${(i + 1).toString().padLeft(4, '0')}${p.extension(x).toLowerCase()}';
+        File(x).renameSync(p.join(fuori.path, nome));
+      }
+      try {
+        tmp.deleteSync(recursive: true);
+      } catch (_) {}
+      return _immaginiOrdinate(fuori);
+    } catch (e) {
+      diag('manga: CBR non apribile ($e)');
       return const [];
     }
   }

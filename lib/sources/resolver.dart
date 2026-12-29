@@ -119,7 +119,15 @@ Future<List<String>> tgChapterPages(String chapterRef,
     return const [];
   }
   _sfoltisciManga(dir.parent, tranne: dir.path);
-  return MangaDownloader.instance.pagineDaCbz(cbz, in_: dir.path);
+  // Un fumetto in PDF non si sfoglia qui: lo apre il programma del PC.
+  if (MangaDownloader.ePdf(cbz)) {
+    errore?.call('pdf:$cbz');
+    return const [];
+  }
+  final pagine = await MangaDownloader.instance.pagineDaCbz(cbz, in_: dir.path);
+  // Un .cbr senza 7-Zip (o su Android) non si apre: va detto, non e' rotto.
+  if (pagine.isEmpty && MangaDownloader.formatoArchivio(cbz) == 'rar') errore?.call('rar');
+  return pagine;
 }
 
 /// Delle pagine estratte si tengono i capitoli aperti per ultimi: sono

@@ -586,7 +586,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
                           await widget.repo.setTgChannelKind(c.id, k);
                         },
                         itemBuilder: (_) => [
-                          for (final k in const ['auto', 'film', 'serie'])
+                          for (final k in const ['auto', 'film', 'serie', 'fumetti'])
                             PopupMenuItem(value: k, child: Text(t('tg.kind.$k'))),
                         ],
                         child: Padding(

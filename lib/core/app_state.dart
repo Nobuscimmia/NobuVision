@@ -11,7 +11,7 @@ import 'paths.dart';
 /// Impostazioni persistenti (lingua, modalità TV, domini, qualità) salvate
 /// come JSON in [appDir] — che vale su desktop E su Android/iOS.
 class AppState extends ChangeNotifier {
-  static const appVersion = '0.4.29';
+  static const appVersion = '0.4.30';
 
   File? _file;
   Map<String, dynamic> _data = {};
@@ -41,6 +41,35 @@ class AppState extends ChangeNotifier {
       ...?(_data['disk_channels'] as Map?),
       cosa: {'id': canale.id, 'name': canale.name},
     };
+    await _save();
+  }
+
+  /// I canali di fumetti seguiti: le novita' si copiano da sole (vedi
+  /// `FumettiAutomatici`).
+  List<({({int id, String name}) da, ({int id, String name}) verso})> get fumettiAutomatici {
+    ({int id, String name})? c(Object? x) =>
+        x is Map && x['id'] is num ? (id: (x['id'] as num).toInt(), name: '${x['name'] ?? ''}') : null;
+    return [
+      for (final x in (_data['comics_auto'] as List?) ?? const [])
+        if (x is Map)
+          if ((c(x['da']), c(x['verso'])) case (final da?, final verso?)) (da: da, verso: verso),
+    ];
+  }
+
+  Future<void> setFumettoAutomatico(({int id, String name}) da, ({int id, String name})? verso) async {
+    _data['comics_auto'] = [
+      for (final x in fumettiAutomatici)
+        if (x.da.id != da.id)
+          {
+            'da': {'id': x.da.id, 'name': x.da.name},
+            'verso': {'id': x.verso.id, 'name': x.verso.name},
+          },
+      if (verso != null)
+        {
+          'da': {'id': da.id, 'name': da.name},
+          'verso': {'id': verso.id, 'name': verso.name},
+        },
+    ];
     await _save();
   }
 

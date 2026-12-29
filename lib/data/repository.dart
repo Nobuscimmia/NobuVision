@@ -72,7 +72,7 @@ class MediaRepository {
     final q = db.select(db.episodes).join([
       innerJoin(db.mediaItems, db.mediaItems.id.equalsExp(db.episodes.mediaId), useColumns: false),
     ])
-      ..where(db.mediaItems.libraryId.isIn(librerie) & db.mediaItems.type.equals('manga').not())
+      ..where(db.mediaItems.libraryId.isIn(librerie) & db.mediaItems.type.isIn(const ['manga', 'comic']).not())
       ..orderBy([OrderingTerm.asc(db.episodes.season), OrderingTerm.asc(db.episodes.episode)]);
     final per = <int, List<Episode>>{};
     for (final riga in await q.get()) {
@@ -1130,6 +1130,7 @@ class MediaRepository {
     'series': 'Serie TV',
     'anime': 'Anime',
     'manga': 'Manga',
+    'comic': 'Fumetti',
     'book': 'Libri',
     'music': 'Musica',
     'video': 'Video',

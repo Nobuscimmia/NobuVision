@@ -67,6 +67,7 @@ import 'metadata/tmdb.dart';
 import 'sources/scrapers/mangaworld.dart';
 import 'sources/scrapers/streamingcommunity.dart';
 import 'sources/scrapers/tmdb_titoli.dart';
+import 'sources/telegram/copia_fumetti.dart' show FumettiAutomatici;
 import 'sync/lan.dart';
 import 'share/aggiorna_github.dart';
 import 'ui/shell.dart';
@@ -234,6 +235,8 @@ Future<void> main() async {
   }
   // «Inoltra da solo i file nuovi» (Bot): nel canale del loro tipo.
   InoltroBot.instance.collega(repo: repo, chiave: () => state.tmdbApiKey, canale: (tipo) => state.canaleDisco(tipo));
+  // I canali di fumetti seguiti: le novita' si copiano da sole.
+  FumettiAutomatici.instance.avvia(state);
   // Telecomando: questo dispositivo si lascia comandare da un telefono
   // abbinato (codice a 4 cifre la prima volta, o il codice della sync LAN).
   unawaited(

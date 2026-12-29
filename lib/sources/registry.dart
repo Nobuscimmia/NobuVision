@@ -23,7 +23,7 @@ enum SourceCategory { guardare, leggere, ascoltare }
 /// modo, e con dieci sorgenti un elenco unico diventa illeggibile.
 const typesByCategory = <SourceCategory, List<String>>{
   SourceCategory.guardare: ['movie', 'series', 'anime', 'video'],
-  SourceCategory.leggere: ['manga', 'book'],
+  SourceCategory.leggere: ['manga', 'comic', 'book'],
   SourceCategory.ascoltare: ['music'],
 };
 

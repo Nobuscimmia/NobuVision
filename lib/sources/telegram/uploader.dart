@@ -68,6 +68,15 @@ class UploadCard {
   final String artist;
   final String link;
 
+  /// La scheda di un FUMETTO: i volumi le rispondono come i capitoli di un
+  /// manga. Chi rilegge il canale la riconosce dal 📚 in testa.
+  final bool fumetto;
+  final String autori;
+  final String editore;
+  final String saga;
+  final String lingua;
+  final int volumi;
+
   const UploadCard({
     required this.key,
     required this.title,
@@ -87,6 +96,12 @@ class UploadCard {
     this.music = false,
     this.artist = '',
     this.link = '',
+    this.fumetto = false,
+    this.autori = '',
+    this.editore = '',
+    this.saga = '',
+    this.lingua = '',
+    this.volumi = 0,
   });
 
   /// Le righe dei metadati, una per dato, ognuna con la sua etichetta. Le
@@ -94,6 +109,12 @@ class UploadCard {
   /// scambia per la trama.
   List<String> get datiRighe => [
         if (music && artist.isNotEmpty) '🎤 Artista: $artist',
+        if (fumetto && autori.isNotEmpty) '✍️ Autori: $autori',
+        if (fumetto && editore.isNotEmpty) '🏢 Editore: $editore',
+        // Con l'hashtag: su Telegram si tocca e si vedono tutti quelli della saga.
+        if (fumetto && saga.isNotEmpty) '🗂 Saga: #${saga.replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '')}',
+        if (fumetto && lingua.isNotEmpty) '🌍 Lingua: $lingua',
+        if (fumetto && volumi > 1) '📖 Volumi: $volumi',
         if (rating > 0)
           '⭐ Voto: ${rating.toStringAsFixed(1).replaceAll('.', ',')}/10',
         if (runtime > 0) '⏱ Durata: ${minutiInParole(runtime)}',
@@ -118,7 +139,7 @@ class UploadCard {
         ? '\nTitolo originale: ${originalTitle.trim()}'
         : '';
     final dati = datiRighe;
-    final testa = '${music ? '🎵' : '🎬'} $title$anno$stagione$originale'
+    final testa = '${music ? '🎵' : fumetto ? '📚' : '🎬'} $title$anno$stagione$originale'
         '${dati.isEmpty ? '' : '\n\n${dati.join('\n')}'}';
     // Telegram tiene 1024 caratteri sotto una foto: i dati ci stanno sempre
     // (sono righe corte), e' la trama che si accorcia per fargli posto.
