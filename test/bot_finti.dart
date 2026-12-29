@@ -200,6 +200,12 @@ class BotFinti implements TdPorta {
 
   var aspettaNome = false;
   var menu = 0;
+
+  /// I bot che non rispondono piu' a niente.
+  final zitti = <int>{};
+
+  /// Telegram non fa entrare in altri canali per N secondi.
+  int? floodInviti;
   var usiSeriando = 10;
   Map<String, dynamic> tastiera(List<List<Map<String, dynamic>>> righe) => {
     '@type': 'replyMarkupInlineKeyboard',
@@ -276,7 +282,7 @@ class BotFinti implements TdPorta {
         final s = (((r['input_message_content'] as Map)['text'] as Map)['text']) as String;
         scrive(c, {'@type': 'messageText', 'text': testo(s)}, mio: true);
         // Il bot risponde un attimo dopo.
-        Timer(const Duration(milliseconds: 15), () => _risponde(c, s));
+        if (!zitti.contains(c)) Timer(const Duration(milliseconds: 15), () => _risponde(c, s));
         return {'@type': 'message', 'id': _id * 1048576};
       case 'getCallbackQueryAnswer':
         final dati = '${(r['payload'] as Map)['data']}';
@@ -319,6 +325,8 @@ class BotFinti implements TdPorta {
         scrive(deez, {'@type': 'messageText', 'text': testo('https://www.deezer.com/album/$id')}, mio: true);
         Timer(const Duration(milliseconds: 15), () => _risponde(deez, 'via: https://www.deezer.com/album/$id'));
         return {'@type': 'message', 'id': _id * 1048576};
+      case 'checkChatInviteLink' when floodInviti != null:
+        return {'@type': 'error', 'code': 429, 'message': 'Too Many Requests: retry after $floodInviti'};
       case 'checkChatInviteLink':
         final altro = invitiAltri['${r['invite_link']}'];
         if (altro != null) {

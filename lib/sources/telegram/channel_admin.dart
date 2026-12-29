@@ -1532,7 +1532,8 @@ class ChannelAdmin extends ChangeNotifier {
   }
 
   void _occupa() {
-    if (_occupato) throw const AdminError('admin.err.busy');
+    // Mentre una copia cede il passo, entra solo chi aspettava il turno.
+    if (_occupato || (_cedendo && _turniInCorso == 0)) throw const AdminError('admin.err.busy');
     _occupato = true;
     _ferma = false;
     ultimoErrore = null;
@@ -1545,6 +1546,7 @@ class ChannelAdmin extends ChangeNotifier {
     _corrente = null;
     _aperteMemo = null;
     notifyListeners();
+    _segnaLibero();
   }
 
   // ---------- lavori salvati
@@ -1996,13 +1998,104 @@ class ChannelAdmin extends ChangeNotifier {
   }
 
   /// Tutti i file di [chat] (nome e grandezza), per il Controllo totale.
-  Future<List<FileCanale>> leggiFileCanale(int chat) async {
-    _occupa();
+  /// Si legge e basta: puo' andare mentre una copia lavora, senza
+  /// aspettarla e senza toccare quello che la copia mostra. [letti]: quanti
+  /// file ha gia' trovato; [basta]: vero per smettere.
+  Future<List<FileCanale>> leggiFileCanale(int chat, {void Function(int)? letti, bool Function()? basta}) async {
+    final out = <FileCanale>[];
+    await _scorri(
+      chat,
+      (id, m) {
+        final f = TelegramService.mediaDaMessaggio(m);
+        if (f != null) out.add(FileCanale(id, f.fileName, f.size));
+        return out.length;
+      },
+      libero: true,
+      letti: letti,
+      basta: basta,
+    );
+    return out;
+  }
+
+  // ---------- il turno fra un lavoro e l'altro
+
+  final List<Object> _inFila = [];
+  Completer<void>? _liberato;
+
+  /// Una copia lunga si e' messa in pausa per lasciar passare chi aspetta.
+  bool _cedendo = false;
+  int _turniInCorso = 0;
+
+  /// Qualcuno (il Controllo totale) aspetta di fare un lavoro suo: le copie
+  /// in sospeso non partono finche' non ha finito.
+  bool get aspettaQualcuno => _inFila.isNotEmpty;
+
+  /// Fa [f] appena finisce il lavoro in corso, prima del lavoro successivo
+  /// in fila. [aspetta] dice per cosa si sta aspettando (il titolo del lavoro
+  /// in corso), e null quando tocca a lui.
+  Future<T> aTurno<T>(Future<T> Function() f, {void Function(String? chi)? aspetta, bool Function()? basta}) async {
+    final io = Object();
+    _inFila.add(io);
     try {
-      _avanza('admin.reading');
-      return await _leggiFile(chat);
+      while (_occupato) {
+        if (basta?.call() ?? false) throw const AdminError('admin.err.busy');
+        aspetta?.call(_corrente?.titolo ?? '');
+        await _quandoLibero();
+      }
+      aspetta?.call(null);
+      _turniInCorso++;
+      try {
+        return await f();
+      } finally {
+        _turniInCorso--;
+      }
     } finally {
-      _libera();
+      _inFila.remove(io);
+      _segnaLibero();
+    }
+  }
+
+  /// Aspetta che il lavoro in corso finisca (o al massimo qualche secondo,
+  /// per riguardare).
+  Future<void> _quandoLibero() {
+    final c = _liberato ??= Completer<void>();
+    return c.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+  }
+
+  void _segnaLibero() {
+    final c = _liberato;
+    _liberato = null;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+
+  /// A meta' di una copia lunga (migliaia di file, ore): chi aspetta il turno
+  /// (il Controllo totale) passa adesso, poi la copia continua da qui.
+  Future<void> _cedi(LavoroCanale l) async {
+    salva(l);
+    _chiudiDiario();
+    diag('canali: «${l.titolo}» in pausa al passo ${l.fatti} di ${l.totali}: passa il Controllo totale');
+    _cedendo = true;
+    _occupato = false;
+    _corrente = null;
+    notifyListeners();
+    _segnaLibero();
+    try {
+      while (_inFila.isNotEmpty || _occupato) {
+        await _quandoLibero();
+      }
+    } finally {
+      _cedendo = false;
+    }
+    _occupato = true;
+    _corrente = l;
+    _aperteMemo = null;
+    diag('canali: «${l.titolo}» riprende dal passo ${l.fatti}');
+  }
+
+  /// Prima di far partire la copia successiva: chi aspetta il turno passa avanti.
+  Future<void> _lasciaPassare() async {
+    while (_inFila.isNotEmpty || _occupato) {
+      await _quandoLibero();
     }
   }
 
@@ -2037,20 +2130,28 @@ class ChannelAdmin extends ChangeNotifier {
 
   /// Passa in rassegna TUTTI i messaggi di [chat] (quelli ancora in salita
   /// no), dal piu' recente. [per] ritorna quanti ne ha presi, per dirlo.
-  Future<void> _scorri(int chat, int Function(int id, Map<String, dynamic> m) per) async {
+  Future<void> _scorri(
+    int chat,
+    int Function(int id, Map<String, dynamic> m) per, {
+    bool libero = false,
+    void Function(int)? letti,
+    bool Function()? basta,
+  }) async {
     final td = TdCanale();
     final c = TelegramService.instance.client;
     if (c == null || !TelegramService.instance.connesso) {
       throw const AdminError('admin.err.notg');
     }
     await td.chiedi({'@type': 'getChat', 'chat_id': chat});
-    c.invia({'@type': 'openChat', 'chat_id': chat});
+    // Chi legge e basta non apre la chat: chiudendola la chiuderebbe anche
+    // alla copia che ci sta scrivendo.
+    if (!libero) c.invia({'@type': 'openChat', 'chat_id': chat});
     var presi = 0;
     var da = 0;
     var vuoti = 0;
     var falliti = 0;
     try {
-      while (!_ferma) {
+      while (!(basta?.call() ?? (!libero && _ferma))) {
         final r = await td.chiedi({
           '@type': 'getChatHistory',
           'chat_id': chat,
@@ -2082,10 +2183,14 @@ class ChannelAdmin extends ChangeNotifier {
           if (m['sending_state'] != null) continue;
           presi = per(da, m);
         }
-        _avanza('admin.reading', args: {'n': presi});
+        if (libero) {
+          letti?.call(presi);
+        } else {
+          _avanza('admin.reading', args: {'n': presi});
+        }
       }
     } finally {
-      c.invia({'@type': 'closeChat', 'chat_id': chat});
+      if (!libero) c.invia({'@type': 'closeChat', 'chat_id': chat});
     }
   }
 
@@ -2389,6 +2494,11 @@ class ChannelAdmin extends ChangeNotifier {
     if (_occupato) return;
     for (final l in lavoriInSospeso()) {
       if (!l.daSolo || l.tipo != 'musica' && l.tipo != 'copia') continue;
+      // Il Controllo totale aspetta il suo turno: prima lui.
+      if (_inFila.isNotEmpty) {
+        await _lasciaPassare();
+        if (!_file(l.id).existsSync()) continue;
+      }
       try {
         diag('canali: riprendo ${l.tipo} di «${l.titolo}» (${l.fatti} di ${l.totali})');
         if (await riprendi(l, repo: repo) == EsitoLavoro.fatto && l.tipo == 'musica') {
@@ -2502,6 +2612,9 @@ class ChannelAdmin extends ChangeNotifier {
         }
         l.errore = '';
         _segna(l, x);
+        // Cede solo a chi aspetta e non sta gia' lavorando (il lavoro fatto
+        // nel turno di qualcuno non aspetta se stesso).
+        if (_inFila.length > _turniInCorso && !_ferma) await _cedi(l);
         _avanza('admin.phase.copy', fatti: l.fatti, totali: l.totali);
       }
       if (l.tipo == 'spostamento' && repo != null) await _fineSpostamento(l, repo.db);

@@ -195,12 +195,16 @@ class PorteControllo {
     this.mancanti,
     this.titolo,
     this.pausa = const Duration(seconds: 3),
+    this.admin,
   });
 
   /// I canali dell'app.
   final Future<List<({int chat, String nome})>> Function(MediaRepository repo)? canali;
   final Future<DirittiCanale> Function(int chat)? diritti;
   final Future<List<FileCanale>> Function(int chat)? leggi;
+
+  /// Chi fa i lavori sui canali (le prove ne danno uno loro).
+  final ChannelAdmin? admin;
   final Future<Set<int>> Function(MediaRepository repo, int chat)? inLibreria;
 
   /// I titoli della libreria di un canale, coi messaggi che usano.
@@ -234,6 +238,13 @@ class ControlloTotale extends ChangeNotifier {
   int fatti = 0, totali = 0;
   String errore = '';
   bool get lavora => _gira;
+
+  /// Quanti file ha gia' letto del canale in corso (si vede che va avanti).
+  int letti = 0;
+
+  /// Il titolo della copia che sta finendo prima che tocchi al controllo
+  /// (null: non aspetta niente).
+  String? aspetta;
 
   /// Il risultato dell'ultima analisi (in memoria: si rifa' ogni volta).
   PianoTotale? piano;
@@ -280,7 +291,19 @@ class ControlloTotale extends ChangeNotifier {
         var n = 0;
         if (tuo) {
           try {
-            final f = await _quandoLibero(() => (porte.leggi ?? ChannelAdmin.instance.leggiFileCanale)(c.chat));
+            letti = 0;
+            // Si legge anche mentre una copia lavora: leggere non tocca niente.
+            final f =
+                await (porte.leggi?.call(c.chat) ??
+                    ChannelAdmin.instance.leggiFileCanale(
+                      c.chat,
+                      basta: () => _ferma,
+                      letti: (n) {
+                        letti = n;
+                        notifyListeners();
+                      },
+                    ));
+            if (_ferma) return null;
             file[c.chat] = f;
             n = f.length;
             libreria[c.chat] = await (porte.inLibreria ?? ChannelAdmin.messaggiInLibreria)(repo, c.chat);
@@ -429,7 +452,7 @@ class ControlloTotale extends ChangeNotifier {
       final gruppi = _doppiDaFare[chat]!;
       _fase('doppi', '$chat');
       try {
-        final tolti = await _quandoLibero(() => (porte.togli ?? _togliVero)(PianoDoppi(chat, 0, gruppi)));
+        final tolti = await _aTurno(() => (porte.togli ?? _togliVero)(PianoDoppi(chat, 0, gruppi)));
         conti['doppi'] = (conti['doppi'] ?? 0) + tolti;
         await (porte.rileggi ?? LiveChannels.instance.rileggi)(chat);
       } catch (e) {
@@ -519,13 +542,27 @@ class ControlloTotale extends ChangeNotifier {
   }
 
   /// Il motore dei canali fa una cosa alla volta: si aspetta che sia libero.
-  Future<T> _quandoLibero<T>(Future<T> Function() f) async {
-    for (var i = 0; i < 2000 && !_ferma; i++) {
+  /// Le copie nei canali vanno avanti per ore: il controllo non aspetta che
+  /// finiscano tutte, passa appena finisce quella in corso.
+  Future<T> _aTurno<T>(Future<T> Function() f) async {
+    final admin = porte.admin ?? ChannelAdmin.instance;
+    for (var i = 0; i < 50 && !_ferma; i++) {
       try {
-        return await f();
+        return await admin.aTurno(
+          f,
+          basta: () => _ferma,
+          aspetta: (chi) {
+            if (aspetta == chi) return;
+            aspetta = chi;
+            notifyListeners();
+          },
+        );
       } on AdminError catch (e) {
+        // Un altro lavoro e' passato proprio in quell'istante: si riprova.
         if (e.chiave != 'admin.err.busy') rethrow;
-        await Future.delayed(const Duration(seconds: 5));
+        await Future.delayed(const Duration(seconds: 1));
+      } finally {
+        aspetta = null;
       }
     }
     throw const AdminError('admin.err.busy');

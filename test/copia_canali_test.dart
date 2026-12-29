@@ -531,6 +531,69 @@ void main() {
     expect(await riletto(anime), hasLength(3));
   });
 
+  test('il Controllo totale passa fra una copia e l altra, senza aspettare che finiscano tutte', () async {
+    riempi();
+    final pi = await piano(await elenco());
+    expect(pi.lavori.length, greaterThan(1));
+    pi.lavori.forEach(admin.salva);
+    admin = motore();
+    final visto = <String?>[];
+    int? rimasti;
+    Future<int>? turno;
+    tg.dopo = () {
+      tg.dopo = null;
+      // Arriva mentre la prima copia lavora.
+      expect(admin.occupato, isTrue);
+      turno = admin.aTurno(() async {
+        // Il suo lavoro dura un po': intanto nessuna copia riparte.
+        await Future.delayed(const Duration(milliseconds: 300));
+        rimasti = admin.lavoriInSospeso().length;
+        return 7;
+      }, aspetta: visto.add);
+    };
+    await admin.riprendiDaSoli(repo, (_) async {});
+    expect(await turno, 7);
+    // Passa a meta' della copia in corso (che si mette in pausa) e prima
+    // delle altre in fila: nessuna e' ancora finita.
+    expect(rimasti, pi.lavori.length, reason: 'durante la copia in corso, prima delle altre in fila');
+    expect(visto.first, isNotEmpty, reason: 'dice quale copia sta aspettando');
+    expect(visto.last, isNull);
+    expect(admin.aspettaQualcuno, isFalse);
+    // E le copie poi finiscono tutte.
+    expect(admin.lavoriInSospeso(), isEmpty);
+    expect(await riletto(serie), hasLength(3));
+    expect(await riletto(anime), hasLength(3));
+  });
+
+  test('una copia lunga si mette in pausa per il Controllo totale e poi continua da dove era', () async {
+    riempi();
+    final pi = await piano(await elenco());
+    final lunga = pi.lavori.firstWhere((l) => l.destinazione == serie);
+    expect(lunga.totali, greaterThan(2));
+    int? fattiAlTurno;
+    EsitoLavoro? nelTurno;
+    Future<int>? turno;
+    tg.dopo = () {
+      tg.dopo = null;
+      turno = admin.aTurno(() async {
+        fattiAlTurno = admin.lavoriInSospeso().firstWhere((l) => l.id == lunga.id).fatti;
+        // Nel suo turno lavora sui canali come serve (qui: un'altra copia).
+        nelTurno = await admin.copiaDaCanale([pi.lavori.firstWhere((l) => l.destinazione == film)]);
+        return 1;
+      });
+    };
+    expect(await admin.copiaDaCanale([lunga]), EsitoLavoro.fatto);
+    expect(await turno, 1);
+    expect(fattiAlTurno, lessThan(lunga.totali), reason: 'e passato a meta della copia, non alla fine');
+    expect(fattiAlTurno, greaterThan(0));
+    expect(nelTurno, EsitoLavoro.fatto);
+    expect(await riletto(film), {'Barbie', 'Oceania', 'Titanic x2'});
+    expect(admin.lavoriInSospeso().where((l) => l.id == lunga.id), isEmpty, reason: 'la copia e finita');
+    final c = await tg.leggi(serie);
+    expect({for (final m in c.file) m.docId}.length, c.file.length, reason: 'nessun file due volte');
+    expect(await riletto(serie), hasLength(3));
+  });
+
   test('canale protetto o letto a meta: non si copia niente', () async {
     riempi();
     Matcher errore(String k) => throwsA(isA<AdminError>().having((e) => e.chiave, 'chiave', k));

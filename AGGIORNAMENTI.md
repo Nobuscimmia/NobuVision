@@ -5,6 +5,27 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.26 — 29 dicembre 2026
+
+### Corretto: il Controllo totale restava fermo al primo canale («1 di 8»)
+- Aspettava che finissero **tutte** le copie nei canali prima di leggere, e le copie (bot, SeriAndo, «Copia da un
+  altro canale») vanno avanti per ore: sembrava bloccato.
+- Ora **legge i canali subito**, anche mentre una copia lavora (leggere non tocca niente), e mostra quanti file ha già
+  letto: «Leggo «Film» (1 di 8): 1200 file finora…».
+- Per **togliere i doppi** non aspetta più che le copie finiscano: una copia lunga (un canale intero,
+  migliaia di file) si mette in pausa fra un file e l'altro, il controllo toglie i doppi, poi la copia riprende
+  da dove era. Le altre copie in fila aspettano che il controllo abbia finito.
+- Mentre toglie i doppi la finestra dice a che punto è: «Tolgo i doppi: canale 4 di 6, 1200 di 2258 file…».
+
+### Corretto: la fila di SeriAndo che si fermava senza dire perché
+- Quando Telegram non fa entrare in altri canali («Too Many Requests: retry after…», dopo tante serie in poche
+  ore) la fila riprovava ogni 5 minuti, e ogni tentativo allungava l'attesa. Ora aspetta **tutto il tempo che chiede
+  Telegram** e lo dice nel pannello: «Telegram fa aspettare prima di entrare in altri canali: riprovo da sola alle 07:32».
+- Se il bot **non risponde a tre domande di fila**, la fila si ferma un'ora e poi riprova da sola. Prima segnava
+  ogni serie come «non risponde» e passava alla successiva, così quelle serie non venivano più chieste.
+- Nel registro dell'app ora c'è la risposta a ogni serie chiesta, con le prime parole del bot. Se una domanda
+  resta ferma più di 15 minuti, il registro lo scrive.
+
 ## 0.4.25 — 28 dicembre 2026
 
 ### Corretto: serie copiate due volte (due episodi 1, due episodi 2…)

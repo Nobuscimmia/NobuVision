@@ -9,6 +9,7 @@ import '../../core/app_state.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/repository.dart';
+import '../../sources/telegram/channel_admin.dart';
 import '../../sources/telegram/controllo_totale.dart';
 import '../../sources/telegram/dividi_canali.dart';
 
@@ -142,6 +143,12 @@ class _ControlloTotaleDialogState extends State<ControlloTotaleDialog> {
     ];
   }
 
+  /// Il canale di cui sta cancellando i doppi adesso, coi suoi numeri.
+  ChannelAdmin? get _cancella {
+    final a = c.porte.admin ?? ChannelAdmin.instance;
+    return c.lavora && a.occupato && a.fase == 'admin.phase.doubles' && a.totali > 0 ? a : null;
+  }
+
   List<Widget> _stato() {
     final f = c.fase;
     final conti = c.conti;
@@ -156,7 +163,17 @@ class _ControlloTotaleDialogState extends State<ControlloTotaleDialog> {
       'analisi' =>
         c.inCorso.isEmpty
             ? t('ct.phase.places')
+            : c.letti > 0
+            ? t('ct.phase.readn', {'t': c.inCorso, 'n': c.fatti + 1, 'tot': c.totali, 'f': c.letti})
             : t('ct.phase.read', {'t': c.inCorso, 'n': c.fatti + 1, 'tot': c.totali}),
+      'doppi' when c.aspetta != null =>
+        c.aspetta!.isEmpty ? t('ct.phase.waitany') : t('ct.phase.wait', {'t': c.aspetta!}),
+      'doppi' when _cancella != null => t('ct.phase.dupfiles', {
+        'n': c.fatti + 1,
+        'tot': c.totali,
+        'f': _cancella!.fatti,
+        'ft': _cancella!.totali,
+      }),
       'doppi' => t('ct.phase.dup', {'n': c.fatti, 'tot': c.totali}),
       'sposta' => t('ct.phase.move'),
       'mancanti' => t('ct.phase.miss', {'t': c.inCorso, 'n': c.fatti + 1, 'tot': c.totali}),
@@ -204,7 +221,8 @@ class _ControlloTotaleDialogState extends State<ControlloTotaleDialog> {
   Widget build(BuildContext context) {
     final stretta = MediaQuery.sizeOf(context).width < 600;
     return ListenableBuilder(
-      listenable: c,
+      // Anche chi cancella i doppi: si vede che va avanti file per file.
+      listenable: Listenable.merge([c, c.porte.admin ?? ChannelAdmin.instance]),
       builder: (context, _) {
         final p = _piano;
         final inAnalisi = c.lavora && c.fase == 'analisi';

@@ -62,6 +62,7 @@ void main() {
     adesso: () => oggi,
     passo: const Duration(milliseconds: 5),
     attesaFile: const Duration(seconds: 2),
+    attesaRisposta: const Duration(milliseconds: 400),
   );
 
   group('elenchi di TMDB', () {
@@ -334,6 +335,48 @@ void main() {
       expect(f.voci.first.stato, 'arrivato');
       expect(tg.richieste.where((r) => r['@type'] == 'leaveChat').single['chat_id'], -1009);
       expect(f.attiva, isFalse);
+    });
+  });
+
+  // «Perché ha smesso di inoltrare i messaggi da SeriAndo verso le 8 del
+  // mattino?» (29 dicembre 2026).
+  group('SeriAndo: quando si ferma', () {
+    final tre = [
+      TmdbHit(id: 1, tv: true, title: 'Tokyo Revengers', year: 2021),
+      TmdbHit(id: 2, tv: true, title: 'Dark', year: 2017),
+      TmdbHit(id: 3, tv: true, title: 'Lost', year: 2004),
+    ];
+
+    test('il bot non risponde: dopo tre domande si ferma un ora e le serie non si perdono', () async {
+      tg.zitti.add(BotFinti.seriando);
+      final f = fila('SeriAndoTv_Elenco_bot', elenco(tre, perPagina: 3), []);
+      await f.avvia(verso: canale, pausaSecondi: 0);
+      await f.giro;
+      expect(f.attiva, isTrue);
+      expect(f.fase, 'bot.queue.mute');
+      expect(f.inCorso, '16:30', reason: 'un ora dopo');
+      expect(f.fermaFino, oggi.add(const Duration(hours: 1)));
+      expect(f.voci.map((v) => v.stato).toSet(), {'da_fare'}, reason: 'nessuna serie segnata «non risponde»');
+      expect(f.voci.every((v) => v.tentativi == 0), isTrue);
+      // Il pannello lo dice.
+      expect(t('bot.queue.mute', {'t': f.inCorso}), contains('16:30'));
+    });
+
+    test('Telegram non fa entrare in altri canali: aspetta tutto il tempo, non riprova ogni 5 minuti', () async {
+      tg.floodInviti = 984;
+      final f = fila('SeriAndoTv_Elenco_bot', elenco(tre.take(1).toList()), [], copia: (chat, nome, verso) async => 12);
+      await f.avvia(verso: canale, pausaSecondi: 0);
+      await f.giro;
+      expect(f.attiva, isTrue);
+      expect(f.fase, 'bot.queue.flood.join');
+      expect(f.fermaFino, oggi.add(const Duration(seconds: 984 + 30)));
+      expect(f.voci.single.stato, 'da_fare');
+      final giri = tg.richieste.where((r) => r['@type'] == 'checkChatInviteLink').length;
+      // Ripartita prima del tempo (l'app riaperta, un altro giro): non chiede niente.
+      f.riprendi();
+      await f.giro;
+      expect(tg.richieste.where((r) => r['@type'] == 'checkChatInviteLink').length, giri);
+      expect(f.fase, 'bot.queue.flood.join');
     });
   });
 

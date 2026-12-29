@@ -225,6 +225,7 @@ class FilaBot extends ChangeNotifier {
     DateTime Function()? adesso,
     this.passo = const Duration(seconds: 2),
     this.attesaFile = const Duration(minutes: 2),
+    this.attesaRisposta = const Duration(seconds: 40),
   }) : _porta = porta ?? _portaVera,
        _gia = gia ?? ((_, _, _) => false),
        _giaPuntata = giaPuntata ?? ((_, _, _) => false),
@@ -260,6 +261,7 @@ class FilaBot extends ChangeNotifier {
   final WickedApi Function(ChatBot) _wicked;
   final DateTime Function() _adesso;
   final Duration passo;
+  final Duration attesaRisposta;
   final Duration attesaFile;
 
   /// 'movie', 'serie' o 'anime': cosa da' questo bot.
@@ -311,6 +313,18 @@ class FilaBot extends ChangeNotifier {
   String fase = '';
   String inCorso = '';
   String ultimoErrore = '';
+
+  /// Una pausa decisa dalla fila (Telegram fa aspettare, il bot non
+  /// risponde): fino a quando, e perche' (chiave di traduzione).
+  DateTime? fermaFino;
+  String fermaPerche = '';
+
+  /// Le risposte «muto» di fila (il bot non ha detto niente di utile).
+  int _muti = 0;
+  final _mutiVoci = <VoceFila>[];
+
+  /// Cosa ha scritto il bot all'ultima domanda (per il registro).
+  String _detto = '';
 
   int conta(String stato) => voci.where((v) => v.stato == stato).length;
 
@@ -552,6 +566,7 @@ class FilaBot extends ChangeNotifier {
       ..pagine = 1
       ..voci = []
       ..riprendiAlle = null
+      ..fermaFino = null
       ..ultimoErrore = ''
       ..attiva = true;
     _salva();
@@ -663,11 +678,33 @@ class FilaBot extends ChangeNotifier {
     _ferma = false;
     _giroInCorso = _giro().whenComplete(() {
       _giroInCorso = null;
-      // L'attesa delle uscite nuove resta scritta finche' non si riparte.
-      if (fase != 'bot.news.wait' || _ferma) fase = '';
-      inCorso = '';
+      // Le attese (uscite nuove, Telegram, il bot che tace) restano scritte
+      // finche' non si riparte.
+      if (!_fasiDiAttesa.contains(fase) || _ferma) {
+        fase = '';
+        inCorso = '';
+      }
       notifyListeners();
     });
+  }
+
+  static const _fasiDiAttesa = {'bot.news.wait', 'bot.queue.mute', 'bot.queue.flood', 'bot.queue.flood.join'};
+
+  static String _oraBreve(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  /// Il bot ha scritto qualcosa di lungo: per il registro basta l'inizio.
+  static String _breve(String s) {
+    final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return t.length > 140 ? '${t.substring(0, 140)}…' : t;
+  }
+
+  /// Si ferma fino a [fino] per il motivo [perche] (lo dice il pannello).
+  void _fermaFinoA(DateTime fino, String perche) {
+    fermaFino = fino;
+    fermaPerche = perche;
+    _fase(perche, _oraBreve(fino));
+    _salva();
+    _dormi(fino.difference(_adesso()));
   }
 
   void _fase(String f, String titolo) {
@@ -708,6 +745,11 @@ class FilaBot extends ChangeNotifier {
         _fase('bot.queue.rest', '');
         return _dormi(riprendiAlle!.difference(ora));
       }
+      if (fermaFino != null && ora.isBefore(fermaFino!)) {
+        _fase(fermaPerche, _oraBreve(fermaFino!));
+        return _dormi(fermaFino!.difference(ora));
+      }
+      fermaFino = null;
       final porta = _porta();
       if (porta == null) {
         _fase('bot.queue.notg', '');
@@ -767,6 +809,15 @@ class FilaBot extends ChangeNotifier {
         continue;
       }
       var pausa = true;
+      _detto = '';
+      // Se una domanda resta ferma, nel registro si vede dove.
+      final inizio = _adesso();
+      final guardia = Timer.periodic(
+        const Duration(minutes: 15),
+        (_) => diag(
+          'fila $bot: «${voce.titolo}» ancora in corso da ${_adesso().difference(inizio).inMinutes} min ($fase)',
+        ),
+      );
       try {
         final chat = await _laChat(porta);
         _fase('bot.queue.asking', voce.titolo);
@@ -775,6 +826,7 @@ class FilaBot extends ChangeNotifier {
           'anime' => await _anime(chat, voce),
           _ => await _film(chat, voce),
         };
+        diag('fila $bot: «${voce.titolo}»: $stato${_detto.isEmpty ? '' : ' (il bot: ${_breve(_detto)})'}');
         switch (stato) {
           case 'limite':
             _domani();
@@ -786,9 +838,43 @@ class FilaBot extends ChangeNotifier {
             voce.stato = stato;
         }
         ultimoErrore = '';
+        if (stato == 'muto') {
+          _muti++;
+          if (!_mutiVoci.contains(voce)) _mutiVoci.add(voce);
+        } else {
+          _muti = 0;
+          _mutiVoci.clear();
+        }
+        // Tre domande senza risposta: il bot e' fermo (o risponde in un modo
+        // nuovo). Non si bruciano le serie una dopo l'altra: si riprovano fra
+        // un'ora.
+        if (_muti >= 3) {
+          for (final v in _mutiVoci) {
+            if (v.stato == 'muto') v.stato = 'da_fare';
+            v.tentativi = 0;
+          }
+          _muti = 0;
+          _mutiVoci.clear();
+          if (_detto.isNotEmpty) ultimoErrore = _breve(_detto);
+          final fino = _adesso().add(const Duration(hours: 1));
+          diag('fila $bot: il bot non risponde a 3 domande di fila, riprovo alle ${_oraBreve(fino)}');
+          _fermaFinoA(fino, 'bot.queue.mute');
+          notifyListeners();
+          return;
+        }
       } on BotError catch (e) {
         ultimoErrore = '$e';
         diag('fila $bot: ${voce.titolo}: $e');
+        // «Too Many Requests: retry after N»: riprovare prima allunga solo
+        // l'attesa. Si aspetta tutto il tempo che chiede Telegram.
+        final dopo = int.tryParse(RegExp(r'retry after (\d+)').firstMatch(e.dettaglio)?.group(1) ?? '');
+        if (dopo != null) {
+          final fino = _adesso().add(Duration(seconds: dopo + 30));
+          diag('fila $bot: Telegram fa aspettare ${(dopo / 60).ceil()} min, riprovo alle ${_oraBreve(fino)}');
+          _fermaFinoA(fino, e.chiave == 'bot.err.invite' ? 'bot.queue.flood.join' : 'bot.queue.flood');
+          notifyListeners();
+          return;
+        }
         _salva();
         notifyListeners();
         return _dormi(Duration(minutes: e.chiave == 'bot.err.wait' ? 60 : 5));
@@ -796,6 +882,8 @@ class FilaBot extends ChangeNotifier {
         ultimoErrore = '$e';
         if (++voce.tentativi >= 3) voce.stato = 'errore';
         diag('fila $bot: ${voce.titolo}: $e');
+      } finally {
+        guardia.cancel();
       }
       _salva();
       notifyListeners();
@@ -809,7 +897,7 @@ class FilaBot extends ChangeNotifier {
   Future<ChatBot> _laChat(TdPorta porta) async {
     if (_chat != null && identical(_chat!.porta, porta)) return _chat!;
     _chat?.dispose();
-    final c = ChatBot(porta, bot, passo: passo, attesaFile: attesaFile);
+    final c = ChatBot(porta, bot, passo: passo, attesaFile: attesaFile, attesaRisposta: attesaRisposta);
     await c.apri();
     _api = null;
     return _chat = c;
@@ -819,6 +907,7 @@ class FilaBot extends ChangeNotifier {
 
   Future<String> _film(ChatBot chat, VoceFila v) async {
     final e = await chat.chiediFilm(v.tmdb, nome: v.titolo, primaGuarda: true);
+    _detto = e.detto;
     switch (e.stato) {
       case 'ok':
         final d = await _dettagli(v.tmdb, false);
@@ -836,6 +925,7 @@ class FilaBot extends ChangeNotifier {
 
   Future<String> _serie(ChatBot chat, VoceFila v) async {
     final e = await chat.chiediSerie(v.titolo);
+    _detto = e.detto;
     if (e.stato == 'altro') return 'assente';
     if (!e.ok) return e.stato;
     final c = await chat.entraNuovo(e.invito, entrato: _entrato);

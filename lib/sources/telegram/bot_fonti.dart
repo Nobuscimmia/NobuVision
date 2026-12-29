@@ -293,8 +293,17 @@ class BotError implements Exception {
 
 /// La chat con un bot, aperta nella pagina «Bot».
 class ChatBot extends ChangeNotifier {
-  ChatBot(this.porta, this.username, {Duration? passo, this.attesaFile = const Duration(minutes: 2)})
-    : passo = passo ?? const Duration(seconds: 2);
+  ChatBot(
+    this.porta,
+    this.username, {
+    Duration? passo,
+    this.attesaFile = const Duration(minutes: 2),
+    this.attesaRisposta = const Duration(seconds: 40),
+  }) : passo = passo ?? const Duration(seconds: 2);
+
+  /// Quanto si aspetta che SeriAndo risponda a una domanda (il menu e la
+  /// domanda del nome un po' meno).
+  final Duration attesaRisposta;
 
   final TdPorta porta;
   final String username;
@@ -631,13 +640,13 @@ class ChatBot extends ChangeNotifier {
       await aggiorna();
       final dopo = _ultimo;
       await scrivi('/start');
-      final menu = await _aspetta(dopo, (m) => _cerca(m) != null || usiFiniti(m.testo), const Duration(seconds: 30));
+      final menu = await _aspetta(dopo, (m) => _cerca(m) != null || usiFiniti(m.testo), attesaRisposta * 0.75);
       if (menu != null && usiFiniti(menu.testo)) return EsitoBot('limite', detto: menu.testo);
       if (menu != null) {
         final firme = _firme;
         await premi(menu, _cerca(menu)!);
         // La domanda («scrivi il nome»): un messaggio nuovo o il menu cambiato.
-        await _aspetta(dopo, (m) => m.testo.isNotEmpty, const Duration(seconds: 20), prima: firme);
+        await _aspetta(dopo, (m) => m.testo.isNotEmpty, attesaRisposta * 0.5, prima: firme);
       }
       var firme = _firme;
       var daQui = _ultimo;
@@ -651,7 +660,7 @@ class ChatBot extends ChangeNotifier {
               serieAssente(m) ||
               usiFiniti(m.testo) ||
               m.tuttiIPulsanti.any((p) => p.tipo == TipoPulsante.callback),
-          const Duration(seconds: 40),
+          attesaRisposta,
           detto: detto,
           prima: firme,
         );
