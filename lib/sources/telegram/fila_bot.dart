@@ -34,6 +34,8 @@ import '../../metadata/tmdb.dart';
 import 'bot_fonti.dart';
 import 'channel_admin.dart';
 import 'copia_canali.dart';
+import 'dividi_canali.dart' show ripiegoTipo, tipoTitolo;
+import 'inoltro_bot.dart' show CanaleDiTipo;
 import 'naming.dart';
 import 'tdlib.dart';
 import 'telegram_service.dart';
@@ -277,7 +279,9 @@ class FilaBot extends ChangeNotifier {
     required GiaPuntata giaPuntata,
     required String Function() chiave,
     MediaRepository? repo,
+    CanaleDiTipo? canale,
   }) {
+    _canaleDi = canale ?? _canaleDi;
     _gia = gia;
     _giaPuntata = giaPuntata;
     _chiave = chiave;
@@ -285,6 +289,23 @@ class FilaBot extends ChangeNotifier {
   }
 
   static TdPorta? _portaVera() => TelegramService.instance.connesso ? TelegramService.instance.client : null;
+
+  /// «Un canale per tipo»: i cartoni e gli anime vanno nel loro canale, se
+  /// ne hanno uno; tutto il resto nel canale scelto per la fila.
+  CanaleDiTipo? _canaleDi;
+
+  /// Il canale di un titolo di tipo [tipo] ('film', 'cartonifilm', 'anime'...).
+  int versoPer(String tipo) {
+    final v = verso!.id;
+    if (!ripiegoTipo.containsKey(tipo)) return v;
+    return _canaleDi?.call(tipo)?.id ?? v;
+  }
+
+  /// Il tipo di un film dai dati di TMDB: un cartone, un film anime o un film.
+  static String tipoFilm(MediaDetails? d) {
+    if (d == null || !d.genres.any((g) => g.toLowerCase().startsWith('anima'))) return 'film';
+    return d.extra['original_language'] == 'ja' ? 'animefilm' : 'cartonifilm';
+  }
 
   // ---------- stato (salvato in fila_<bot>.json)
 
@@ -387,9 +408,40 @@ class FilaBot extends ChangeNotifier {
       for (final v in voci) {
         if (v.nuovo && v.chat != 0 && v.stato == 'in_copia' && !daLasciare.contains(v.chat)) daLasciare.add(v.chat);
       }
+      _rimettiLeSaltate();
     } catch (e) {
       diag('fila $bot: non letta ($e)');
     }
+  }
+
+  /// Fino alla 0.4.26, quando SeriAndo chiedeva di seguire i suoi canali,
+  /// l'app prendeva il primo di quei canali per quello della serie: non ci
+  /// trovava niente e segnava la serie come «gia' nei canali». Le si riconosce
+  /// perche' piu' serie hanno lo stesso canale: tornano da fare.
+  void _rimettiLeSaltate() {
+    final quante = <int, int>{};
+    for (final v in voci) {
+      if (v.stato == 'saltato' && v.chat != 0) quante[v.chat] = (quante[v.chat] ?? 0) + 1;
+    }
+    final finti = {
+      for (final x in quante.entries)
+        if (x.value > 1) x.key,
+    };
+    if (finti.isEmpty) return;
+    var n = 0;
+    for (final v in voci) {
+      if (v.stato == 'saltato' && finti.contains(v.chat)) {
+        v
+          ..stato = 'da_fare'
+          ..tentativi = 0
+          ..chat = 0
+          ..nuovo = false;
+        n++;
+      }
+    }
+    daLasciare.removeWhere(finti.contains);
+    diag('fila $bot: $n serie rimesse da fare (erano finite sul canale da seguire, non su quello della serie)');
+    _salva();
   }
 
   // ---------- «Entra e copia» da solo (SeriAndo chiesto a mano)
@@ -726,6 +778,9 @@ class FilaBot extends ChangeNotifier {
     }
   }
 
+  /// Le schede arrivate senza il file, di fila.
+  int _senzaFile = 0;
+
   void _domani() {
     final d = _adesso().add(const Duration(days: 1));
     riprendiAlle = DateTime(d.year, d.month, d.day, 0, 10);
@@ -830,7 +885,7 @@ class FilaBot extends ChangeNotifier {
         switch (stato) {
           case 'limite':
             _domani();
-          case 'muto':
+          case 'muto' || 'senzafile':
             if (++voce.tentativi >= 2) voce.stato = 'muto';
           case 'fermo':
             pausa = false;
@@ -838,7 +893,8 @@ class FilaBot extends ChangeNotifier {
             voce.stato = stato;
         }
         ultimoErrore = '';
-        if (stato == 'muto') {
+        _senzaFile = stato == 'senzafile' ? _senzaFile + 1 : 0;
+        if (stato == 'muto' || stato == 'senzafile') {
           _muti++;
           if (!_mutiVoci.contains(voce)) _mutiVoci.add(voce);
         } else {
@@ -856,6 +912,18 @@ class FilaBot extends ChangeNotifier {
           _muti = 0;
           _mutiVoci.clear();
           if (_detto.isNotEmpty) ultimoErrore = _breve(_detto);
+          // Il Pirata manda la scheda ma non il file per 3 film di fila: e'
+          // il suo limite di ogni giorno anche se non lo scrive (il 28 e il 29
+          // dicembre 2026 cosi' dopo 1-3 film). Riprovare ogni ora consuma
+          // solo domande: si riparte domani.
+          if (_senzaFile >= 3) {
+            _senzaFile = 0;
+            diag('fila $bot: 3 schede senza file di fila, per oggi il bot non ne da\' altri');
+            _domani();
+            _salva();
+            notifyListeners();
+            return;
+          }
           final fino = _adesso().add(const Duration(hours: 1));
           diag('fila $bot: il bot non risponde a 3 domande di fila, riprovo alle ${_oraBreve(fino)}');
           _fermaFinoA(fino, 'bot.queue.mute');
@@ -912,9 +980,18 @@ class FilaBot extends ChangeNotifier {
       case 'ok':
         final d = await _dettagli(v.tmdb, false);
         final scheda = schedaTitolo(v, d, tv: false);
-        await _manda(chat, v, e.messaggio!, scheda, gruppo: 'm${v.tmdb}', stagione: null, testo: '${scheda['titolo']}');
+        await _manda(
+          chat,
+          v,
+          e.messaggio!,
+          scheda,
+          gruppo: 'm${v.tmdb}',
+          stagione: null,
+          testo: '${scheda['titolo']}',
+          dove: versoPer(tipoFilm(d)),
+        );
         return 'arrivato';
-      case 'assente' || 'limite' || 'muto':
+      case 'assente' || 'limite' || 'muto' || 'senzafile':
         return e.stato;
       default:
         return 'errore';
@@ -924,7 +1001,13 @@ class FilaBot extends ChangeNotifier {
   // ---------- SeriAndo
 
   Future<String> _serie(ChatBot chat, VoceFila v) async {
-    final e = await chat.chiediSerie(v.titolo);
+    // I canali che SeriAndo vuole che si seguano: ci si resta.
+    final e = await chat.chiediSerie(
+      v.titolo,
+      iscritta: (id) {
+        if (daLasciare.remove(id)) _salva();
+      },
+    );
     _detto = e.detto;
     if (e.stato == 'altro') return 'assente';
     if (!e.ok) return e.stato;
@@ -962,7 +1045,16 @@ class FilaBot extends ChangeNotifier {
           if (!x.film && x.sicuro && x.daCaricare.isNotEmpty) x,
       ];
       if (presi.isEmpty) return 0;
-      final piano = await cc.prepara(presi, da: chat, nome: nome, verso: (_) => verso);
+      // Le serie animate e gli anime nel loro canale, se ne hanno uno.
+      final piano = await cc.prepara(
+        presi,
+        da: chat,
+        nome: nome,
+        verso: (x) {
+          final t = tipoTitolo(x.media);
+          return ripiegoTipo.containsKey(t) ? (_canaleDi?.call(t)?.id ?? verso) : verso;
+        },
+      );
       for (final l in piano.lavori) {
         await _metti(l);
       }
@@ -1071,6 +1163,7 @@ class FilaBot extends ChangeNotifier {
     required String gruppo,
     required int? stagione,
     required String testo,
+    int? dove,
   }) async {
     final f = m.file!;
     final dati = [
@@ -1089,7 +1182,7 @@ class FilaBot extends ChangeNotifier {
         mediaId: 0,
         titolo: v.titolo,
         sorgente: chat.chatId,
-        destinazione: verso!.id,
+        destinazione: dove ?? verso!.id,
         daSolo: true,
         passi: [
           {

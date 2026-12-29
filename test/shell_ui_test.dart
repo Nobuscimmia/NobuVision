@@ -73,13 +73,13 @@ void main() {
     // costruiscono solo scorrendo, quindi qui si guardano le prime).
     expect(find.text('Controllo totale dei canali'), findsOneWidget);
     expect(find.text('SeriAndo esce dai canali delle serie copiate'), findsOneWidget);
-    expect(find.text('Bot: uscite nuove e inoltro automatico'), findsOneWidget);
+    expect(find.text('Disco virtuale: una cartella per ogni canale'), findsOneWidget);
     expect(state.seenVersion, AppState.appVersion);
 
     // Quelle di prima restano, piu' giu'.
     final lista = find.byType(Scrollable).last;
-    await tester.scrollUntilVisible(find.text("Un solo file .mp4, con l'audio"), 200, scrollable: lista);
-    await tester.scrollUntilVisible(find.text('Profili «Chi guarda?»'), 200, scrollable: lista);
+    await tester.scrollUntilVisible(find.text("Un solo file .mp4, con l'audio"), 400, scrollable: lista);
+    await tester.scrollUntilVisible(find.text('Profili «Chi guarda?»'), 400, scrollable: lista);
     // «Apri» sulla voce dei profili porta dritti a «Chi guarda?».
     await tester.tap(find.descendant(
         of: find.widgetWithText(Card, 'Profili «Chi guarda?»'),

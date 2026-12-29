@@ -106,8 +106,7 @@ Future<void> main() async {
   CastRegistry.register([DlnaProtocol()]);
   // Se il dominio salvato di StreamingCommunity e' morto e l'app ne ritrova
   // uno vivo, lo si salva: altrimenti lo ricercherebbe a ogni avvio.
-  StreamingCommunityScraper.instance.alCambioDominio =
-      (d) => unawaited(state.setScDomain(d));
+  StreamingCommunityScraper.instance.alCambioDominio = (d) => unawaited(state.setScDomain(d));
   DownloadQueue.instance.reteViva = reteViva;
   DownloadQueue.instance.init(repo);
   // Le scelte si LEGGONO quando servono, non si copiano: cambiandole nelle
@@ -134,13 +133,11 @@ Future<void> main() async {
   // Per riscrivere le schede gia' sul canale servono i dati di TMDB.
   CardRefresh.instance.dettagli = MetadataService.instance.detailsById;
   // «Un canale per tipo»: gli anime fra gli anime, i cartoni fra i cartoni.
-  DownloadQueue.instance.smista = (m, chat, {generale = false}) => smistaPerTipo(
-      repo, MetadataService.instance, m, chat,
-      {
+  DownloadQueue.instance.smista = (m, chat, {generale = false}) =>
+      smistaPerTipo(repo, MetadataService.instance, m, chat, {
         if (state.dividiCanali)
           for (final x in tipiCanale) x: ?state.canaleDisco(x),
-      },
-      generale: generale);
+      }, generale: generale);
   // Chi riprova un lavoro il cui titolo non e' piu' in libreria lo rimette, e
   // gli servono locandina e dati per la scheda.
   DownloadQueue.instance.arricchisci = MetadataService.instance.enrich;
@@ -185,34 +182,14 @@ Future<void> main() async {
         read: () => state.scDomain,
         write: state.setScDomain,
       ),
-      as: SourceDomain(
-        hint: AnimeSaturnScraper.defaultDomain,
-        read: () => state.asDomain,
-        write: state.setAsDomain,
-      ),
-      au: SourceDomain(
-        hint: AnimeUnityScraper.defaultDomain,
-        read: () => state.auDomain,
-        write: state.setAuDomain,
-      ),
-      mw: SourceDomain(
-        hint: MangaWorldScraper.defaultDomain,
-        read: () => state.mwDomain,
-        write: state.setMwDomain,
-      ),
-      aa: SourceDomain(
-        hint: AnnaArchiveScraper.defaultDomain,
-        read: () => state.aaDomain,
-        write: state.setAaDomain,
-      ),
+      as: SourceDomain(hint: AnimeSaturnScraper.defaultDomain, read: () => state.asDomain, write: state.setAsDomain),
+      au: SourceDomain(hint: AnimeUnityScraper.defaultDomain, read: () => state.auDomain, write: state.setAuDomain),
+      mw: SourceDomain(hint: MangaWorldScraper.defaultDomain, read: () => state.mwDomain, write: state.setMwDomain),
+      aa: SourceDomain(hint: AnnaArchiveScraper.defaultDomain, read: () => state.aaDomain, write: state.setAaDomain),
       hasTmdbKey: () => state.tmdbApiKey.trim().isNotEmpty,
     ),
     ...buildExtraSources(
-      uhd: SourceDomain(
-        hint: UhdMoviesScraper.defaultDomain,
-        read: () => state.uhdDomain,
-        write: state.setUhdDomain,
-      ),
+      uhd: SourceDomain(hint: UhdMoviesScraper.defaultDomain, read: () => state.uhdDomain, write: state.setUhdDomain),
       hasTmdbKey: () => state.tmdbApiKey.trim().isNotEmpty,
     ),
   ]);
@@ -238,8 +215,7 @@ Future<void> main() async {
   AccountsPool.instance.init();
   // I canali Telegram si aggiornano da soli (file nuovi, messaggi cancellati).
   // Quello che sta nel cestino non rientra.
-  LiveChannels.instance.scartato = (ref) =>
-      TrashStore.instance.isTrashed('tg', ref);
+  LiveChannels.instance.scartato = (ref) => TrashStore.instance.isTrashed('tg', ref);
   LiveChannels.instance.init(repo);
   // Il segno «Su Telegram» su Catalogo e Libreria.
   GiaSuTelegram.instance.init(repo);
@@ -251,22 +227,16 @@ Future<void> main() async {
           GiaSuTelegram.instance.cerca(titolo, tipo: 'anime', dueLingue: true)?.haPuntata(stagione, numero) ?? false,
       chiave: () => state.tmdbApiKey,
       repo: repo,
+      canale: (tipo) => state.canaleDisco(tipo),
     );
   }
   // «Inoltra da solo i file nuovi» (Bot): nel canale del loro tipo.
-  InoltroBot.instance.collega(
-    repo: repo,
-    chiave: () => state.tmdbApiKey,
-    canale: (tipo) => state.canaleDisco(tipo),
-  );
+  InoltroBot.instance.collega(repo: repo, chiave: () => state.tmdbApiKey, canale: (tipo) => state.canaleDisco(tipo));
   // Telecomando: questo dispositivo si lascia comandare da un telefono
   // abbinato (codice a 4 cifre la prima volta, o il codice della sync LAN).
   unawaited(
     RemoteServer.instance.avvia(
-      SessionRemotePlayback(
-        repo,
-        navigatore: () => chiaveNavigatore.currentState,
-      ),
+      SessionRemotePlayback(repo, navigatore: () => chiaveNavigatore.currentState),
       codiceSync: () => state.syncCode,
     ),
   );
@@ -288,14 +258,13 @@ Future<void> main() async {
     nomePredefinito: t('profile.default'),
   );
   TgSync.instance.diPassaggio = () => {
-        for (final d in DumpManager.instance.piani)
-          for (final t in d.elenco)
-            if (t.nuovo && t.mediaId > 0) t.mediaId,
-        for (final j in DownloadQueue.instance.lavori)
-          if (j.ricreato) j.mediaId,
-      };
-  TgSync.instance.init(repo.db,
-      acceso: () => state.syncTg, daProporre: () => state.syncDaProporre);
+    for (final d in DumpManager.instance.piani)
+      for (final t in d.elenco)
+        if (t.nuovo && t.mediaId > 0) t.mediaId,
+    for (final j in DownloadQueue.instance.lavori)
+      if (j.ricreato) j.mediaId,
+  };
+  TgSync.instance.init(repo.db, acceso: () => state.syncTg, daProporre: () => state.syncDaProporre);
   // La sync non aspetta i suoi cinque minuti: parte quando si chiude un
   // video, e quando l'app va dietro o torna davanti.
   PlaybackSession.instance.alTermine = TgSync.instance.subito;
@@ -315,13 +284,13 @@ Future<void> main() async {
     WebDavServer.instance
       ..canaleVisibile = ((chat) => !state.vfsCanaliNascosti.contains(chat))
       ..fileLocaliVisibili = (() => state.vfsFileLocali);
-    unawaited(WebDavServer.instance
-        .avvia(repo, porta: state.vfsPort, gettone: state.vfsToken)
-        .then((_) async {
-      if (!state.vfsAutoMount) return;
-      final errore = await WebDavServer.instance.monta(state.vfsLetter);
-      if (errore != null) diag('webdav: disco non rimontato all avvio ($errore)');
-    }));
+    unawaited(
+      WebDavServer.instance.avvia(repo, porta: state.vfsPort, gettone: state.vfsToken).then((_) async {
+        if (!state.vfsAutoMount) return;
+        final errore = await WebDavServer.instance.monta(state.vfsLetter);
+        if (errore != null) diag('webdav: disco non rimontato all avvio ($errore)');
+      }),
+    );
   }
   // Android: finche' c'e' da scaricare o caricare, un servizio in primo
   // piano (con la notifica) tiene viva l'app anche a schermo spento.
@@ -363,8 +332,7 @@ String _lavoroMusica() {
   final mt = MusicTagger.instance;
   return !mt.inCorso
       ? ''
-      : t(mt.leggendo ? 'admin.phase.songs' : 'admin.phase.tags',
-          {'n': mt.fatti, 'tot': mt.totali});
+      : t(mt.leggendo ? 'admin.phase.songs' : 'admin.phase.tags', {'n': mt.fatti, 'tot': mt.totali});
 }
 
 class NobuVisionApp extends StatelessWidget {

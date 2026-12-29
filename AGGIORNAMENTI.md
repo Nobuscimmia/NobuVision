@@ -5,6 +5,45 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.27 — 29 dicembre 2026
+
+### Corretto: la fila di Wicked (anime) ferma su «Invalid URL specified»
+- Dal 28 dicembre Telegram non accetta più l'indirizzo dell'app di Wicked aperto come prima, e la fila riprovava
+  ogni 5 minuti senza portare niente.
+- Ora, se succede, l'app di un bot si apre come la apre Telegram stesso (dalla chat del bot); se non va prova l'app
+  principale del bot e il suo link t.me. Nel registro dell'app c'è scritto in che modo si è aperta, o perché no.
+
+### Nuovo: il disco virtuale con una cartella per ogni canale, anche musica e manga
+- In **Impostazioni → Disco virtuale** il disco ora ha **una cartella per ogni canale** della sezione Telegram, col
+  nome del canale. Dentro: i film, le serie a stagioni, la **musica** (una cartella per album, coi brani numerati) e
+  i **manga** (una cartella per opera, un file per capitolo). Prima c'erano solo film e serie.
+- I file sul PC restano nelle cartelle Film, Serie e Anime, come prima.
+- Se usi Jellyfin o Kodi sul disco, le librerie vanno ripuntate alle cartelle nuove.
+
+### Corretto: il Pirata e DeezLoad sembravano «muti»
+- **Il Pirata:** quello che risponde al pulsante «Guarda» (la finestrella di Telegram) ora si legge: se dice che gli
+  usi di oggi sono finiti, la fila riparte domani. Se chiede di seguire un canale, l'app lo segue e ripreme. Se manda
+  la scheda ma non il file per 3 film di fila, per oggi ha finito: la fila riparte dopo mezzanotte invece di
+  riprovare ogni ora, e i film restano da fare.
+- **DeezLoad (musica):** quando chiede «Verify you're not a robot», nella sezione Bot compare l'avviso. Quella prova
+  la fai tu nella chat del bot su Telegram (l'app non la aggira), e l'app riprova da sola ogni 30 minuti. I dischi
+  non si bruciano più: quelli segnati «senza risposta» nelle versioni di prima tornano da fare, e se il bot tace per
+  3 dischi di fila si riprova fra un'ora.
+
+### Corretto: SeriAndo non copiava più le serie
+- Da oggi SeriAndo dà una serie solo a chi segue i suoi canali («devi essere iscritto ai seguenti canali»). L'app
+  prendeva il primo di quei canali per quello della serie: ci entrava, non trovava puntate, ne usciva e segnava la
+  serie come «già nei canali». A ogni serie rientrava, e Telegram la faceva aspettare anche 15-18 minuti.
+- Ora l'app si iscrive ai canali che SeriAndo chiede, **ci resta** (senza, il bot non dà niente) e richiede la serie.
+- Le serie segnate per sbaglio come «già nei canali» tornano da fare da sole.
+
+### Corretto: i bot mandano i cartoni e gli anime nel loro canale
+- Le file dei bot («Scarica tutto il catalogo», uscite nuove) mandavano tutto nel canale scelto per la fila: un
+  film d'animazione chiesto al Pirata finiva nei film, e poi il Controllo totale doveva spostarlo.
+- Ora, come l'inoltro automatico dei file nuovi, seguono **«Un canale per tipo»**: i film d'animazione e i film anime
+  del Pirata, le serie animate e gli anime di SeriAndo vanno nel loro canale, se ne hai scelto uno. Tutto il resto
+  va dove andava prima.
+
 ## 0.4.26 — 29 dicembre 2026
 
 ### Corretto: il Controllo totale restava fermo al primo canale («1 di 8»)

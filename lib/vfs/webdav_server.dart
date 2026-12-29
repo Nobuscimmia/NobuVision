@@ -5,9 +5,12 @@
 /// il disco resta utile per tutto il resto: Kodi, Infuse, VLC, una TV con un
 /// client WebDAV, Jellyfin. Si vedono cartelle con nomi "da Jellyfin":
 ///
-///   Film/Dune (2021).mkv
-///   Film/Borat (2006) - part1.mkv           (i tempi dello stesso film)
-///   Serie/Dark (2017)/Stagione 02/Dark S02E01.mkv
+///   I miei film/Dune (2021).mkv          (una cartella per canale)
+///   I miei film/Borat (2006) - part1.mkv (i tempi dello stesso film)
+///   Le mie serie/Dark (2017)/Stagione 02/Dark S02E01.mkv
+///   La mia musica/Kind of Blue (1959)/02 Freddie Freeloader.mp3
+///   I miei manga/One Piece/Capitolo 017.cbz
+///   Film/Dune (2021).mkv                     (i file sul PC, come prima)
 ///
 /// I file di Telegram non stanno sul disco: ogni lettura (con `Range`, i
 /// player saltano avanti) passa dal server di streaming, che li scarica a
@@ -45,13 +48,7 @@ class VfsEntry {
   final List<int> pieces;
   final String localPath;
 
-  const VfsEntry({
-    required this.path,
-    required this.kind,
-    this.chat = 0,
-    this.pieces = const [],
-    this.localPath = '',
-  });
+  const VfsEntry({required this.path, required this.kind, this.chat = 0, this.pieces = const [], this.localPath = ''});
 }
 
 /// Toglie dai nomi i caratteri che i sistemi non vogliono nei file.
@@ -68,7 +65,11 @@ String _due(int n) => n.toString().padLeft(2, '0');
 List<String> vfsPathFor(MediaItem m, {Episode? episode, required String ext, int? part}) {
   final anno = m.year > 0 ? ' (${m.year})' : '';
   final nome = safeName('${m.title}$anno');
-  if (episode != null && m.isAlbum) {
+  if (m.isManga) {
+    if (episode == null) return ['Manga', '$nome$ext'];
+    return ['Manga', nome, 'Capitolo ${episode.episode.toString().padLeft(3, '0')}$ext'];
+  }
+  if (episode != null && m.type == 'music') {
     final brano = episode.title.trim().isEmpty ? m.title : episode.title.trim();
     return ['Musica', nome, '${_due(episode.episode)} ${safeName(brano)}$ext'];
   }
@@ -83,6 +84,17 @@ List<String> vfsPathFor(MediaItem m, {Episode? episode, required String ext, int
   }
   if (part != null) return ['Film', '$nome - part$part$ext'];
   return ['Film', '$nome$ext'];
+}
+
+/// Lo stesso dentro la cartella del canale [canale]: il nome del canale al
+/// posto di «Film», «Serie»... (un canale con dentro di tutto mette fianco a
+/// fianco i film e le cartelle delle serie). Senza canale, come [vfsPathFor].
+/// Puro.
+List<String> vfsPathNelCanale(MediaItem m, String canale, {Episode? episode, required String ext, int? part}) {
+  final dentro = vfsPathFor(m, episode: episode, ext: ext, part: part);
+  final c = safeName(canale);
+  if (c.isEmpty) return dentro;
+  return [c, ...dentro.skip(1)];
 }
 
 /// Albero di cartelle da un elenco di file. Pura.
@@ -129,25 +141,26 @@ class DavProp {
   const DavProp(this.href, this.name, {this.dir = false, this.size = 0, this.mime = ''});
 }
 
-String _xml(String s) => s
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+String _xml(String s) =>
+    s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
 /// Il corpo XML di una risposta 207. Puro.
 String propfindXml(List<DavProp> voci, {DateTime? modificato}) {
   final data = HttpDate.format(modificato ?? DateTime.utc(2026, 1, 1));
   final b = StringBuffer('<?xml version="1.0" encoding="utf-8"?>\n<D:multistatus xmlns:D="DAV:">');
   for (final v in voci) {
-    b.write('<D:response><D:href>${_xml(v.href)}</D:href><D:propstat><D:prop>'
-        '<D:displayname>${_xml(v.name)}</D:displayname>'
-        '<D:getlastmodified>$data</D:getlastmodified>');
+    b.write(
+      '<D:response><D:href>${_xml(v.href)}</D:href><D:propstat><D:prop>'
+      '<D:displayname>${_xml(v.name)}</D:displayname>'
+      '<D:getlastmodified>$data</D:getlastmodified>',
+    );
     if (v.dir) {
       b.write('<D:resourcetype><D:collection/></D:resourcetype>');
     } else {
-      b.write('<D:resourcetype/><D:getcontentlength>${v.size}</D:getcontentlength>'
-          '<D:getcontenttype>${v.mime}</D:getcontenttype>');
+      b.write(
+        '<D:resourcetype/><D:getcontentlength>${v.size}</D:getcontentlength>'
+        '<D:getcontenttype>${v.mime}</D:getcontenttype>',
+      );
     }
     b.write('</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>');
   }
@@ -170,7 +183,6 @@ class WebDavServer extends ChangeNotifier {
   String _gettone = '';
   VfsDir? _albero;
   DateTime _costruito = DateTime(2000);
-
 
   bool get attivo => _server != null;
 
@@ -303,9 +315,10 @@ class WebDavServer extends ChangeNotifier {
     for (final e in await repo.db.select(repo.db.episodes).get()) {
       perSerie.putIfAbsent(e.mediaId, () => []).add(e);
     }
+    _nomiCanali = {for (final c in await repo.watchTgChannels().first) c.chatId: c.title};
     _mancanti.clear();
     for (final m in tutti) {
-      if (!const {'movie', 'series', 'anime'}.contains(m.type)) continue;
+      if (!const {'movie', 'series', 'anime', 'music', 'manga'}.contains(m.type)) continue;
       final episodi = perSerie[m.id] ?? const <Episode>[];
       if (episodi.isEmpty) {
         final e = _voce(m, null, null);
@@ -322,6 +335,9 @@ class WebDavServer extends ChangeNotifier {
     return out;
   }
 
+  /// Il nome di ogni canale della sezione Telegram: la sua cartella.
+  Map<int, String> _nomiCanali = const {};
+
   VfsEntry? _voce(MediaItem m, Episode? ep, int? part) {
     // Un canale tenuto fuori dal disco resta fuori anche se un suo file e'
     // stato scaricato: si guarda prima questo.
@@ -332,20 +348,24 @@ class WebDavServer extends ChangeNotifier {
       // File delle cartelle locali e file scaricati dai siti.
       return null;
     }
+    final tgRef = m.sourceType == 'tg' ? (parseTgRef(ep?.sourceRef ?? m.sourceRef) ?? parseTgRef(m.sourceRef)) : null;
+    final canale = tgRef == null ? '' : _nomiCanali[tgRef.chat] ?? '';
     final locale = ep?.localPath ?? m.localPath;
     if (locale.isNotEmpty && File(locale).existsSync()) {
       return VfsEntry(
-          path: vfsPathFor(m, episode: ep, ext: p.extension(locale), part: part),
-          kind: 'file',
-          localPath: locale);
+        path: vfsPathNelCanale(m, canale, episode: ep, ext: p.extension(locale), part: part),
+        kind: 'file',
+        localPath: locale,
+      );
     }
     final ref = ep?.sourceRef ?? m.sourceRef;
     if (m.sourceType == 'file') {
       if (!File(ref).existsSync()) return null;
       return VfsEntry(
-          path: vfsPathFor(m, episode: ep, ext: p.extension(ref), part: part),
-          kind: 'file',
-          localPath: ref);
+        path: vfsPathFor(m, episode: ep, ext: p.extension(ref), part: part),
+        kind: 'file',
+        localPath: ref,
+      );
     }
     if (m.sourceType != 'tg') return null; // i siti non sono file
     final tg = parseTgRef(ref);
@@ -361,7 +381,7 @@ class WebDavServer extends ChangeNotifier {
     }
     final ext = p.extension(info.name.replaceFirst(RegExp(r'[._]\d{3}$'), ''));
     return VfsEntry(
-      path: vfsPathFor(m, episode: ep, ext: ext.isEmpty ? '.mkv' : ext, part: part),
+      path: vfsPathNelCanale(m, canale, episode: ep, ext: ext.isEmpty ? '.mkv' : ext, part: part),
       kind: 'tg',
       chat: tg.chat,
       pieces: tg.pieces,
@@ -398,8 +418,7 @@ class WebDavServer extends ChangeNotifier {
     }
   }
 
-  ({int size, String name})? _infoTg(int chat, List<int> pezzi) =>
-      TgFileCache.instance.diPezzi(chat, pezzi);
+  ({int size, String name})? _infoTg(int chat, List<int> pezzi) => TgFileCache.instance.diPezzi(chat, pezzi);
 
   // ---------------------------------------------------------- HTTP
 
@@ -447,8 +466,9 @@ class WebDavServer extends ChangeNotifier {
     final profondita = req.headers.value('depth') ?? '1';
     final voci = <DavProp>[];
     if (nodo is VfsDir) {
-      voci.add(DavProp(hrefOf(_gettone, percorso, dir: true),
-          percorso.isEmpty ? 'NobuVision' : percorso.last, dir: true));
+      voci.add(
+        DavProp(hrefOf(_gettone, percorso, dir: true), percorso.isEmpty ? 'NobuVision' : percorso.last, dir: true),
+      );
       if (profondita != '0') {
         for (final d in nodo.dirs.keys) {
           voci.add(DavProp(hrefOf(_gettone, [...percorso, d], dir: true), d, dir: true));
@@ -466,11 +486,8 @@ class WebDavServer extends ChangeNotifier {
   }
 
   Future<DavProp> _propFile(List<String> percorso, VfsEntry e) async {
-    final size = e.kind == 'file'
-        ? File(e.localPath).lengthSync()
-        : _infoTg(e.chat, e.pieces)?.size ?? 0;
-    return DavProp(hrefOf(_gettone, percorso), percorso.last,
-        size: size, mime: mimePerNome(percorso.last));
+    final size = e.kind == 'file' ? File(e.localPath).lengthSync() : _infoTg(e.chat, e.pieces)?.size ?? 0;
+    return DavProp(hrefOf(_gettone, percorso), percorso.last, size: size, mime: mimePerNome(percorso.last));
   }
 
   Future<void> _leggi(HttpRequest req, List<String> percorso) async {
@@ -497,8 +514,7 @@ class WebDavServer extends ChangeNotifier {
       return;
     }
     // Telegram: si passa dal server di streaming, che sa leggere a pezzi.
-    final url = await TelegramStreamServer.instance
-        .urlPerMessaggio(nodo.chat, nodo.pieces.first, pezzi: nodo.pieces);
+    final url = await TelegramStreamServer.instance.urlPerMessaggio(nodo.chat, nodo.pieces.first, pezzi: nodo.pieces);
     if (url == null) {
       r.statusCode = HttpStatus.serviceUnavailable;
       return;
@@ -553,10 +569,7 @@ class WebDavServer extends ChangeNotifier {
   /// Senza, rclone parte e muore subito con un errore che non spiega niente.
   static bool winfspPresente() {
     if (!Platform.isWindows) return true;
-    final cartelle = [
-      Platform.environment['ProgramFiles(x86)'],
-      Platform.environment['ProgramFiles'],
-    ];
+    final cartelle = [Platform.environment['ProgramFiles(x86)'], Platform.environment['ProgramFiles']];
     for (final c in cartelle) {
       if (c == null) continue;
       if (File(p.join(c, 'WinFsp', 'bin', 'winfsp-x64.dll')).existsSync()) return true;
@@ -566,27 +579,27 @@ class WebDavServer extends ChangeNotifier {
 
   /// Le lettere libere, da N in poi (quelle prima sono di solito dischi veri).
   static List<String> lettereLibere() => [
-        for (final l in 'NOPQRSTUVWXYZ'.split(''))
-          if (!Directory('$l:\\').existsSync()) l,
-      ];
+    for (final l in 'NOPQRSTUVWXYZ'.split(''))
+      if (!Directory('$l:\\').existsSync()) l,
+  ];
 
   /// Gli argomenti di rclone per montare [url] su [punto]. Puri: si provano.
   static List<String> argomentiMount(String url, String punto) => [
-        'mount',
-        ':webdav:',
-        punto,
-        '--webdav-url=$url',
-        '--read-only',
-        // I file non stanno sul disco: si leggono a pezzi mentre si guarda.
-        // Senza cache su disco rclone non riempie C: con copie dei film.
-        '--vfs-cache-mode', 'off',
-        '--vfs-read-chunk-size', '4M',
-        '--buffer-size', '8M',
-        '--dir-cache-time', '1m',
-        '--volname', 'NobuVision',
-        // Niente finestra nera del terminale accanto all'app.
-        if (Platform.isWindows) '--no-console',
-      ];
+    'mount',
+    ':webdav:',
+    punto,
+    '--webdav-url=$url',
+    '--read-only',
+    // I file non stanno sul disco: si leggono a pezzi mentre si guarda.
+    // Senza cache su disco rclone non riempie C: con copie dei film.
+    '--vfs-cache-mode', 'off',
+    '--vfs-read-chunk-size', '4M',
+    '--buffer-size', '8M',
+    '--dir-cache-time', '1m',
+    '--volname', 'NobuVision',
+    // Niente finestra nera del terminale accanto all'app.
+    if (Platform.isWindows) '--no-console',
+  ];
 
   /// Monta il disco come lettera di unita'. Ritorna null se e' montato,
   /// altrimenti il motivo: 'spento' (il disco virtuale non e' acceso),
@@ -611,14 +624,16 @@ class WebDavServer extends ChangeNotifier {
       proc.stderr.transform(const SystemEncoding().decoder).listen(errori.write);
       proc.stdout.drain<void>();
       var uscito = false;
-      unawaited(proc.exitCode.then((codice) {
-        uscito = true;
-        diag('webdav: rclone uscito ($codice) ${errori.toString().trim()}');
-        if (identical(_rclone, proc)) {
-          _rclone = null;
-          notifyListeners();
-        }
-      }));
+      unawaited(
+        proc.exitCode.then((codice) {
+          uscito = true;
+          diag('webdav: rclone uscito ($codice) ${errori.toString().trim()}');
+          if (identical(_rclone, proc)) {
+            _rclone = null;
+            notifyListeners();
+          }
+        }),
+      );
       // rclone non dice "fatto": si aspetta che la lettera compaia davvero.
       // Dire "montato" e poi non trovare il disco in Esplora file sarebbe
       // peggio che dire subito che non e' andata.

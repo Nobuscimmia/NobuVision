@@ -120,6 +120,27 @@ void main() {
       c.dispose();
     });
 
+    // «Fa sì che tutti i bot mandano i file» (29 dicembre 2026): il Pirata
+    // dava la scheda ma non il file, e quello che diceva al «Guarda» (nella
+    // finestrella di Telegram) l'app non lo leggeva.
+    test('il Pirata: quello che dice al «Guarda» si legge (il limite detto li\')', () async {
+      tg.rispostaGuarda = 'Hai raggiunto il limite di download giornaliero';
+      final c = apri('ilpiratadellarete3bot');
+      await c.apri();
+      final e = await c.chiediFilm(603);
+      expect(e.stato, 'limite');
+      expect(e.detto, contains('limite di download'));
+      c.dispose();
+    });
+
+    test('il Pirata: la scheda si\', il file no = senzafile (non muto)', () async {
+      tg.guardaVuoto = true;
+      final c = apri('ilpiratadellarete3bot');
+      await c.apri();
+      expect((await c.chiediFilm(603)).stato, 'senzafile');
+      c.dispose();
+    });
+
     test('film assente, usi finiti', () async {
       final c = apri('ilpiratadellarete3bot');
       await c.apri();
@@ -157,6 +178,36 @@ void main() {
       c.dispose();
     });
 
+    // «I bot continuano a non funzionare» (29 dicembre 2026): da quel giorno
+    // SeriAndo da' le serie solo a chi segue i suoi canali, e l'app prendeva il
+    // primo di quei canali per quello della serie.
+    test('SeriAndo: se vuole che si seguano i suoi canali, ci si iscrive e si richiede', () async {
+      tg.preparaIscrizione();
+      final c = apri('SeriAndoTv_Elenco_bot')..dopoIscrizione = Duration.zero;
+      await c.apri();
+      final iscritte = <int>[];
+      final e = await c.chiediSerie('Tokyo Revengers', iscritta: iscritte.add);
+      expect((e.stato, e.invito), ('ok', 'https://t.me/+AbCdEfGh1234'));
+      expect(iscritte, [BotFinti.sponsor, BotFinti.news]);
+      expect((tg.altri[BotFinti.sponsor]!.stato, tg.altri[BotFinti.news]!.stato), ('dentro', 'dentro'));
+      // Non e' entrata nel canale della serie: quello lo fa la copia.
+      expect(tg.entrato, isFalse);
+      c.dispose();
+    });
+
+    test('SeriAndo: se dopo l iscrizione vuole ancora i canali, si ferma li\' (muto)', () async {
+      tg
+        ..preparaIscrizione()
+        ..sempreFuori = true;
+      final c = apri('SeriAndoTv_Elenco_bot')..dopoIscrizione = Duration.zero;
+      await c.apri();
+      final e = await c.chiediSerie('Tokyo Revengers');
+      expect(e.stato, 'muto');
+      expect(e.detto, contains('devi essere iscritto'));
+      expect(tg.richieste.where((r) => r['@type'] == 'joinChatByInviteLink').length, 1);
+      c.dispose();
+    });
+
     test('SeriAndo: un elenco di serie, si preme quella giusta', () async {
       final c = apri('SeriAndoTv_Elenco_bot');
       await c.apri();
@@ -182,6 +233,21 @@ void main() {
       tg.vecchiaTdlib = true;
       expect(await c.indirizzoApp(), 'https://tma.example/app#tgWebAppData=firmato');
       c.dispose();
+    });
+
+    // «Invalid URL specified» ogni 5 minuti dal 28 dicembre 2026.
+    test('Wicked: se Telegram rifiuta l indirizzo come prima, la apre dalla chat o l app principale', () async {
+      final c = apri('WickedArchivioBot');
+      await c.apri();
+      tg.appMenuRifiutata = true;
+      expect(await c.indirizzoApp(), 'https://tma.example/app#tgWebAppData=dallachat');
+      expect(tg.richieste.where((r) => r['@type'] == 'openWebApp').single['url'], 'https://tma.example/app');
+      tg.appDallaChat = false;
+      expect(await c.indirizzoApp(), 'https://tma.example/main#tgWebAppData=principale');
+      c.dispose();
+      // Chiudendo la chat si chiude anche l'app aperta.
+      await Future<void>.delayed(Duration.zero);
+      expect(tg.richieste.any((r) => r['@type'] == 'closeWebApp' && r['web_app_launch_id'] == 77), isTrue);
     });
 
     test('un nome che non e\' un bot', () async {

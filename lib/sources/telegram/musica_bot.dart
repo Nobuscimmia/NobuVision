@@ -275,6 +275,15 @@ final _schedaDisco = RegExp(r'Album:\s*(.+)', caseSensitive: false);
 bool discoFinito(MessaggioBot m) =>
     !m.mio && m.file == null && RegExp(r'^\W*finished\W*$', caseSensitive: false).hasMatch(m.testo.trim());
 
+/// «Verify you're not a robot»: DeezLoad vuole la prova che sei una persona.
+/// Quella la fa la persona nella chat del bot: l'app non la aggira. Pura.
+bool verificaRobot(MessaggioBot m) =>
+    !m.mio &&
+    RegExp(
+      r"verify (?:that )?you.?re not a robot|not a robot|non sei un robot|captcha|verifica di non essere",
+      caseSensitive: false,
+    ).hasMatch(m.testo);
+
 /// Non ha capito (ha preso il link per una ricerca). Pura.
 bool linkNonCapito(MessaggioBot m) => !m.mio && m.testo.toLowerCase().contains('search options');
 
@@ -302,7 +311,7 @@ bool risultatoDelDisco(Map r, DiscoDeezer d) {
 }
 
 class EsitoDisco {
-  /// ok | limite | assente | muto
+  /// ok | limite | assente | muto | robot (vuole la prova che sei una persona)
   final String stato;
   final MessaggioBot? scheda;
   final List<MessaggioBot> brani;
@@ -322,6 +331,7 @@ Future<EsitoDisco> chiediDisco(ChatBot chat, DiscoDeezer d, {Duration pazienza =
             schedaDisco(m) != null ||
             linkNonCapito(m) ||
             usiFiniti(m.testo) ||
+            verificaRobot(m) ||
             (m.file?.audio ?? false) ||
             discoFinito(m);
         final detto = <String>[];
@@ -333,6 +343,7 @@ Future<EsitoDisco> chiediDisco(ChatBot chat, DiscoDeezer d, {Duration pazienza =
         }
         if (primo == null) return EsitoDisco(detto.any(usiFiniti) ? 'limite' : 'muto', detto: detto.join('\n'));
         if (usiFiniti(primo.testo)) return EsitoDisco('limite', detto: primo.testo);
+        if (verificaRobot(primo)) return EsitoDisco('robot', detto: primo.testo);
         // Si raccoglie tutto quello che arriva dopo la domanda; si aspetta
         // finche' arrivano canzoni, e «Finished.» chiude.
         final brani = <int, MessaggioBot>{};
@@ -350,6 +361,8 @@ Future<EsitoDisco> chiediDisco(ChatBot chat, DiscoDeezer d, {Duration pazienza =
               finito = true;
             } else if (usiFiniti(m.testo) && brani.isEmpty) {
               return EsitoDisco('limite', detto: m.testo);
+            } else if (verificaRobot(m) && brani.isEmpty) {
+              return EsitoDisco('robot', detto: m.testo);
             }
           }
           if (finito || DateTime.now().difference(ultimoArrivo) > pazienza) break;
@@ -599,6 +612,7 @@ class FilaMusica extends ChangeNotifier {
           'pausa': pausaSecondi,
           'conti': conti,
           if (riprendiAlle != null) 'riprendi': riprendiAlle!.toIso8601String(),
+          'rimessi': true,
           'voci': [for (final v in voci) v.toJson()],
         }),
       );
@@ -634,6 +648,18 @@ class FilaMusica extends ChangeNotifier {
         ..addAll({for (final e in ((j['conti'] as Map?) ?? const {}).entries) '${e.key}': (e.value as num).toInt()});
       riprendiAlle = DateTime.tryParse('${j['riprendi'] ?? ''}');
       voci = [for (final x in (j['voci'] as List?) ?? const []) VoceDisco.fromJson((x as Map).cast<String, dynamic>())];
+      // Fino alla 0.4.26 un «Verify you're not a robot» di DeezLoad o un bot
+      // fermo bruciavano i dischi come «muto», uno dopo l'altro: una volta
+      // sola tornano da fare.
+      if (j['rimessi'] != true) {
+        final muti = voci.where((v) => v.stato == 'muto').toList();
+        for (final v in muti) {
+          v
+            ..stato = 'da_fare'
+            ..tentativi = 0;
+        }
+        if (muti.isNotEmpty) diag('fila musica: ${muti.length} dischi senza risposta rimessi da fare');
+      }
     } catch (e) {
       diag('fila musica: non letta ($e)');
     }
@@ -795,6 +821,10 @@ class FilaMusica extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// I dischi senza risposta, di fila.
+  int _muti = 0;
+  final _mutiVoci = <VoceDisco>[];
+
   void _dormi(Duration d) {
     _sveglia?.cancel();
     _sveglia = Timer(d, _parti);
@@ -867,6 +897,25 @@ class FilaMusica extends ChangeNotifier {
         final chat = await _laChat(porta);
         _fase('bot.queue.asking', '${voce.d.artista} – ${voce.d.titolo}');
         final e = await chiediDisco(chat, voce.d, pazienza: pazienza);
+        diag(
+          'fila musica: «${voce.d.artista} – ${voce.d.titolo}»: ${e.stato}'
+          '${e.detto.isEmpty ? '' : ' (il bot: ${e.detto.replaceAll(RegExp(r'\s+'), ' ').trim()})'}',
+        );
+        if (e.stato == 'robot') {
+          // Non si brucia il disco, e non si riprova a raffica: si aspetta
+          // che la persona faccia la prova nella chat di DeezLoad.
+          voce.tentativi = 0;
+          ultimoErrore = 'bot.err.robot';
+          _muti = 0;
+          diag('fila musica: DeezLoad chiede di dimostrare che non sei un robot, riprovo fra 30 min');
+          _fase('', '');
+          _salva();
+          notifyListeners();
+          return _dormi(const Duration(minutes: 30));
+        }
+        _muti = e.stato == 'muto' ? _muti + 1 : 0;
+        if (e.stato == 'muto') _mutiVoci.add(voce);
+        if (e.stato != 'muto') _mutiVoci.clear();
         switch (e.stato) {
           case 'ok':
             final l = lavoroDisco(da: chat.chatId, verso: verso!.id, d: voce.d, info: info, brani: e.brani, su: su);
@@ -881,6 +930,22 @@ class FilaMusica extends ChangeNotifier {
             voce.stato = 'assente';
         }
         ultimoErrore = '';
+        // Tre dischi di fila senza risposta: il bot e' fermo. Non si bruciano
+        // i dischi uno dopo l'altro: si riprovano fra un'ora.
+        if (_muti >= 3) {
+          for (final v in _mutiVoci) {
+            if (v.stato == 'muto') v.stato = 'da_fare';
+            v.tentativi = 0;
+          }
+          _muti = 0;
+          _mutiVoci.clear();
+          diag('fila musica: il bot non risponde a 3 dischi di fila, riprovo fra un\'ora');
+          ultimoErrore = 'bot.err.mute';
+          _fase('', '');
+          _salva();
+          notifyListeners();
+          return _dormi(const Duration(hours: 1));
+        }
       } on BotError catch (e) {
         ultimoErrore = '$e';
         _salva();

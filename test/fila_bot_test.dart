@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:nobuvision/core/i18n.dart';
+import 'package:nobuvision/metadata/details.dart';
 import 'package:nobuvision/metadata/tmdb.dart';
 import 'package:nobuvision/sources/telegram/bot_fonti.dart';
 import 'package:nobuvision/sources/telegram/channel_admin.dart';
@@ -47,6 +48,7 @@ void main() {
     CopiaDalCanale? copia,
     CopieAperte? aperte,
     WickedApi Function(ChatBot)? wicked,
+    DettagliTitolo? dettagli,
   }) => FilaBot(
     bot: bot,
     cartella: cartella.path,
@@ -54,7 +56,7 @@ void main() {
     gia: gia,
     giaPuntata: giaPuntata,
     pagina: pagina,
-    dettagli: (id, tv) async => null,
+    dettagli: dettagli ?? (id, tv) async => null,
     metti: (l) async => messi.add(l),
     copia: copia,
     copieAperte: aperte,
@@ -100,7 +102,89 @@ void main() {
     });
   });
 
+  test('le serie finite sul canale da seguire (lo stesso per tante) tornano da fare', () async {
+    File('${cartella.path}/fila_seriandotv_elenco_bot.json').writeAsStringSync(
+      jsonEncode({
+        'attiva': false,
+        'verso': {'id': canale.id, 'name': canale.name},
+        'lascia': [-1077],
+        'voci': [
+          {'id': 1, 't': 'Chucky', 'a': 2021, 's': 'saltato', 'n': 1, 'c': -1077, 'nuovo': true},
+          {'id': 2, 't': 'Grimm', 'a': 2011, 's': 'saltato', 'n': 1, 'c': -1077, 'nuovo': true},
+          {'id': 3, 't': 'Dark', 'a': 2017, 's': 'saltato', 'n': 1, 'c': -2001, 'nuovo': true},
+          {'id': 4, 't': 'Lost', 'a': 2004, 's': 'saltato', 'n': 0},
+        ],
+      }),
+    );
+    final f = fila('SeriAndoTv_Elenco_bot', elenco(const []), []);
+    await f.riprendiDaSoli();
+    expect(
+      {for (final v in f.voci) v.titolo: (v.stato, v.chat)},
+      {'Chucky': ('da_fare', 0), 'Grimm': ('da_fare', 0), 'Dark': ('saltato', -2001), 'Lost': ('saltato', 0)},
+    );
+    expect(f.daLasciare, isEmpty);
+  });
+
+  test(
+    'il Pirata: 3 schede senza file di fila = per oggi basta, i film restano da fare',
+    () async {
+      tg
+        ..fileSubito = false
+        ..guardaVuoto = true
+        ..film.addAll({13: 'Forrest.Gump.1994.mkv', 597: 'Titanic.1997.mkv'});
+      final f = fila(
+        'ilpiratadellarete3bot',
+        elenco([
+          TmdbHit(id: 603, tv: false, title: 'Matrix', year: 1999),
+          TmdbHit(id: 680, tv: false, title: 'Pulp Fiction', year: 1994),
+          TmdbHit(id: 13, tv: false, title: 'Forrest Gump', year: 1994),
+          TmdbHit(id: 597, tv: false, title: 'Titanic', year: 1997),
+        ]),
+        [],
+      );
+      await f.avvia(verso: canale, pausaSecondi: 0);
+      await f.giro;
+      expect(f.riprendiAlle, DateTime(2026, 12, 29, 0, 10));
+      expect(f.voci.map((v) => v.stato).toSet(), {'da_fare'});
+      // Il quarto non si chiede nemmeno.
+      expect(tg.richieste.where((r) => r['@type'] == 'sendMessage').length, 3);
+      f.ferma();
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
   group('il Pirata', () {
+    // «Controlla se anche tutti gli altri bot poi inoltrano i messaggi alle
+    // chat giuste» (29 dicembre 2026).
+    test('un cartone va nel canale dei cartoni, un film anime senza canale suo nei film', () async {
+      final messi = <LavoroCanale>[];
+      const cartoni = (id: -100801, name: 'Animazione film');
+      final f = fila(
+        'ilpiratadellarete3bot',
+        elenco([
+          TmdbHit(id: 603, tv: false, title: 'Matrix', year: 1999),
+          TmdbHit(id: 680, tv: false, title: 'Pulp Fiction', year: 1994),
+        ]),
+        messi,
+        dettagli: (id, tv) async => MediaDetails(
+          provider: 'tmdb',
+          genres: const ['Animazione'],
+          extra: {'original_language': id == 603 ? 'en' : 'ja'},
+        ),
+      );
+      f.collega(
+        gia: (t, a, tipo) => false,
+        giaPuntata: (t, s, n) => false,
+        chiave: () => '',
+        canale: (tipo) => tipo == 'cartonifilm' ? cartoni : null,
+      );
+      await f.avvia(verso: canale, pausaSecondi: 0);
+      await f.giro;
+      expect({for (final l in messi) l.titolo: l.destinazione}, {'Matrix': cartoni.id, 'Pulp Fiction': canale.id});
+      expect(FilaBot.tipoFilm(null), 'film');
+      expect(FilaBot.tipoFilm(const MediaDetails(provider: 'tmdb', genres: ['Dramma'])), 'film');
+    });
+
     test('uno alla volta, salta quelli gia\' nei canali, ognuno sotto la sua scheda', () async {
       final messi = <LavoroCanale>[];
       final f = fila(

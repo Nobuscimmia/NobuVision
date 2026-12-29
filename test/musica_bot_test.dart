@@ -337,6 +337,35 @@ void main() {
       g.dispose();
     });
 
+    // «Fa sì che tutti i bot mandano i file» (29 dicembre 2026): DeezLoad
+    // chiedeva «Verify you're not a robot» e i dischi finivano «muti».
+    test('«Verify you\'re not a robot»: il disco non si brucia, si avvisa e si riprova dopo', () async {
+      final tg = BotFinti()..robotDeez = true;
+      final f = nuova(tg, []);
+      await f.aggiungi(const [DiscoDeezer(12, 'Blood 1983', 'In This Moment', tracce: 3)], (id: -1, name: 'M'));
+      await f.giro;
+      expect((f.voci.single.stato, f.voci.single.tentativi), ('da_fare', 0));
+      expect(f.ultimoErrore, 'bot.err.robot');
+      expect(tg.richieste.where((r) => r['@type'] == 'sendMessage').length, 1);
+      f.dispose();
+    });
+
+    test('i dischi «muti» delle versioni di prima tornano da fare, una volta sola', () async {
+      File('${dir.path}/fila_musica.json').writeAsStringSync(
+        jsonEncode({
+          'attiva': false,
+          'voci': [
+            {'id': 12, 't': 'Blood 1983', 'a': 'In This Moment', 's': 'muto', 'n': 2},
+            {'id': 11, 't': 'Crawl', 'a': 'In This Moment', 's': 'arrivato', 'n': 0},
+          ],
+        }),
+      );
+      final f = nuova(BotFinti(), []);
+      await f.riprendiDaSoli();
+      expect(f.voci.map((v) => v.stato), ['da_fare', 'arrivato']);
+      f.dispose();
+    });
+
     test('il limite: si riparte dopo mezzanotte', () async {
       final tg = BotFinti()..usiDeez = 0;
       final f = nuova(tg, [], adesso: () => DateTime(2026, 12, 28, 15));

@@ -68,6 +68,12 @@ String mimePerNome(String nome) {
   if (n.endsWith('.m4a')) return 'audio/mp4';
   if (n.endsWith('.ogg') || n.endsWith('.opus')) return 'audio/ogg';
   if (n.endsWith('.wav')) return 'audio/wav';
+  // I manga e i libri del disco virtuale.
+  if (n.endsWith('.cbz')) return 'application/vnd.comicbook+zip';
+  if (n.endsWith('.cbr')) return 'application/vnd.comicbook-rar';
+  if (n.endsWith('.pdf')) return 'application/pdf';
+  if (n.endsWith('.epub')) return 'application/epub+zip';
+  if (n.endsWith('.zip')) return 'application/zip';
   return 'video/mp4';
 }
 
@@ -106,8 +112,7 @@ class TelegramStreamServer {
   ///
   /// [pezzi]: i messaggi di UN file tagliato in piu' parti (`.001`, `.002`):
   /// il server li mette in fila e il player vede un file solo.
-  Future<String?> urlPerMessaggio(int chatId, int messageId,
-      {List<int>? pezzi}) async {
+  Future<String?> urlPerMessaggio(int chatId, int messageId, {List<int>? pezzi}) async {
     await _avvia();
     final s = _server;
     if (s == null) return null;
@@ -116,8 +121,7 @@ class TelegramStreamServer {
 
   /// Lo stesso indirizzo, ma con l'IP di rete: e' quello da dare a una TV,
   /// che 127.0.0.1 non sa cosa sia. null se non si e' in rete.
-  Future<String?> urlDiRetePerMessaggio(int chatId, int messageId,
-      {List<int>? pezzi}) async {
+  Future<String?> urlDiRetePerMessaggio(int chatId, int messageId, {List<int>? pezzi}) async {
     await _avvia();
     final s = _server;
     final ip = await indirizzoDiRete();
@@ -135,10 +139,7 @@ class TelegramStreamServer {
   /// si capisca perche'.
   static Future<String?> indirizzoDiRete() async {
     try {
-      final schede = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      );
+      final schede = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false);
       for (final s in schede) {
         for (final a in s.addresses) {
           if (a.isLoopback) continue;
@@ -158,8 +159,7 @@ class TelegramStreamServer {
     // pronto; chiamarla qui copre il caso in cui nessuno l'abbia fatto prima.
     AccountsPool.instance.init();
     final caso = Random.secure();
-    _gettone = List.generate(16, (_) => caso.nextInt(16).toRadixString(16))
-        .join();
+    _gettone = List.generate(16, (_) => caso.nextInt(16).toRadixString(16)).join();
     try {
       // Si ascolta su TUTTI gli indirizzi, non solo su 127.0.0.1: quando si
       // trasmette su una TV e' LEI a scaricare il video, e il loopback per
@@ -212,8 +212,7 @@ class TelegramStreamServer {
     final media = pezzi.first.media;
     final size = pezzi.fold<int>(0, (a, p) => a + p.size);
     // Il nome "vero" del file tagliato e' quello senza .001: serve per il tipo.
-    final nomeVero =
-        media.fileName.replaceFirst(RegExp(r'[._]\d{3}$'), '');
+    final nomeVero = media.fileName.replaceFirst(RegExp(r'[._]\d{3}$'), '');
 
     final range = parseRange(req.headers.value(HttpHeaders.rangeHeader), size);
     final start = range?.start ?? 0;
@@ -225,8 +224,7 @@ class TelegramStreamServer {
       ..set(HttpHeaders.contentTypeHeader, mimePerNome(nomeVero))
       ..set(HttpHeaders.contentLengthHeader, '${end - start + 1}');
     if (range != null) {
-      r.headers.set(HttpHeaders.contentRangeHeader,
-          'bytes $start-$end/$size');
+      r.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/$size');
     }
     if (req.method == 'HEAD') {
       await r.close();
@@ -239,8 +237,7 @@ class TelegramStreamServer {
     var pos = start;
     // Ci si segna che questo film si sta guardando: sul disco restano solo
     // gli ultimi (copie_film.dart).
-    final copia = CopieFilm.instance.aperto(chatId, [for (final x in ids) x!], nomeVero,
-        film: media.type == 'movie');
+    final copia = CopieFilm.instance.aperto(chatId, [for (final x in ids) x!], nomeVero, film: media.type == 'movie');
     try {
       for (final pz in pezzi) {
         final fine = inizio + pz.size - 1;
@@ -272,8 +269,7 @@ class TelegramStreamServer {
   /// Con account in aggiunta si va a blocchi su tutti; se quella via si
   /// ferma (nessun account vede il canale, blocchi falliti) il resto della
   /// Range lo fa la via di sempre, dal punto esatto in cui ci si era fermati.
-  Future<int> _inviaPezzo(
-      HttpResponse r, TgMedia media, int size, int start, int end) async {
+  Future<int> _inviaPezzo(HttpResponse r, TgMedia media, int size, int start, int end) async {
     final pool = AccountsPool.instance;
     if (!pool.attivo) return _inviaPezzoSingolo(r, media, start, end);
     final mia = ++_prossimaRichiesta;
@@ -286,8 +282,7 @@ class TelegramStreamServer {
     }
     if (!esito.ripiega) return esito.inviati;
     // Il resto con un account solo, dal byte esatto dove ci si era fermati.
-    return esito.inviati +
-        await _inviaPezzoSingolo(r, media, start + esito.inviati, end);
+    return esito.inviati + await _inviaPezzoSingolo(r, media, start + esito.inviati, end);
   }
 
   /// La via a piu' account: i blocchi arrivano in ordine dal programmatore,
@@ -295,13 +290,20 @@ class TelegramStreamServer {
   /// sono. [ripiega] vero = la via a blocchi si e' inceppata e il resto va
   /// fatto alla vecchia maniera; falso = finito, oppure il player se n'e'
   /// andato, oppure una richiesta piu' nuova ha preso il comando.
-  Future<({int inviati, bool ripiega})> _inviaABlocchi(HttpResponse r,
-      TgMedia media, int size, int start, int end, int mia,
-      AccountsPool pool) async {
-    diag('tg stream: ${media.fileName} byte $start-$end a blocchi '
-        '(${pool.fonti().length} account)');
-    final lettore = pool.programmatore
-        .leggi(TgFileRif(media.chatId, media.messageId, size), start, end);
+  Future<({int inviati, bool ripiega})> _inviaABlocchi(
+    HttpResponse r,
+    TgMedia media,
+    int size,
+    int start,
+    int end,
+    int mia,
+    AccountsPool pool,
+  ) async {
+    diag(
+      'tg stream: ${media.fileName} byte $start-$end a blocchi '
+      '(${pool.fonti().length} account)',
+    );
+    final lettore = pool.programmatore.leggi(TgFileRif(media.chatId, media.messageId, size), start, end);
     // La piu' recente vince: quella vecchia smette subito di aspettare.
     _lettori.remove(media.fileId)?.chiudi();
     _lettori[media.fileId] = lettore;
@@ -339,8 +341,7 @@ class TelegramStreamServer {
   /// La via di sempre, con l'account principale soltanto: TDLib scarica
   /// dall'offset in avanti e si legge il file man mano che cresce.
   /// Ritorna quanti byte ha mandato (meno del previsto = interrotto).
-  Future<int> _inviaPezzoSingolo(
-      HttpResponse r, TgMedia media, int start, int end) async {
+  Future<int> _inviaPezzoSingolo(HttpResponse r, TgMedia media, int start, int end) async {
     final tg = TelegramService.instance;
     final mia = ++_prossimaRichiesta;
     _padrone[media.fileId] = mia;

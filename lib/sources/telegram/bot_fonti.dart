@@ -266,10 +266,43 @@ bool serieAssente(MessaggioBot m) =>
       caseSensitive: false,
     ).hasMatch(m.testo);
 
+/// «Per poter visualizzare questa serie devi essere iscritto ai seguenti
+/// canali!»: SeriAndo da' la serie solo a chi segue i suoi canali. Pura.
+bool iscrizioneChiesta(MessaggioBot m) => !m.mio && chiedeIscrizione(m.testo);
+
+/// Lo stesso per un testo qualunque (anche la risposta a un pulsante). Pura.
+bool chiedeIscrizione(String testo) => RegExp(
+  r'devi (?:prima )?(?:essere |esser )?iscritt|iscriviti ai|iscritt[oa] ai seguenti|unisciti a|join (?:our|the) channel',
+  caseSensitive: false,
+).hasMatch(testo);
+
+/// I nomi dei canali (@nome o t.me/nome) scritti in un testo, senza i bot. Pura.
+List<String> canaliNelTesto(String testo) => {
+  for (final x in RegExp(
+    r'(?:@|(?:t|telegram)\.me/)([A-Za-z][A-Za-z0-9_]{3,31})\b',
+    caseSensitive: false,
+  ).allMatches(testo))
+    if (!x.group(1)!.toLowerCase().endsWith('bot') && x.group(1)!.toLowerCase() != 'joinchat') x.group(1)!,
+}.toList();
+
+final _pubblico = RegExp(
+  r'(?:https?://)?(?:t|telegram)\.me/([A-Za-z][A-Za-z0-9_]{3,31})(?![A-Za-z0-9_/])',
+  caseSensitive: false,
+);
+
+/// I canali pubblici (t.me/nome) di un messaggio, senza i bot. Pura.
+List<String> canaliPubblici(MessaggioBot m) => {
+  for (final u in [...m.link, for (final p in m.tuttiIPulsanti) p.url])
+    for (final x in _pubblico.allMatches(u))
+      if (!x.group(1)!.toLowerCase().endsWith('bot') && x.group(1)!.toLowerCase() != 'joinchat') x.group(1)!,
+}.toList();
+
 /// Come e' andata una domanda a un bot.
 class EsitoBot {
   /// 'ok', 'assente', 'limite', 'altro' (ha risposto con un'altra cosa),
-  /// 'muto' (non ha mandato niente), 'errore'
+  /// 'muto' (non ha mandato niente), 'senzafile' (il Pirata: la scheda si',
+  /// il file no), 'errore', 'iscriviti' (vuole che si
+  /// seguano i suoi canali: [messaggio] e' quello coi canali)
   final String stato;
 
   /// Il messaggio col file, o il canale dell'invito.
@@ -482,6 +515,14 @@ class ChatBot extends ChangeNotifier {
     return isTdError(vecchia) ? r : vecchia;
   }
 
+  /// Un indirizzo senza la parte dopo «?» e «#» (per il registro).
+  static String _senzaDomanda(String url) {
+    final u = Uri.tryParse(url);
+    return u == null || u.host.isEmpty
+        ? '«${url.length > 60 ? url.substring(0, 60) : url}»'
+        : '${u.scheme}://${u.host}${u.path}';
+  }
+
   /// L'indirizzo dell'app del bot, gia' firmato per questo account: aperto
   /// nel browser, l'app sa chi e' (come dentro Telegram). Senza [url] quella
   /// del menu del bot. Vuoto se il bot non ne ha.
@@ -516,8 +557,62 @@ class ChatBot extends ChangeNotifier {
       }
     }
     final r = await _conParametri({'@type': 'getWebAppUrl', 'bot_user_id': userId, 'url': url});
-    if (isTdError(r)) throw BotError('bot.err.app', tdErrorMessage(r));
-    return '${r['url'] ?? ''}';
+    if (!isTdError(r)) return '${r['url'] ?? ''}';
+    // «Invalid URL specified» (Wicked dal 28 dicembre 2026): si prova come
+    // la apre Telegram stesso, poi le altre strade.
+    final perche = tdErrorMessage(r);
+    final dove = _senzaDomanda(url);
+    diag('bot $username: app $dove rifiutata ($perche), provo gli altri modi');
+    // Il pulsante del menu si apre «dentro» la chat del bot.
+    final dentro = await _conParametri({
+      '@type': 'openWebApp',
+      'chat_id': chatId,
+      'bot_user_id': userId,
+      'url': url,
+      'reply_to': null,
+    });
+    if (!isTdError(dentro) && '${dentro['url'] ?? ''}'.isNotEmpty) {
+      if ((dentro['launch_id'] as num?)?.toInt() case final id? when id != 0) _appAperte.add(id);
+      diag('bot $username: app $dove aperta dalla chat');
+      return '${dentro['url']}';
+    }
+    // L'app principale del bot.
+    final principale = await _conParametri({
+      '@type': 'getMainWebApp',
+      'chat_id': chatId,
+      'bot_user_id': userId,
+      'start_parameter': '',
+    });
+    if (!isTdError(principale) && '${principale['url'] ?? ''}'.isNotEmpty) {
+      diag('bot $username: aperta l app principale del bot');
+      return '${principale['url']}';
+    }
+    // Un link «t.me/bot/app».
+    final link = RegExp(r'^https?://t\.me/([A-Za-z0-9_]+)/([A-Za-z0-9_]+)').firstMatch(url);
+    if (link != null) {
+      final nome = link.group(2)!;
+      final trovata = await _chiedi({'@type': 'searchWebApp', 'bot_user_id': userId, 'web_app_short_name': nome});
+      if (!isTdError(trovata)) {
+        final l = await _conParametri({
+          '@type': 'getWebAppLinkUrl',
+          'chat_id': chatId,
+          'bot_user_id': userId,
+          'web_app_short_name': nome,
+          'start_parameter': Uri.tryParse(url)?.queryParameters['startapp'] ?? '',
+          'allow_write_access': true,
+        });
+        if (!isTdError(l) && '${l['url'] ?? ''}'.isNotEmpty) {
+          diag('bot $username: app $nome aperta dal suo link');
+          return '${l['url']}';
+        }
+      }
+    }
+    diag(
+      'bot $username: app $dove non si apre in nessun modo '
+      '(dalla chat: ${isTdError(dentro) ? tdErrorMessage(dentro) : 'senza indirizzo'}; '
+      'principale: ${isTdError(principale) ? tdErrorMessage(principale) : 'senza indirizzo'})',
+    );
+    throw BotError('bot.err.app', perche);
   }
 
   /// Il bot ha un'app (il pulsante del menu)?
@@ -613,12 +708,32 @@ class ChatBot extends ChangeNotifier {
             .firstOrNull;
         if (guarda != null) {
           _stato('bot.asking.file');
-          await premi(primo, guarda);
+          var r = await premi(primo, guarda);
+          // La risposta al pulsante (la finestrella che Telegram fa vedere):
+          // prima l'app non la leggeva, e un «limite raggiunto» o un «iscriviti
+          // al canale» detti li' sembravano un bot muto.
+          if (r.testo.isNotEmpty || r.url.isNotEmpty) {
+            diag('bot $username: a «${guarda.testo}» risponde «${r.testo}»${r.url.isEmpty ? '' : ' ${r.url}'}');
+          }
+          if (r.testo.isNotEmpty) detto.add(r.testo);
+          if (usiFiniti(r.testo)) return EsitoBot('limite', detto: parole());
+          if (chiedeIscrizione(r.testo)) {
+            final presi = await _iscriviti([
+              ?invitoDa(r.url),
+              ?invitoDa(r.testo),
+            ], {...canaliNelTesto(r.testo), ...canaliNelTesto(r.url)}.toList());
+            diag('bot $username: per il file vuole che si seguano ${presi.length} canali: fatto, ripremo');
+            await Future.delayed(dopoIscrizione);
+            r = await premi(primo, guarda);
+            if (r.testo.isNotEmpty) detto.add(r.testo);
+            if (usiFiniti(r.testo)) return EsitoBot('limite', detto: parole());
+          }
         }
         file = await _aspetta(primo.id, suo, attesaFile, detto: detto, basta: altra);
       }
       if (file == null) {
-        return EsitoBot(detto.any(usiFiniti) ? 'limite' : 'muto', detto: parole());
+        // La scheda si', il file no: 'senzafile' (non 'muto', il bot risponde).
+        return EsitoBot(detto.any(usiFiniti) ? 'limite' : 'senzafile', detto: parole());
       }
       return EsitoBot('ok', messaggio: file);
     } finally {
@@ -634,7 +749,61 @@ class ChatBot extends ChangeNotifier {
   /// Il titolo scritto da solo non lo legge: si manda /start, si preme
   /// «Cerca» nel menu e poi si scrive il nome. A volte risponde con un elenco
   /// di serie (un pulsante ciascuna): si preme quella giusta.
-  Future<EsitoBot> chiediSerie(String nome) => _aTurno(() async {
+  ///
+  /// Se prima vuole che si seguano i suoi canali («devi essere iscritto ai
+  /// seguenti canali»), ci si iscrive (e ci si resta: [iscritta] li dice a chi
+  /// chiama, perche' non ne esca) e si richiede la serie una volta.
+  Future<EsitoBot> chiediSerie(String nome, {void Function(int chat)? iscritta}) async {
+    final e = await _chiediSerie(nome);
+    if (e.stato != 'iscriviti') return e;
+    final presi = await iscriviti(e.messaggio!);
+    for (final c in presi) {
+      iscritta?.call(c.id);
+    }
+    diag(
+      'bot $username: per dare le serie vuole che si seguano ${presi.length} canali '
+      '(${presi.map((c) => c.name).join(', ')}): fatto, richiedo «$nome»',
+    );
+    await Future.delayed(dopoIscrizione);
+    final ancora = await _chiediSerie(nome);
+    if (ancora.stato != 'iscriviti') return ancora;
+    diag('bot $username: chiede ancora di seguire i suoi canali');
+    return EsitoBot('muto', detto: ancora.detto);
+  }
+
+  /// Quanto si aspetta fra l'iscrizione ai canali del bot e la nuova domanda.
+  Duration dopoIscrizione = const Duration(seconds: 3);
+
+  /// Si iscrive ai canali di un messaggio [iscrizioneChiesta]: gli inviti e
+  /// quelli pubblici (t.me/nome). Ritorna id e nome di ognuno.
+  Future<List<({int id, String name})>> iscriviti(MessaggioBot m) => _iscriviti(m.inviti, canaliPubblici(m));
+
+  Future<List<({int id, String name})>> _iscriviti(List<String> inviti, List<String> pubblici) async {
+    final presi = <({int id, String name})>[];
+    for (final i in inviti) {
+      final c = await entraNuovo(i);
+      presi.add((id: c.id, name: c.name));
+    }
+    for (final u in pubblici) {
+      final c = await _chiedi({'@type': 'searchPublicChat', 'username': u});
+      if (isTdError(c)) {
+        diag('bot $username: il canale @$u non si trova (${tdErrorMessage(c)})');
+        continue;
+      }
+      final id = (c['id'] as num).toInt();
+      final stato = await iscrizione(id);
+      if (stato != 'dentro' && stato != 'mio') {
+        final r = await _chiedi({'@type': 'joinChat', 'chat_id': id});
+        if (isTdError(r) && !tdErrorMessage(r).contains('USER_ALREADY_PARTICIPANT')) {
+          throw BotError('bot.err.invite', tdErrorMessage(r));
+        }
+      }
+      presi.add((id: id, name: '${c['title'] ?? u}'));
+    }
+    return presi;
+  }
+
+  Future<EsitoBot> _chiediSerie(String nome) => _aTurno(() async {
     _stato('bot.asking');
     try {
       await aggiorna();
@@ -657,6 +826,7 @@ class ChatBot extends ChangeNotifier {
           daQui,
           (m) =>
               m.inviti.isNotEmpty ||
+              iscrizioneChiesta(m) ||
               serieAssente(m) ||
               usiFiniti(m.testo) ||
               m.tuttiIPulsanti.any((p) => p.tipo == TipoPulsante.callback),
@@ -665,6 +835,9 @@ class ChatBot extends ChangeNotifier {
           prima: firme,
         );
         if (m == null) return EsitoBot('muto', detto: detto.join('\n'));
+        // Prima di tutto il resto: anche questo messaggio ha degli inviti, ma
+        // ai canali del bot, non a quello della serie.
+        if (iscrizioneChiesta(m)) return EsitoBot('iscriviti', messaggio: m, detto: m.testo);
         if (m.inviti.isNotEmpty) {
           // «Troverai tutte le stagioni di X nel seguente canale»: X dev'essere lei.
           final chi = RegExp(r'stagioni di (.+?) nel seguente canale', caseSensitive: false).firstMatch(m.testo);

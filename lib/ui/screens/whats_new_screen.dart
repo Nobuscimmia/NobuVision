@@ -40,6 +40,7 @@ class NewsItem {
 /// Le voci, dalle più recenti. Titolo e testo stanno nelle traduzioni:
 /// `news.<id>.t` e `news.<id>.d` (il testo dice sempre anche DOVE si trova).
 const newsItems = <NewsItem>[
+  NewsItem('drivech', Icons.folder_copy_rounded, NewsTarget.settings),
   NewsItem('total', Icons.auto_fix_high_rounded, NewsTarget.telegram),
   NewsItem('leave', Icons.logout_rounded, NewsTarget.bot),
   NewsItem('botauto', Icons.autorenew_rounded, NewsTarget.bot),

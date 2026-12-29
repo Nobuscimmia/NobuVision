@@ -52,6 +52,13 @@ class BotFinti implements TdPorta {
   };
   var usiDeez = 10;
 
+  /// DeezLoad vuole la prova che sei una persona (29 dicembre 2026).
+  var robotDeez = false;
+
+  /// Il Pirata: cosa risponde a «Guarda» (la finestrella), e se manda il file.
+  String? rispostaGuarda;
+  var guardaVuoto = false;
+
   /// false = il link scritto non lo capisce (serve la ricerca in linea).
   var linkCapito = true;
 
@@ -73,6 +80,10 @@ class BotFinti implements TdPorta {
   void _disco(String s) {
     final id = int.tryParse(RegExp(r'deezer\.com/(?:\w+/)?album/(\d+)').firstMatch(s)?.group(1) ?? '');
     if (id == null) return;
+    if (robotDeez) {
+      scrive(deez, {'@type': 'messageText', 'text': testo("Verify you're not a robot")});
+      return;
+    }
     if (usiDeez-- <= 0) {
       scrive(deez, {'@type': 'messageText', 'text': testo('⚠️ Daily limit reached, try again tomorrow')});
       return;
@@ -180,6 +191,23 @@ class BotFinti implements TdPorta {
       if (!aspettaNome) return;
       aspettaNome = false;
       final n = s.toLowerCase();
+      // Dal 29 dicembre 2026: la serie solo a chi segue i suoi canali.
+      if (vuoleIscrizione && (altri[sponsor]?.stato ?? 'fuori') == 'fuori') {
+        scrive(
+          c,
+          {
+            '@type': 'messageText',
+            'text': testo(
+              '⚠️ ATTENZIONE ⚠️ Per poter visualizzare questa serie devi essere iscritto ai seguenti canali!',
+            ),
+          },
+          tasti: tastiera([
+            [url('📺 SeriAndo Canale', 'https://t.me/+SponsOr12345')],
+            [url('🎬 SeriAndo News', 'https://t.me/SeriAndoNews')],
+          ]),
+        );
+        return;
+      }
       if (n.contains('tokyo')) {
         cambia(c, menu, invitoSerie('Tokyo Revengers', 'AbCdEfGh1234'));
       } else if (n.contains('bear')) {
@@ -201,11 +229,29 @@ class BotFinti implements TdPorta {
   var aspettaNome = false;
   var menu = 0;
 
+  /// Telegram non accetta piu' l'indirizzo dell'app del menu come prima
+  /// (Wicked, 28 dicembre 2026); [appDallaChat]: aperta dalla chat va.
+  var appMenuRifiutata = false;
+  var appDallaChat = true;
+
   /// I bot che non rispondono piu' a niente.
   final zitti = <int>{};
 
   /// Telegram non fa entrare in altri canali per N secondi.
   int? floodInviti;
+
+  /// SeriAndo vuole che si seguano i suoi canali ([sponsor], con un invito, e
+  /// @SeriAndoNews, pubblico); [sempreFuori]: anche dopo non ti trova iscritto.
+  var vuoleIscrizione = false;
+  var sempreFuori = false;
+  static const sponsor = -1077, news = -1078;
+  void preparaIscrizione() {
+    vuoleIscrizione = true;
+    altri[sponsor] = (nome: 'SeriAndo Canale', stato: 'fuori');
+    altri[news] = (nome: 'SeriAndo News', stato: 'fuori');
+    invitiAltri['https://t.me/+SponsOr12345'] = sponsor;
+  }
+
   var usiSeriando = 10;
   Map<String, dynamic> tastiera(List<List<Map<String, dynamic>>> righe) => {
     '@type': 'replyMarkupInlineKeyboard',
@@ -240,6 +286,13 @@ class BotFinti implements TdPorta {
     await Future<void>.delayed(Duration.zero);
     final no = {'@type': 'error', 'code': 400, 'message': 'Bad Request'};
     switch (r['@type']) {
+      case 'searchPublicChat' when '${r['username']}'.toLowerCase() == 'seriandonews' && altri.containsKey(news):
+        return {
+          '@type': 'chat',
+          'id': news,
+          'title': 'SeriAndo News',
+          'type': {'@type': 'chatTypeSupergroup', 'supergroup_id': -news},
+        };
       case 'searchPublicChat':
         final c = nomi['${r['username']}'.toLowerCase()];
         if (c == null) {
@@ -299,7 +352,10 @@ class BotFinti implements TdPorta {
             () => cambia(seriando, chat[seriando]!.last['id'] as int, invitoSerie('The Bear', 'OrsoOrso99')),
           );
         }
-        if (dati.startsWith('g')) {
+        if (dati.startsWith('g') && rispostaGuarda != null) {
+          return {'@type': 'callbackQueryAnswer', 'text': rispostaGuarda, 'url': ''};
+        }
+        if (dati.startsWith('g') && !guardaVuoto) {
           Timer(const Duration(milliseconds: 15), () => video(pirata, film[int.parse(dati.substring(1))]!));
         }
         return {'@type': 'callbackQueryAnswer', 'text': '', 'url': ''};
@@ -370,6 +426,14 @@ class BotFinti implements TdPorta {
         if (id == -1009) entrato = false;
         if (altri[id] case final a?) altri[id] = (nome: a.nome, stato: 'fuori');
         return {'@type': 'ok'};
+      case 'joinChatByInviteLink' when invitiAltri.containsKey('${r['invite_link']}'):
+        final id = invitiAltri['${r['invite_link']}']!;
+        if (!sempreFuori) altri[id] = (nome: altri[id]!.nome, stato: 'dentro');
+        return {'@type': 'chat', 'id': id, 'title': altri[id]!.nome};
+      case 'joinChat' when altri.containsKey(r['chat_id']):
+        final id = r['chat_id'] as int;
+        if (!sempreFuori) altri[id] = (nome: altri[id]!.nome, stato: 'dentro');
+        return {'@type': 'ok'};
       case 'joinChatByInviteLink':
         entrato = true;
         // Telegram a volte risponde solo «ok».
@@ -384,6 +448,14 @@ class BotFinti implements TdPorta {
                 : {'text': '', 'url': ''},
           },
         };
+      case 'getWebAppUrl' when appMenuRifiutata:
+        return {'@type': 'error', 'code': 400, 'message': 'Invalid URL specified'};
+      case 'openWebApp' when appMenuRifiutata && !appDallaChat:
+        return {'@type': 'error', 'code': 400, 'message': 'Invalid URL specified'};
+      case 'openWebApp' when appMenuRifiutata:
+        return {'@type': 'webAppInfo', 'launch_id': 77, 'url': '${r['url']}#tgWebAppData=dallachat'};
+      case 'getMainWebApp' when appMenuRifiutata:
+        return {'@type': 'mainWebApp', 'url': 'https://tma.example/main#tgWebAppData=principale'};
       case 'getWebAppUrl':
         if (vecchiaTdlib && r.containsKey('parameters')) return no;
         return {'@type': 'httpUrl', 'url': '${r['url']}#tgWebAppData=firmato'};

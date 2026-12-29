@@ -8,38 +8,104 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nobuvision/data/models.dart';
 import 'package:nobuvision/data/repository.dart';
+import 'package:nobuvision/sources/telegram/stream_server.dart' show mimePerNome;
 import 'package:nobuvision/vfs/webdav_server.dart';
 import 'package:sqlite3/open.dart';
 
 MediaItem item(String title, String type, {int year = 0}) => MediaItem(
-      id: 1, libraryId: 1, title: title, type: type, year: year, rating: 0,
-      genres: '[]', overview: '', emoji: '', color1: 0, color2: 0,
-      metadataJson: '{}', localPath: '', seasons: 0, watched: false,
-      favorite: false, positionSeconds: 0, durationSeconds: 0,
-      addedAt: DateTime(2026), sourceType: 'tg', sourceRef: '',
-    );
+  id: 1,
+  libraryId: 1,
+  title: title,
+  type: type,
+  year: year,
+  rating: 0,
+  genres: '[]',
+  overview: '',
+  emoji: '',
+  color1: 0,
+  color2: 0,
+  metadataJson: '{}',
+  localPath: '',
+  seasons: 0,
+  watched: false,
+  favorite: false,
+  positionSeconds: 0,
+  durationSeconds: 0,
+  addedAt: DateTime(2026),
+  sourceType: 'tg',
+  sourceRef: '',
+);
 
 Episode ep(int s, int e) => Episode(
-      id: 1, mediaId: 1, season: s, episode: e, title: '', watched: false,
-      positionSeconds: 0, durationSeconds: 0, sourceRef: '', localPath: '',
-      overview: '', stillUrl: '',
-    );
+  id: 1,
+  mediaId: 1,
+  season: s,
+  episode: e,
+  title: '',
+  watched: false,
+  positionSeconds: 0,
+  durationSeconds: 0,
+  sourceRef: '',
+  localPath: '',
+  overview: '',
+  stillUrl: '',
+);
 
 void main() {
   if (Platform.isWindows) {
-    open.overrideFor(
-        OperatingSystem.windows, () => ffi.DynamicLibrary.open('winsqlite3.dll'));
+    open.overrideFor(OperatingSystem.windows, () => ffi.DynamicLibrary.open('winsqlite3.dll'));
   }
 
   group('nomi e albero', () {
     test('percorsi alla Jellyfin', () {
-      expect(vfsPathFor(item('Dune: Parte Due', 'movie', year: 2024), ext: '.mkv'),
-          ['Film', 'Dune Parte Due (2024).mkv']);
-      expect(vfsPathFor(item('Dark', 'series', year: 2017), episode: ep(2, 1), ext: '.mp4'),
-          ['Serie', 'Dark (2017)', 'Stagione 02', 'Dark S02E01.mp4']);
+      expect(vfsPathFor(item('Dune: Parte Due', 'movie', year: 2024), ext: '.mkv'), [
+        'Film',
+        'Dune Parte Due (2024).mkv',
+      ]);
+      expect(vfsPathFor(item('Dark', 'series', year: 2017), episode: ep(2, 1), ext: '.mp4'), [
+        'Serie',
+        'Dark (2017)',
+        'Stagione 02',
+        'Dark S02E01.mp4',
+      ]);
       expect(vfsPathFor(item('Frieren', 'anime'), episode: ep(1, 12), ext: '.mkv').first, 'Anime');
-      expect(vfsPathFor(item('Borat', 'movie', year: 2006), ext: '.mkv', part: 2),
-          ['Film', 'Borat (2006) - part2.mkv']);
+      expect(vfsPathFor(item('Borat', 'movie', year: 2006), ext: '.mkv', part: 2), [
+        'Film',
+        'Borat (2006) - part2.mkv',
+      ]);
+    });
+
+    // «Si può fare una cartella per ogni canale? Quindi io ne avrei 8, e si
+    // possono vedere anche musica e manga?» (29 dicembre 2026).
+    test('una cartella per canale, con musica e manga', () {
+      expect(vfsPathNelCanale(item('Dune', 'movie', year: 2021), 'I miei film', ext: '.mkv'), [
+        'I miei film',
+        'Dune (2021).mkv',
+      ]);
+      expect(vfsPathNelCanale(item('Dark', 'series', year: 2017), 'Le mie serie', episode: ep(2, 1), ext: '.mkv'), [
+        'Le mie serie',
+        'Dark (2017)',
+        'Stagione 02',
+        'Dark S02E01.mkv',
+      ]);
+      expect(
+        vfsPathNelCanale(item('Kind of Blue', 'music', year: 1959), 'La mia musica', episode: ep(1, 2), ext: '.mp3'),
+        ['La mia musica', 'Kind of Blue (1959)', '02 Kind of Blue.mp3'],
+      );
+      expect(vfsPathNelCanale(item('One Piece', 'manga'), 'I miei manga', episode: ep(1, 17), ext: '.cbz'), [
+        'I miei manga',
+        'One Piece',
+        'Capitolo 017.cbz',
+      ]);
+      // Un nome di canale con caratteri che Windows non vuole.
+      expect(
+        vfsPathNelCanale(item('Up', 'movie', year: 2009), 'Film: i "migliori"', ext: '.mkv').first,
+        'Film i migliori',
+      );
+      // I file sul PC (nessun canale): come prima.
+      expect(vfsPathNelCanale(item('Up', 'movie', year: 2009), '', ext: '.mkv'), ['Film', 'Up (2009).mkv']);
+      expect(vfsPathFor(item('Akira', 'manga'), ext: '.pdf'), ['Manga', 'Akira.pdf']);
+      expect(mimePerNome('Capitolo 017.cbz'), 'application/vnd.comicbook+zip');
     });
 
     test('omonimi non si sovrascrivono', () {
@@ -67,8 +133,7 @@ void main() {
     expect(a.take(3), ['mount', ':webdav:', 'N:']);
     expect(a, contains('--webdav-url=http://127.0.0.1:18765/tok/'));
     expect(a, contains('--read-only'), reason: 'da fuori non si cancella niente');
-    expect(a[a.indexOf('--vfs-cache-mode') + 1], 'off',
-        reason: 'niente copie dei film sul disco di sistema');
+    expect(a[a.indexOf('--vfs-cache-mode') + 1], 'off', reason: 'niente copie dei film sul disco di sistema');
     final libere = WebDavServer.lettereLibere();
     expect(libere.every((l) => l.length == 1), isTrue);
     expect(libere, isNot(contains('C')));
@@ -81,7 +146,13 @@ void main() {
     final f = File('${dir.path}/film.mkv')..writeAsBytesSync(List.generate(1000, (i) => i % 256));
     final lib = await repo.ensureLibrary('Locale', 'local');
     await repo.upsertRemote(
-        sourceType: 'file', sourceRef: f.path, libraryId: lib, title: 'Prova', type: 'movie', year: 2020);
+      sourceType: 'file',
+      sourceRef: f.path,
+      libraryId: lib,
+      title: 'Prova',
+      type: 'movie',
+      year: 2020,
+    );
 
     final s = WebDavServer.instance;
     await s.avvia(repo, porta: 0, gettone: 'segreto');
