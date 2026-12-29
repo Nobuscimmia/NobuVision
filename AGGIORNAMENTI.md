@@ -5,6 +5,17 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.28 — 29 dicembre 2026
+
+### Corretto: i canali automatici non avvisavano più
+- I film e le puntate nuove trovate dai canali automatici finivano in fondo alla coda degli scaricamenti, dietro a
+  tutti i titoli di un catalogo intero dello stesso sito (anche migliaia). Il controllo restava a metà per giorni,
+  nei canali non arrivava niente di nuovo e quindi neanche gli avvisi degli arrivi.
+- Ora quello che trova un canale automatico **passa davanti** agli altri file dello stesso sito: parte appena il
+  file che sta scendendo ha finito. Il resto della coda va avanti come prima, subito dopo.
+
+---
+
 ## 0.4.27 — 29 dicembre 2026
 
 ### Corretto: la fila di Wicked (anime) ferma su «Invalid URL specified»

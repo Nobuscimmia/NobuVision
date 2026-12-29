@@ -11,7 +11,7 @@ import 'paths.dart';
 /// Impostazioni persistenti (lingua, modalità TV, domini, qualità) salvate
 /// come JSON in [appDir] — che vale su desktop E su Android/iOS.
 class AppState extends ChangeNotifier {
-  static const appVersion = '0.4.27';
+  static const appVersion = '0.4.28';
 
   File? _file;
   Map<String, dynamic> _data = {};

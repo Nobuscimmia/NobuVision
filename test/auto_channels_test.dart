@@ -46,8 +46,13 @@ class Sito extends MediaSource {
   Future<List<SourceResult>> search(String query) async => const [];
 
   @override
-  Future<List<SourceResult>> browse(
-      {int page = 1, String sort = 'views', String? type, String query = '', int? anno}) async {
+  Future<List<SourceResult>> browse({
+    int page = 1,
+    String sort = 'views',
+    String? type,
+    String query = '',
+    int? anno,
+  }) async {
     letture++;
     ordiniChiesti.add(sort);
     if (giu) throw const SocketException('sito giu');
@@ -61,9 +66,21 @@ class Sito extends MediaSource {
           emoji: '',
           add: (repo) async {
             final lib = await repo.ensureLibrary(
-                tipo == 'movie' ? 'Film' : tipo == 'manga' ? 'Manga' : 'Serie', tipo);
+              tipo == 'movie'
+                  ? 'Film'
+                  : tipo == 'manga'
+                  ? 'Manga'
+                  : 'Serie',
+              tipo,
+            );
             return repo.upsertRemote(
-                sourceType: id, sourceRef: titolo, libraryId: lib, title: titolo, type: tipo, year: 2026);
+              sourceType: id,
+              sourceRef: titolo,
+              libraryId: lib,
+              title: titolo,
+              type: tipo,
+              year: 2026,
+            );
           },
         ),
     ];
@@ -79,8 +96,7 @@ class Sito extends MediaSource {
 
 void main() {
   if (Platform.isWindows) {
-    open.overrideFor(
-        OperatingSystem.windows, () => ffi.DynamicLibrary.open('winsqlite3.dll'));
+    open.overrideFor(OperatingSystem.windows, () => ffi.DynamicLibrary.open('winsqlite3.dll'));
   }
 
   late AppDatabase db;
@@ -103,8 +119,10 @@ void main() {
     final fine = DateTime.now().add(Duration(milliseconds: ms));
     while (!cond()) {
       if (DateTime.now().isAfter(fine)) {
-        fail('tempo scaduto. coda: ${[for (final j in coda.lavori) '${j.titolo}:${j.stato.name}']} '
-            'caricati: ${caricati.map((c) => c['nome']).toList()}');
+        fail(
+          'tempo scaduto. coda: ${[for (final j in coda.lavori) '${j.titolo}:${j.stato.name}']} '
+          'caricati: ${caricati.map((c) => c['nome']).toList()}',
+        );
       }
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
@@ -123,38 +141,40 @@ void main() {
         ..writeAsBytesSync(List.filled(64, 1));
       return f.path;
     }
-    ..caricatore = ({
-      required int chatId,
-      required String percorso,
-      UploadCard? scheda,
-      String nome = '',
-      String didascalia = '',
-      void Function(int, int)? onProgress,
-      bool Function()? interrotto,
-    }) async {
-      caricamentiInsieme++;
-      if (caricamentiInsieme > massimoCaricamenti) massimoCaricamenti = caricamentiInsieme;
-      if (cancelliCarico) await (cancelli['su:$nome'] ??= Completer<void>()).future;
-      caricamentiInsieme--;
-      caricati.add({'chat': chatId, 'nome': nome, 'scheda': scheda?.key, 'testo': scheda?.caption});
-      return EsitoUpload.fatto;
-    }
+    ..caricatore =
+        ({
+          required int chatId,
+          required String percorso,
+          UploadCard? scheda,
+          String nome = '',
+          String didascalia = '',
+          void Function(int, int)? onProgress,
+          bool Function()? interrotto,
+        }) async {
+          caricamentiInsieme++;
+          if (caricamentiInsieme > massimoCaricamenti) massimoCaricamenti = caricamentiInsieme;
+          if (cancelliCarico) await (cancelli['su:$nome'] ??= Completer<void>()).future;
+          caricamentiInsieme--;
+          caricati.add({'chat': chatId, 'nome': nome, 'scheda': scheda?.key, 'testo': scheda?.caption});
+          return EsitoUpload.fatto;
+        }
     ..erroreCaricatore = (() => 'errore')
     ..arricchisci = (m) async {
       arricchiti.add(m.title);
       await repo.applyMetadata(
-          m.id,
-          const MediaDetails(
-            provider: 'tmdb',
-            providerId: 77,
-            rating: 7.5,
-            genres: ['Commedia'],
-            overview: 'Una trama.',
-            people: [
-              {'role': 'director', 'name': 'Una Regista'}
-            ],
-            extra: {'runtime': 100},
-          ));
+        m.id,
+        const MediaDetails(
+          provider: 'tmdb',
+          providerId: 77,
+          rating: 7.5,
+          genres: ['Commedia'],
+          overview: 'Una trama.',
+          people: [
+            {'role': 'director', 'name': 'Una Regista'},
+          ],
+          extra: {'runtime': 100},
+        ),
+      );
       return true;
     };
 
@@ -182,7 +202,13 @@ void main() {
   Future<MediaItem> film(String sito, String titolo) async {
     final lib = await repo.ensureLibrary('Film', 'movie');
     final id = await repo.upsertRemote(
-        sourceType: sito, sourceRef: titolo, libraryId: lib, title: titolo, type: 'movie', year: 2026);
+      sourceType: sito,
+      sourceRef: titolo,
+      libraryId: lib,
+      title: titolo,
+      type: 'movie',
+      year: 2026,
+    );
     return (await repo.itemById(id))!;
   }
 
@@ -207,6 +233,31 @@ void main() {
       await finche(() => coda.inAttesa == 0);
       expect(coda.lavori.every((j) => j.stato == DownloadStato.fatto), isTrue);
       expect(massimoInsieme, 3);
+    });
+
+    // «Avvisi non mi ha detto piu' nulla» (29 dicembre 2026): i film nuovi di
+    // un canale automatico aspettavano in fondo a 1.700 titoli di un catalogo
+    // intero dello stesso sito, e il controllo non finiva mai.
+    test('quello di un canale automatico passa davanti agli altri dello stesso sito', () async {
+      conCancelli = true;
+      coda.davanti = (j) => j.titolo.startsWith('Nuovo');
+      coda.aggiungi(await film('a', 'A1'));
+      await finche(() => inScarico.contains('A1'));
+      coda
+        ..aggiungi(await film('a', 'A2'))
+        ..aggiungi(await film('a', 'A3'))
+        ..aggiungi(await film('a', 'Nuovo'))
+        ..aggiungi(await film('a', 'Nuovo 2'));
+      apri('A1');
+      await finche(() => inScarico.isNotEmpty && !inScarico.contains('A1'));
+      expect(inScarico, {'Nuovo'}, reason: 'prima le uscite nuove, poi il catalogo');
+      apri('Nuovo');
+      await finche(() => inScarico.contains('Nuovo 2'));
+      apri('Nuovo 2');
+      await finche(() => inScarico.contains('A2'));
+      apri('A2');
+      apri('A3');
+      await finche(() => coda.inAttesa == 0);
     });
 
     test('il numero di siti insieme lo si sceglie; con uno torna com era', () async {
@@ -243,20 +294,22 @@ void main() {
     test('mentre un film sale, il prossimo gia scende; i caricamenti vanno in fila', () async {
       cancelliCarico = true;
       coda.collegaImpostazioni(
-          destinazione: () => 'telegram',
-          canaleUpload: () => -100777,
-          eliminaDopoUpload: () => true,
-          caricamentiInsieme: () => 1);
+        destinazione: () => 'telegram',
+        canaleUpload: () => -100777,
+        eliminaDopoUpload: () => true,
+        caricamentiInsieme: () => 1,
+      );
       for (final t in ['A1', 'A2', 'A3', 'A4']) {
         coda.aggiungi(await film('a', t));
       }
       // A1 sale (fermo al cancello), A2 e' sceso e aspetta il suo turno.
-      await finche(() =>
-          coda.lavori.where((j) => j.stato == DownloadStato.inCaricamento).length == 2);
+      await finche(() => coda.lavori.where((j) => j.stato == DownloadStato.inCaricamento).length == 2);
       await Future<void>.delayed(const Duration(milliseconds: 40));
-      expect(coda.lavori.map((j) => j.stato.name).toList(),
-          ['inCaricamento', 'inCaricamento', 'inCoda', 'inCoda'],
-          reason: 'due file dello stesso sito in attesa di salire bastano: il disco non e infinito');
+      expect(
+        coda.lavori.map((j) => j.stato.name).toList(),
+        ['inCaricamento', 'inCaricamento', 'inCoda', 'inCoda'],
+        reason: 'due file dello stesso sito in attesa di salire bastano: il disco non e infinito',
+      );
       expect(coda.lavori[1].progresso.fase, 'codaupload', reason: 'si vede che aspetta il turno');
       expect(massimoCaricamenti, 1, reason: 'su Telegram uno alla volta');
 
@@ -264,8 +317,12 @@ void main() {
         apri('su:$t (2026)');
       }
       await finche(() => coda.inAttesa == 0);
-      expect(caricati.map((c) => c['nome']), ['A1 (2026)', 'A2 (2026)', 'A3 (2026)', 'A4 (2026)'],
-          reason: 'nell ordine in cui erano in coda');
+      expect(caricati.map((c) => c['nome']), [
+        'A1 (2026)',
+        'A2 (2026)',
+        'A3 (2026)',
+        'A4 (2026)',
+      ], reason: 'nell ordine in cui erano in coda');
       expect(massimoCaricamenti, 1);
     });
   });
@@ -299,8 +356,12 @@ void main() {
         apri('su:$t (2026)');
       }
       await finche(() => coda.inAttesa == 0);
-      expect(caricati.map((c) => c['nome']), ['A1 (2026)', 'B1 (2026)', 'A2 (2026)', 'A3 (2026)'],
-          reason: 'B1 era arrivato DOPO A2, ma e di un altro dump: tocca a lui');
+      expect(caricati.map((c) => c['nome']), [
+        'A1 (2026)',
+        'B1 (2026)',
+        'A2 (2026)',
+        'A3 (2026)',
+      ], reason: 'B1 era arrivato DOPO A2, ma e di un altro dump: tocca a lui');
       expect(massimoCaricamenti, 1);
     });
 
@@ -308,58 +369,74 @@ void main() {
     // saliva un film da 1,5 GB. Alla riapertura Telegram finiva lui, ma il
     // turno toccava alla puntata prima in coda, ferma a zero per dieci minuti.
     for (final manca in [false, true]) {
-      test('app chiusa mentre un film sale: ${manca ? 'se il suo file e sparito non blocca gli altri' : 'alla riapertura tocca a lui per primo'}',
-          () async {
-        final f = '${dir.path}${Platform.pathSeparator}coda.json';
-        conCancelli = true;
-        cancelliCarico = true;
-        coda = nuovaCoda()..init(repo, file: f);
-        final p1 = await film('a', 'P1'), p2 = await film('a', 'P2'), grosso = await film('b', 'Grosso');
-        coda
-          ..aggiungi(p1, chatId: -1, elimina: true, dumpId: 'x', gruppo: 'a|P1')
-          ..aggiungi(p2, chatId: -1, elimina: true, dumpId: 'x', gruppo: 'a|P2')
-          ..aggiungi(grosso, chatId: -2, elimina: true);
-        apri('Grosso');
-        await finche(() => caricamentiInsieme == 1);
-        apri('P1');
-        await finche(() => coda.lavori[0].stato == DownloadStato.inCaricamento);
-        apri('P2');
-        await finche(() => coda.lavori[1].stato == DownloadStato.inCaricamento);
-        expect([for (final j in coda.lavori) j.salendo], [false, false, true]);
-        if (manca) File(coda.lavori[2].percorso!).deleteSync();
+      test(
+        'app chiusa mentre un film sale: ${manca ? 'se il suo file e sparito non blocca gli altri' : 'alla riapertura tocca a lui per primo'}',
+        () async {
+          final f = '${dir.path}${Platform.pathSeparator}coda.json';
+          conCancelli = true;
+          cancelliCarico = true;
+          coda = nuovaCoda()..init(repo, file: f);
+          final p1 = await film('a', 'P1'), p2 = await film('a', 'P2'), grosso = await film('b', 'Grosso');
+          coda
+            ..aggiungi(p1, chatId: -1, elimina: true, dumpId: 'x', gruppo: 'a|P1')
+            ..aggiungi(p2, chatId: -1, elimina: true, dumpId: 'x', gruppo: 'a|P2')
+            ..aggiungi(grosso, chatId: -2, elimina: true);
+          apri('Grosso');
+          await finche(() => caricamentiInsieme == 1);
+          apri('P1');
+          await finche(() => coda.lavori[0].stato == DownloadStato.inCaricamento);
+          apri('P2');
+          await finche(() => coda.lavori[1].stato == DownloadStato.inCaricamento);
+          expect([for (final j in coda.lavori) j.salendo], [false, false, true]);
+          if (manca) File(coda.lavori[2].percorso!).deleteSync();
 
-        // «Chiusa»: la coda vecchia resta appesa, se ne apre un'altra.
-        final scritto = File(f).readAsStringSync();
-        final f2 = '${dir.path}${Platform.pathSeparator}coda2.json';
-        File(f2).writeAsStringSync(scritto);
-        cancelli.clear();
-        caricamentiInsieme = 0;
-        final dopo = coda = nuovaCoda()..init(repo, file: f2);
-        await finche(() => caricamentiInsieme == 1);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        expect([for (final j in dopo.lavori) if (j.salendo) j.titolo], [manca ? 'P1' : 'Grosso']);
-        for (final t in ['Grosso', 'su:Grosso (2026)', 'su:P1 (2026)', 'su:P2 (2026)']) {
-          apri(t);
-        }
-        await finche(() => dopo.inAttesa == 0);
-        expect(caricati.length, 3);
-        if (!manca) expect(caricati.first['nome'], 'Grosso (2026)');
-        expect(dopo.lavori.any((j) => j.salendo), isFalse);
-      });
+          // «Chiusa»: la coda vecchia resta appesa, se ne apre un'altra.
+          final scritto = File(f).readAsStringSync();
+          final f2 = '${dir.path}${Platform.pathSeparator}coda2.json';
+          File(f2).writeAsStringSync(scritto);
+          cancelli.clear();
+          caricamentiInsieme = 0;
+          final dopo = coda = nuovaCoda()..init(repo, file: f2);
+          await finche(() => caricamentiInsieme == 1);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          expect(
+            [
+              for (final j in dopo.lavori)
+                if (j.salendo) j.titolo,
+            ],
+            [manca ? 'P1' : 'Grosso'],
+          );
+          for (final t in ['Grosso', 'su:Grosso (2026)', 'su:P1 (2026)', 'su:P2 (2026)']) {
+            apri(t);
+          }
+          await finche(() => dopo.inAttesa == 0);
+          expect(caricati.length, 3);
+          if (!manca) expect(caricati.first['nome'], 'Grosso (2026)');
+          expect(dopo.lavori.any((j) => j.salendo), isFalse);
+        },
+      );
     }
 
     test('le puntate di una serie restano in ordine, e in mezzo passa il film', () async {
       conCancelli = true;
       cancelliCarico = true;
       coda.collegaImpostazioni(
-          destinazione: () => 'telegram', canaleUpload: () => -100777, eliminaDopoUpload: () => true);
+        destinazione: () => 'telegram',
+        canaleUpload: () => -100777,
+        eliminaDopoUpload: () => true,
+      );
       final lib = await repo.ensureLibrary('Serie', 'series');
       final id = await repo.upsertRemote(
-          sourceType: 'a', sourceRef: 'Serie', libraryId: lib, title: 'Serie', type: 'series', year: 2026);
+        sourceType: 'a',
+        sourceRef: 'Serie',
+        libraryId: lib,
+        title: 'Serie',
+        type: 'series',
+        year: 2026,
+      );
       final serie = (await repo.itemById(id))!;
       for (var e = 1; e <= 3; e++) {
-        await repo.upsertRemoteEpisode(
-            mediaId: id, sourceRef: 'Serie-$e', season: 1, episode: e, title: 'Puntata $e');
+        await repo.upsertRemoteEpisode(mediaId: id, sourceRef: 'Serie-$e', season: 1, episode: e, title: 'Puntata $e');
       }
       for (final e in await repo.episodesOf(id)) {
         coda.aggiungi(serie, episodio: e);
@@ -378,8 +455,7 @@ void main() {
         apri('su:Serie S01E0$e');
       }
       await finche(() => coda.inAttesa == 0);
-      expect(caricati.map((c) => c['nome']),
-          ['Serie S01E01', 'Film B (2026)', 'Serie S01E02', 'Serie S01E03']);
+      expect(caricati.map((c) => c['nome']), ['Serie S01E01', 'Film B (2026)', 'Serie S01E02', 'Serie S01E03']);
       expect(massimoCaricamenti, 1);
     });
 
@@ -387,7 +463,10 @@ void main() {
       conCancelli = true;
       cancelliCarico = true;
       coda.collegaImpostazioni(
-          destinazione: () => 'telegram', canaleUpload: () => -100777, eliminaDopoUpload: () => true);
+        destinazione: () => 'telegram',
+        canaleUpload: () => -100777,
+        eliminaDopoUpload: () => true,
+      );
       for (final t in ['M1', 'M2', 'M3', 'M4']) {
         coda.aggiungi(await film('manga', t));
       }
@@ -397,8 +476,7 @@ void main() {
       apri('M1');
       apri('M2');
       await finche(() => inScarico.contains('F1'));
-      await finche(() =>
-          coda.lavori.where((j) => j.stato == DownloadStato.inCaricamento).length == 2);
+      await finche(() => coda.lavori.where((j) => j.stato == DownloadStato.inCaricamento).length == 2);
       await Future<void>.delayed(const Duration(milliseconds: 40));
       expect(inScarico, {'F1'}, reason: 'M3 aspetta che il suo sito smaltisca; F1 no');
       for (final t in ['M3', 'M4', 'F1']) {
@@ -432,12 +510,20 @@ void main() {
 
   group('MangaWorld fra i canali automatici', () {
     test('l archivio si sa chiedere in ordine di arrivo', () {
-      expect(MangaWorldScraper.archivioUrl('https://mw.test', page: 2, sort: 'newest'),
-          'https://mw.test/archive?sort=newest&page=2');
-      expect(MangaWorldScraper.archivioUrl('https://mw.test'), 'https://mw.test/archive?page=1',
-          reason: 'senza ordine resta quello di sempre');
-      expect(MangaWorldScraper.archivioUrl('https://mw.test', sort: 'inventato'),
-          'https://mw.test/archive?page=1', reason: 'un ordine che il sito non conosce non si manda');
+      expect(
+        MangaWorldScraper.archivioUrl('https://mw.test', page: 2, sort: 'newest'),
+        'https://mw.test/archive?sort=newest&page=2',
+      );
+      expect(
+        MangaWorldScraper.archivioUrl('https://mw.test'),
+        'https://mw.test/archive?page=1',
+        reason: 'senza ordine resta quello di sempre',
+      );
+      expect(
+        MangaWorldScraper.archivioUrl('https://mw.test', sort: 'inventato'),
+        'https://mw.test/archive?page=1',
+        reason: 'un ordine che il sito non conosce non si manda',
+      );
     });
 
     test('nella finestra del canale automatico ci sono i siti da guardare e MangaWorld, non i libri', () {
@@ -455,7 +541,10 @@ void main() {
   group('la scheda coi metadati, sempre', () {
     test('un titolo non ancora riconosciuto viene arricchito PRIMA di caricarlo', () async {
       coda.collegaImpostazioni(
-          destinazione: () => 'telegram', canaleUpload: () => -100777, eliminaDopoUpload: () => false);
+        destinazione: () => 'telegram',
+        canaleUpload: () => -100777,
+        eliminaDopoUpload: () => false,
+      );
       final m = await film('a', 'Film nuovo');
       expect(m.hasMetadata, isFalse);
       coda.aggiungi(m);
@@ -479,8 +568,11 @@ void main() {
       await repo.deleteMedia(a.id);
       final b = await film('as', 'Anime X');
       expect(b.id, isNot(a.id));
-      expect(schedaPer(a, null).key, schedaPer(b, null).key,
-          reason: 'tolto e rimesso (lo fa un canale automatico) resta la STESSA scheda');
+      expect(
+        schedaPer(a, null).key,
+        schedaPer(b, null).key,
+        reason: 'tolto e rimesso (lo fa un canale automatico) resta la STESSA scheda',
+      );
       expect(schedaPer(a, null).key, isNot(schedaPer(await film('as', 'Anime Y'), null).key));
       expect(improntaStabile('as|Anime X'), improntaStabile('as|Anime X'));
       expect(improntaStabile('sc|{"id":1}'), 2493003699, reason: 'uguale fra un avvio e l altro');
@@ -501,20 +593,29 @@ void main() {
       ..leggiEpisodi = (repo, m) async {
         for (var e = 1; e <= sito.puntateDi(m.title); e++) {
           await repo.upsertRemoteEpisode(
-              mediaId: m.id, sourceRef: '${m.title}-$e', season: 1, episode: e, title: 'Puntata $e');
+            mediaId: m.id,
+            sourceRef: '${m.title}-$e',
+            season: 1,
+            episode: e,
+            title: 'Puntata $e',
+          );
         }
       }
       ..aggiornaEpisodi = (repo, m) async {
         for (var e = 1; e <= sito.puntateDi(m.title); e++) {
           await repo.upsertRemoteEpisode(
-              mediaId: m.id, sourceRef: '${m.title}-$e', season: 1, episode: e, title: 'Puntata $e');
+            mediaId: m.id,
+            sourceRef: '${m.title}-$e',
+            season: 1,
+            episode: e,
+            title: 'Puntata $e',
+          );
         }
       };
 
     setUp(() {
       adesso = DateTime(2026, 12, 15, 10);
-      sito = Sito('sito')
-        ..recenti = [('Vecchio 3', 'movie', 0), ('Vecchio 2', 'movie', 0), ('Vecchio 1', 'movie', 0)];
+      sito = Sito('sito')..recenti = [('Vecchio 3', 'movie', 0), ('Vecchio 2', 'movie', 0), ('Vecchio 1', 'movie', 0)];
       dump = nuovoDump(coda)..init(repo, file: '${dir.path}/dump.json');
     });
 
@@ -524,9 +625,22 @@ void main() {
       await finche(() => d.elenco.every((t) => t.chiuso));
     }
 
+    test('i lavori di un canale automatico passano davanti, quelli di un dump a mano no', () async {
+      final auto = dump.crea(sorgente: sito, chatId: -100200, chatName: 'Film nobuvision', continuo: true, ogniOre: 6);
+      final aMano = dump.crea(sorgente: sito, chatId: -100201, chatName: 'Catalogo');
+      coda
+        ..aggiungi(await film('x', 'Del catalogo'), dumpId: aMano.id)
+        ..aggiungi(await film('x', 'Uscito oggi'), dumpId: auto.id)
+        ..aggiungi(await film('x', 'Scelto a mano'));
+      final davanti = coda.davanti!;
+      expect(
+        {for (final j in coda.lavori.where((j) => j.sito == 'x')) j.titolo: davanti(j)},
+        {'Del catalogo': false, 'Uscito oggi': true, 'Scelto a mano': false},
+      );
+    });
+
     test('parte dalle novita: quello che c era gia non si carica; il film nuovo si', () async {
-      final d = dump.crea(
-          sorgente: sito, chatId: -100200, chatName: 'Film nobuvision', continuo: true, ogniOre: 6);
+      final d = dump.crea(sorgente: sito, chatId: -100200, chatName: 'Film nobuvision', continuo: true, ogniOre: 6);
       await controllo(d);
       expect(caricati, isEmpty, reason: 'il primo controllo prende solo nota di cosa c e gia');
       expect((d.stato, d.avviato, d.visti.length), (DumpStato.attivo, true, 3));
@@ -563,8 +677,7 @@ void main() {
       arrivi.annuncio.addListener(() => detti.add(arrivi.annuncio.value!));
       dump.arrivi = arrivi;
 
-      final d = dump.crea(
-          sorgente: sito, chatId: -100200, chatName: 'Film nobuvision', continuo: true, ogniOre: 6);
+      final d = dump.crea(sorgente: sito, chatId: -100200, chatName: 'Film nobuvision', continuo: true, ogniOre: 6);
       await controllo(d);
       expect(arrivi.elenco, isEmpty, reason: 'quello che c era gia non e un arrivo');
 
@@ -580,10 +693,13 @@ void main() {
       expect((serie.tipo, serie.canale, serie.chat), ('series', 'Film nobuvision', -100200));
       // Un avviso per titolo, non uno per puntata: la serie si dice una
       // volta, con tutte e due le puntate.
-      expect({
-        for (final a in detti)
-          for (final v in a.voci) (v.arrivo.titolo, v.nuovi)
-      }, {('Uscito oggi', 1), ('Serie Nuova', 2)});
+      expect(
+        {
+          for (final a in detti)
+            for (final v in a.voci) (v.arrivo.titolo, v.nuovi),
+        },
+        {('Uscito oggi', 1), ('Serie Nuova', 2)},
+      );
       expect([for (final a in detti) ...a.voci].length, 2);
 
       // Esce la terza puntata, e nessuno ha ancora guardato: stesso rigo.
@@ -607,25 +723,38 @@ void main() {
     });
 
     test('si puo partire caricando anche gli ultimi gia usciti', () async {
-      final d = dump.crea(
-          sorgente: sito, chatId: -100200, chatName: 'Film', continuo: true, partenza: 2);
+      final d = dump.crea(sorgente: sito, chatId: -100200, chatName: 'Film', continuo: true, partenza: 2);
       await controllo(d);
-      expect(caricati.map((c) => c['nome']), ['Vecchio 3 (2026)', 'Vecchio 2 (2026)'],
-          reason: 'i due piu recenti; il terzo e solo "gia visto"');
+      expect(caricati.map((c) => c['nome']), [
+        'Vecchio 3 (2026)',
+        'Vecchio 2 (2026)',
+      ], reason: 'i due piu recenti; il terzo e solo "gia visto"');
       expect(d.visti.length, 3);
     });
 
     test('solo le uscite recenti: i film vecchi appena messi in catalogo restano fuori', () async {
-      final d = dump.crea(
-          sorgente: sito, chatId: -100200, chatName: 'Film', continuo: true, annoMinimo: 2026);
+      final d = dump.crea(sorgente: sito, chatId: -100200, chatName: 'Film', continuo: true, annoMinimo: 2026);
       await controllo(d);
       // Il sito finto scrive "2026" accanto a tutti: qui lo si cambia a mano.
-      expect(chiaveVista(SourceResult(
-              title: 'Il marito', posterUrl: null, subtitle: '1958 · ★ 6.4', emoji: '', add: (_) async => 0)),
-          'Il marito|1958');
-      expect(chiaveVista(SourceResult(
-              title: 'Anime senza anno', posterUrl: null, subtitle: 'TV · ★ 8.10', emoji: '', add: (_) async => 0)),
-          'Anime senza anno|', reason: 'senza anno non si scarta niente');
+      expect(
+        chiaveVista(
+          SourceResult(title: 'Il marito', posterUrl: null, subtitle: '1958 · ★ 6.4', emoji: '', add: (_) async => 0),
+        ),
+        'Il marito|1958',
+      );
+      expect(
+        chiaveVista(
+          SourceResult(
+            title: 'Anime senza anno',
+            posterUrl: null,
+            subtitle: 'TV · ★ 8.10',
+            emoji: '',
+            add: (_) async => 0,
+          ),
+        ),
+        'Anime senza anno|',
+        reason: 'senza anno non si scarta niente',
+      );
       sito.recenti.insert(0, ('Uscito oggi', 'movie', 0));
       adesso = adesso.add(const Duration(hours: 7));
       await controllo(d);
@@ -633,7 +762,13 @@ void main() {
 
       // Lo stesso canale che vuole solo dal 2027: quello del 2026 non passa.
       final severo = dump.crea(
-          sorgente: sito, chatId: -100900, chatName: 'Severo', continuo: true, partenza: 5, annoMinimo: 2027);
+        sorgente: sito,
+        chatId: -100900,
+        chatName: 'Severo',
+        continuo: true,
+        partenza: 5,
+        annoMinimo: 2027,
+      );
       await controllo(severo);
       expect(caricati.where((c) => c['chat'] == -100900), isEmpty);
       expect(severo.visti.length, 4, reason: 'visti si, caricati no');
@@ -682,8 +817,11 @@ void main() {
       adesso = adesso.add(const Duration(hours: 7));
       await controllo(d);
       expect(caricati.map((c) => c['nome']).toList().sublist(2), ['Serie Nuova S01E03']);
-      expect(caricati.map((c) => c['scheda']).toSet().length, 1,
-          reason: 'la puntata nuova risponde alla scheda della stagione, non ne apre un altra');
+      expect(
+        caricati.map((c) => c['scheda']).toSet().length,
+        1,
+        reason: 'la puntata nuova risponde alla scheda della stagione, non ne apre un altra',
+      );
       expect(d.serie.values.single.fatte, {'1x1', '1x2', '1x3'});
       expect(await repo.watchMedia().first, isEmpty);
     });
@@ -711,8 +849,9 @@ void main() {
       final d = dump.crea(sorgente: sito, chatId: -100500, chatName: 'Manga nobuvision', continuo: true);
       await controllo(d);
       expect(caricati, isEmpty);
-      expect(sito.ordiniChiesti.toSet(), {'created_at'},
-          reason: 'chiede i piu recenti: e l ordine che MangaWorld traduce in "newest"');
+      expect(sito.ordiniChiesti.toSet(), {
+        'created_at',
+      }, reason: 'chiede i piu recenti: e l ordine che MangaWorld traduce in "newest"');
 
       sito.recenti.insert(0, ('Manga nuovo', 'manga', 2));
       adesso = adesso.add(const Duration(hours: 7));
@@ -726,14 +865,16 @@ void main() {
       adesso = adesso.add(const Duration(hours: 7));
       await controllo(d);
       expect(caricati.map((c) => c['nome']).toList().sublist(2), ['Manga nuovo Cap 003']);
-      expect(caricati.map((c) => c['scheda']).toSet().length, 1,
-          reason: 'il capitolo nuovo va sotto la scheda di prima');
+      expect(
+        caricati.map((c) => c['scheda']).toSet().length,
+        1,
+        reason: 'il capitolo nuovo va sotto la scheda di prima',
+      );
       expect(await repo.watchMedia().first, isEmpty);
     });
 
     test('si ricorda tutto dopo aver chiuso l app', () async {
-      final d = dump.crea(
-          sorgente: sito, chatId: -100300, chatName: 'Serie TV', continuo: true, ogniOre: 12);
+      final d = dump.crea(sorgente: sito, chatId: -100300, chatName: 'Serie TV', continuo: true, ogniOre: 12);
       await controllo(d);
       sito.recenti.insert(0, ('Serie Nuova', 'series', 1));
       adesso = adesso.add(const Duration(hours: 13));
@@ -755,8 +896,7 @@ void main() {
       final d1 = dump.crea(sorgente: sito, chatId: -100200, chatName: 'Film');
       final d2 = dump.crea(sorgente: altro, chatId: -100300, chatName: 'Altro');
       await finche(() => inScarico.length == 2);
-      expect(inScarico, {'Vecchio 3', 'Altro A'},
-          reason: 'prima il secondo dump aspettava la fine del primo');
+      expect(inScarico, {'Vecchio 3', 'Altro A'}, reason: 'prima il secondo dump aspettava la fine del primo');
       for (final t in ['Vecchio 3', 'Vecchio 2', 'Vecchio 1', 'Altro A', 'Altro B']) {
         apri(t);
       }

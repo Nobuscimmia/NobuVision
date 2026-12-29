@@ -703,6 +703,8 @@ class DownloadQueue extends ChangeNotifier {
   /// I lavori che aspettano, ma che non partiranno: il loro dump e' in pausa.
   int get trattenuti => _coda.where((j) => j.stato == DownloadStato.inCoda && _fermo(j)).length;
 
+  bool _davanti(DownloadJob j) => davanti?.call(j) ?? false;
+
   bool _fermo(DownloadJob j) => !j.subito && ((sospeso?.call(j) ?? false) || _aspettaLaSuaOra(j));
 
   /// Chi aspetta il suo turno per salire su Telegram, nell'ordine in cui e'
@@ -763,6 +765,11 @@ class DownloadQueue extends ChangeNotifier {
   /// Lavori che per ora non devono partire (quelli di un dump in pausa):
   /// restano in coda al loro posto, e si passa a quello dopo.
   bool Function(DownloadJob)? sospeso;
+
+  /// Lavori che passano davanti agli altri del loro sito (quelli di un canale
+  /// automatico): le uscite nuove non devono aspettare per giorni in fondo a
+  /// migliaia di titoli di un catalogo intero.
+  bool Function(DownloadJob)? davanti;
 
   /// Da chiamare quando un lavoro sospeso puo' ripartire.
   void riparti() => _lavora();
@@ -1197,7 +1204,10 @@ class DownloadQueue extends ChangeNotifier {
           }
           continue;
         }
-        if (prossimo != null) continue;
+        // Gia' scelto uno da scaricare: lo si cambia solo con uno che passa
+        // davanti (di un canale automatico), se quello scelto non lo fa.
+        if (prossimo != null && (prossimo.percorso?.isNotEmpty ?? false)) continue;
+        if (prossimo != null && (!_davanti(j) || _davanti(prossimo))) continue;
         if (occupati.contains(j.sito)) continue;
         // Il sito ha appena risposto a vuoto: gli si da' un momento.
         if (!j.subito && _sitoRiposa(j.sito)) continue;

@@ -98,6 +98,7 @@ class DumpTitolo {
     ko.add(lavoro);
     if (totali < fatti + falliti) totali = fatti + falliti;
   }
+
   void riuscito(String lavoro) {
     // Un file dato per fallito che poi (riprovando) e' salito non e' piu' un
     // errore. I segnaposto vengono dai dump salvati da una versione che
@@ -115,49 +116,45 @@ class DumpTitolo {
   DumpTitoloStato get stato => totali == 0
       ? DumpTitoloStato.saltato
       : !chiuso
-          ? DumpTitoloStato.inCoda
-          : falliti > 0
-              ? DumpTitoloStato.conErrori
-              : DumpTitoloStato.fatto;
+      ? DumpTitoloStato.inCoda
+      : falliti > 0
+      ? DumpTitoloStato.conErrori
+      : DumpTitoloStato.fatto;
 
   Map<String, dynamic> toJson() => {
-        'k': chiave,
-        't': titolo,
-        'm': mediaId,
-        'n': totali,
-        'ok': fatti,
-        'ko': ko.toList(),
-        if (nuovo) 'new': true,
-        if (nota.isNotEmpty) 'nota': nota,
-        if (giri > 0) 'giri': giri,
-        if (altra.isNotEmpty) 'alt': altra,
-        if (dopo > 0) 'dopo': dopo,
-      };
+    'k': chiave,
+    't': titolo,
+    'm': mediaId,
+    'n': totali,
+    'ok': fatti,
+    'ko': ko.toList(),
+    if (nuovo) 'new': true,
+    if (nota.isNotEmpty) 'nota': nota,
+    if (giri > 0) 'giri': giri,
+    if (altra.isNotEmpty) 'alt': altra,
+    if (dopo > 0) 'dopo': dopo,
+  };
 
-  static DumpTitolo fromJson(Map<String, dynamic> j) => DumpTitolo(
-        chiave: j['k'] as String? ?? '',
-        titolo: j['t'] as String? ?? '',
-        mediaId: (j['m'] as num?)?.toInt() ?? 0,
-        totali: (j['n'] as num?)?.toInt() ?? 0,
-        fatti: (j['ok'] as num?)?.toInt() ?? 0,
-        ko: switch (j['ko']) {
-          final List l => {...l.cast<String>()},
-          // Prima era un contatore (e riprovando lo stesso file saliva): se
-          // ne tiene al massimo uno per file ancora da fare.
-          final num n => {
-              for (var i = 0;
-                  i < n &&
-                      i <
-                          ((j['n'] as num?)?.toInt() ?? 0) -
-                              ((j['ok'] as num?)?.toInt() ?? 0);
-                  i++)
-                '?$i'
+  static DumpTitolo fromJson(Map<String, dynamic> j) =>
+      DumpTitolo(
+          chiave: j['k'] as String? ?? '',
+          titolo: j['t'] as String? ?? '',
+          mediaId: (j['m'] as num?)?.toInt() ?? 0,
+          totali: (j['n'] as num?)?.toInt() ?? 0,
+          fatti: (j['ok'] as num?)?.toInt() ?? 0,
+          ko: switch (j['ko']) {
+            final List l => {...l.cast<String>()},
+            // Prima era un contatore (e riprovando lo stesso file saliva): se
+            // ne tiene al massimo uno per file ancora da fare.
+            final num n => {
+              for (var i = 0; i < n && i < ((j['n'] as num?)?.toInt() ?? 0) - ((j['ok'] as num?)?.toInt() ?? 0); i++)
+                '?$i',
             },
-          _ => <String>{},
-        },
-        nuovo: j['new'] as bool? ?? false,
-        nota: j['nota'] as String? ?? '',
-      )
+            _ => <String>{},
+          },
+          nuovo: j['new'] as bool? ?? false,
+          nota: j['nota'] as String? ?? '',
+        )
         ..giri = (j['giri'] as num?)?.toInt() ?? 0
         ..altra = j['alt'] as String? ?? ''
         ..dopo = (j['dopo'] as num?)?.toInt() ?? 0;
@@ -177,38 +174,31 @@ class SerieSeguita {
   /// piu' a ogni controllo (resta fra i «non riusciti», da riprovare a mano).
   final Map<String, int> ko;
 
-  SerieSeguita({
-    required this.titolo,
-    this.tipo = 'series',
-    this.anno = 0,
-    Set<String>? fatte,
-    Map<String, int>? ko,
-  })  : fatte = fatte ?? {},
-        ko = ko ?? {};
+  SerieSeguita({required this.titolo, this.tipo = 'series', this.anno = 0, Set<String>? fatte, Map<String, int>? ko})
+    : fatte = fatte ?? {},
+      ko = ko ?? {};
 
   Map<String, dynamic> toJson() => {
-        't': titolo,
-        'tp': tipo,
-        if (anno > 0) 'y': anno,
-        'ok': fatte.toList(),
-        if (ko.isNotEmpty) 'ko': ko,
-      };
+    't': titolo,
+    'tp': tipo,
+    if (anno > 0) 'y': anno,
+    'ok': fatte.toList(),
+    if (ko.isNotEmpty) 'ko': ko,
+  };
 
   static SerieSeguita fromJson(Map<String, dynamic> j) => SerieSeguita(
-        titolo: j['t'] as String? ?? '',
-        tipo: j['tp'] as String? ?? 'series',
-        anno: (j['y'] as num?)?.toInt() ?? 0,
-        fatte: {...((j['ok'] as List?) ?? const []).cast<String>()},
-        ko: ((j['ko'] as Map?) ?? const {})
-            .map((k, v) => MapEntry('$k', (v as num).toInt())),
-      );
+    titolo: j['t'] as String? ?? '',
+    tipo: j['tp'] as String? ?? 'series',
+    anno: (j['y'] as num?)?.toInt() ?? 0,
+    fatte: {...((j['ok'] as List?) ?? const []).cast<String>()},
+    ko: ((j['ko'] as Map?) ?? const {}).map((k, v) => MapEntry('$k', (v as num).toInt())),
+  );
 }
 
 /// Come un canale automatico riconosce un titolo del catalogo gia' visto:
 /// nome e anno (il voto, che il sito scrive accanto, cambia di giorno in
 /// giorno e non puo' far parte della chiave). Pura.
-String chiaveVista(SourceResult r) =>
-    '${r.title}|${RegExp(r'(?:19|20)\d{2}').firstMatch(r.subtitle)?.group(0) ?? ''}';
+String chiaveVista(SourceResult r) => '${r.title}|${RegExp(r'(?:19|20)\d{2}').firstMatch(r.subtitle)?.group(0) ?? ''}';
 
 /// Un dump: quale sito, su quale canale, e a che punto e'.
 class DumpPlan {
@@ -316,101 +306,93 @@ class DumpPlan {
     Map<String, SerieSeguita>? serie,
     this.lingua = LinguaAnime.italiano,
     this.completa = true,
-  })  : elenco = elenco ?? [],
-        creato = creato ?? DateTime.now(),
-        visti = visti ?? <String>{},
-        serie = serie ?? {};
+  }) : elenco = elenco ?? [],
+       creato = creato ?? DateTime.now(),
+       visti = visti ?? <String>{},
+       serie = serie ?? {};
 
   /// Titoli davvero presi (i saltati non contano per il limite).
   /// (Le puntate che completano una serie gia' presa non sono un titolo in piu'.)
   int get presi => elenco.where((t) => t.totali > 0 && t.dopo == 0).length;
   int get fatti => elenco.where((t) => t.stato == DumpTitoloStato.fatto).length;
-  int get conErrori =>
-      elenco.where((t) => t.stato == DumpTitoloStato.conErrori).length;
+  int get conErrori => elenco.where((t) => t.stato == DumpTitoloStato.conErrori).length;
   int get saltati => elenco.where((t) => t.totali == 0).length;
   int get fileFatti => elenco.fold(0, (s, t) => s + t.fatti);
   int get fileTotali => elenco.fold(0, (s, t) => s + t.totali);
   bool get alLimite => limite > 0 && presi >= limite;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'src': sourceId,
-        'srcName': sourceName,
-        'chat': chatId,
-        'chatName': chatName,
-        'q': query,
-        if (tipo != null) 'tipo': tipo,
-        'ord': ordine,
-        if (anno != null) 'anno': anno,
-        'lim': limite,
-        'del': elimina,
-        'stato': stato.name,
-        'pag': pagina,
-        'idx': indice,
-        'nota': nota,
-        if (riprovaAlle != null) 'ri': riprovaAlle!.millisecondsSinceEpoch,
-        if (tentativi > 0) 'tent': tentativi,
-        'il': creato.millisecondsSinceEpoch,
-        if (lingua != LinguaAnime.italiano) 'lin': lingua.name,
-        if (!completa) 'cmp': false,
-        'elenco': [for (final t in elenco) t.toJson()],
-        if (continuo) ...{
-          'auto': true,
-          'ore': ogniOre,
-          'da': partenza,
-          if (annoMinimo > 0) 'ymin': annoMinimo,
-          'avv': avviato,
-          if (ultimoControllo != null) 'ult': ultimoControllo!.millisecondsSinceEpoch,
-          if (prossimoControllo != null) 'pro': prossimoControllo!.millisecondsSinceEpoch,
-          'visti': visti.toList(),
-          'serie': {for (final e in serie.entries) e.key: e.value.toJson()},
-        },
-      };
+    'id': id,
+    'src': sourceId,
+    'srcName': sourceName,
+    'chat': chatId,
+    'chatName': chatName,
+    'q': query,
+    if (tipo != null) 'tipo': tipo,
+    'ord': ordine,
+    if (anno != null) 'anno': anno,
+    'lim': limite,
+    'del': elimina,
+    'stato': stato.name,
+    'pag': pagina,
+    'idx': indice,
+    'nota': nota,
+    if (riprovaAlle != null) 'ri': riprovaAlle!.millisecondsSinceEpoch,
+    if (tentativi > 0) 'tent': tentativi,
+    'il': creato.millisecondsSinceEpoch,
+    if (lingua != LinguaAnime.italiano) 'lin': lingua.name,
+    if (!completa) 'cmp': false,
+    'elenco': [for (final t in elenco) t.toJson()],
+    if (continuo) ...{
+      'auto': true,
+      'ore': ogniOre,
+      'da': partenza,
+      if (annoMinimo > 0) 'ymin': annoMinimo,
+      'avv': avviato,
+      if (ultimoControllo != null) 'ult': ultimoControllo!.millisecondsSinceEpoch,
+      if (prossimoControllo != null) 'pro': prossimoControllo!.millisecondsSinceEpoch,
+      'visti': visti.toList(),
+      'serie': {for (final e in serie.entries) e.key: e.value.toJson()},
+    },
+  };
 
   static DumpPlan? fromJson(Map<String, dynamic> j) {
     try {
       return DumpPlan(
-        id: j['id'] as String,
-        sourceId: j['src'] as String,
-        sourceName: j['srcName'] as String? ?? '',
-        chatId: (j['chat'] as num).toInt(),
-        chatName: j['chatName'] as String? ?? '',
-        query: j['q'] as String? ?? '',
-        tipo: j['tipo'] as String?,
-        ordine: j['ord'] as String? ?? 'views',
-        anno: (j['anno'] as num?)?.toInt(),
-        limite: (j['lim'] as num?)?.toInt() ?? 0,
-        elimina: j['del'] as bool? ?? true,
-        stato: DumpStato.values.firstWhere((s) => s.name == j['stato'],
-            orElse: () => DumpStato.inPausa),
-        pagina: (j['pag'] as num?)?.toInt() ?? 1,
-        indice: (j['idx'] as num?)?.toInt() ?? 0,
-        nota: j['nota'] as String? ?? '',
-        creato: DateTime.fromMillisecondsSinceEpoch((j['il'] as num?)?.toInt() ?? 0),
-        elenco: [
-          for (final t in (j['elenco'] as List?) ?? const [])
-            DumpTitolo.fromJson((t as Map).cast<String, dynamic>())
-        ],
-        continuo: j['auto'] as bool? ?? false,
-        ogniOre: (j['ore'] as num?)?.toInt() ?? 6,
-        partenza: (j['da'] as num?)?.toInt() ?? 0,
-        annoMinimo: (j['ymin'] as num?)?.toInt() ?? 0,
-        avviato: j['avv'] as bool? ?? false,
-        ultimoControllo: j['ult'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch((j['ult'] as num).toInt()),
-        prossimoControllo: j['pro'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch((j['pro'] as num).toInt()),
-        visti: {...((j['visti'] as List?) ?? const []).cast<String>()},
-        serie: ((j['serie'] as Map?) ?? const {}).map((k, v) => MapEntry(
-            '$k', SerieSeguita.fromJson((v as Map).cast<String, dynamic>()))),
-        lingua: LinguaAnime.da(j['lin']),
-        completa: j['cmp'] as bool? ?? true,
-      )
-        ..riprovaAlle = j['ri'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch((j['ri'] as num).toInt())
+          id: j['id'] as String,
+          sourceId: j['src'] as String,
+          sourceName: j['srcName'] as String? ?? '',
+          chatId: (j['chat'] as num).toInt(),
+          chatName: j['chatName'] as String? ?? '',
+          query: j['q'] as String? ?? '',
+          tipo: j['tipo'] as String?,
+          ordine: j['ord'] as String? ?? 'views',
+          anno: (j['anno'] as num?)?.toInt(),
+          limite: (j['lim'] as num?)?.toInt() ?? 0,
+          elimina: j['del'] as bool? ?? true,
+          stato: DumpStato.values.firstWhere((s) => s.name == j['stato'], orElse: () => DumpStato.inPausa),
+          pagina: (j['pag'] as num?)?.toInt() ?? 1,
+          indice: (j['idx'] as num?)?.toInt() ?? 0,
+          nota: j['nota'] as String? ?? '',
+          creato: DateTime.fromMillisecondsSinceEpoch((j['il'] as num?)?.toInt() ?? 0),
+          elenco: [
+            for (final t in (j['elenco'] as List?) ?? const []) DumpTitolo.fromJson((t as Map).cast<String, dynamic>()),
+          ],
+          continuo: j['auto'] as bool? ?? false,
+          ogniOre: (j['ore'] as num?)?.toInt() ?? 6,
+          partenza: (j['da'] as num?)?.toInt() ?? 0,
+          annoMinimo: (j['ymin'] as num?)?.toInt() ?? 0,
+          avviato: j['avv'] as bool? ?? false,
+          ultimoControllo: j['ult'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['ult'] as num).toInt()),
+          prossimoControllo: j['pro'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['pro'] as num).toInt()),
+          visti: {...((j['visti'] as List?) ?? const []).cast<String>()},
+          serie: ((j['serie'] as Map?) ?? const {}).map(
+            (k, v) => MapEntry('$k', SerieSeguita.fromJson((v as Map).cast<String, dynamic>())),
+          ),
+          lingua: LinguaAnime.da(j['lin']),
+          completa: j['cmp'] as bool? ?? true,
+        )
+        ..riprovaAlle = j['ri'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['ri'] as num).toInt())
         ..tentativi = (j['tent'] as num?)?.toInt() ?? 0;
     } catch (_) {
       return null;
@@ -455,8 +437,7 @@ class DumpManager extends ChangeNotifier {
   /// Cosa e' gia' stato mandato su ogni canale, per non mandarlo due volte
   /// (anche da un dump diverso): chatId -> chiavi dei titoli.
   final Map<int, Set<String>> _archiviati = {};
-  bool giaArchiviato(int chatId, String chiave) =>
-      _archiviati[chatId]?.contains(chiave) ?? false;
+  bool giaArchiviato(int chatId, String chiave) => _archiviati[chatId]?.contains(chiave) ?? false;
 
   /// Le pagine del catalogo gia' lette e non ancora consumate.
   final Map<String, List<SourceResult>> _pagine = {};
@@ -469,20 +450,16 @@ class DumpManager extends ChangeNotifier {
 
   void init(MediaRepository repo, {String? file}) {
     _repo = repo;
-    _file = file ??
-        (Platform.environment.containsKey('FLUTTER_TEST') || appDir == null
-            ? null
-            : p.join(appDir!, 'dump.json'));
+    _file =
+        file ??
+        (Platform.environment.containsKey('FLUTTER_TEST') || appDir == null ? null : p.join(appDir!, 'dump.json'));
     _leggi();
     _coda.ascoltaTermine(_lavoroFinito);
     _coda.ascoltaRitornoRete(_desta);
     // Quelli che una versione precedente aveva fermato per colpa del sito o
     // della rete, e che aspettavano qualcuno che premesse «Riprendi».
     for (final d in _piani) {
-      if (d.stato == DumpStato.inPausa &&
-          d.riprovaAlle == null &&
-          d.nota.isNotEmpty &&
-          d.nota != notaTelegram) {
+      if (d.stato == DumpStato.inPausa && d.riprovaAlle == null && d.nota.isNotEmpty && d.nota != notaTelegram) {
         d.riprovaAlle = orologio().add(const Duration(minutes: 1));
       }
     }
@@ -493,6 +470,9 @@ class DumpManager extends ChangeNotifier {
         // Solo IN PAUSA: di un dump finito o fermato si deve poter riprovare
         // a mano un file che non era andato.
         _piani.any((d) => d.id == j.dumpId && d.stato == DumpStato.inPausa);
+    // Quello che trova un canale automatico passa davanti: e' una novita', e
+    // finche' non e' sul canale il controllo non finisce (ne' arriva l'avviso).
+    _coda.davanti = (j) => j.dumpId.isNotEmpty && _piani.any((d) => d.id == j.dumpId && d.continuo);
     if (attivo != null) unawaited(_giro());
   }
 
@@ -600,9 +580,8 @@ class DumpManager extends ChangeNotifier {
     }
     // Quello che non era riuscito si riprova: di solito il motivo della pausa
     // (Telegram scollegato, sito giu') nel frattempo e' passato.
-    for (final j in _coda.lavori
-        .where((j) => j.dumpId == d.id && j.conProblemi && daRifare.contains(j.gruppo))
-        .toList()) {
+    for (final j
+        in _coda.lavori.where((j) => j.dumpId == d.id && j.conProblemi && daRifare.contains(j.gruppo)).toList()) {
       for (final t in d.elenco) {
         if (t.chiave == j.gruppo) {
           if (!t.ko.remove(j.id) && t.ko.isNotEmpty) t.ko.remove(t.ko.first);
@@ -615,10 +594,12 @@ class DumpManager extends ChangeNotifier {
     notifyListeners();
     _coda.riparti();
     _inRecupero.add(d.id);
-    unawaited(_recupera(d, daRifare).whenComplete(() {
-      _inRecupero.remove(d.id);
-      unawaited(_giro());
-    }));
+    unawaited(
+      _recupera(d, daRifare).whenComplete(() {
+        _inRecupero.remove(d.id);
+        unawaited(_giro());
+      }),
+    );
   }
 
   /// Dump a cui si stanno ritrovando i file persi: intanto non avanzano (uno
@@ -646,9 +627,7 @@ class DumpManager extends ChangeNotifier {
           final e = int.tryParse(pezzi[1]) ?? 0;
           if (!perTitolo.containsKey(m)) {
             final media = await repo.itemById(m);
-            perTitolo[m] = media == null
-                ? null
-                : (media, {for (final x in await repo.episodesOf(m)) x.id: x});
+            perTitolo[m] = media == null ? null : (media, {for (final x in await repo.episodesOf(m)) x.id: x});
           }
           final trovato = perTitolo[m];
           if (trovato == null || (e != 0 && trovato.$2[e] == null)) continue;
@@ -664,13 +643,15 @@ class DumpManager extends ChangeNotifier {
     // Prima il conto, poi la coda: i lavori partono appena il blocco e' messo.
     _coda.inBlocco(() {
       for (final (t, media, ep, k) in trovati) {
-        if (_coda.aggiungi(media,
-            episodio: ep,
-            chatId: d.chatId,
-            elimina: d.elimina,
-            dumpId: d.id,
-            gruppo: t.chiave,
-            subito: subito)) {
+        if (_coda.aggiungi(
+          media,
+          episodio: ep,
+          chatId: d.chatId,
+          elimina: d.elimina,
+          dumpId: d.id,
+          gruppo: t.chiave,
+          subito: subito,
+        )) {
           t.ko.remove(k);
           t.nota = '';
           quanti++;
@@ -693,9 +674,7 @@ class DumpManager extends ChangeNotifier {
   /// anche quelli che la coda non mostra piu', e anche se il dump e' fermo.
   Future<void> riscarica(DumpPlan d, DumpTitolo t) async {
     t.giri = 0;
-    for (final j in _coda.lavori
-        .where((j) => j.dumpId == d.id && j.gruppo == t.chiave && j.conProblemi)
-        .toList()) {
+    for (final j in _coda.lavori.where((j) => j.dumpId == d.id && j.gruppo == t.chiave && j.conProblemi).toList()) {
       t.ko.remove(j.id);
       await _coda.riscarica(j);
     }
@@ -706,8 +685,10 @@ class DumpManager extends ChangeNotifier {
   }
 
   /// I dump fermi, uno per uno o tutti insieme.
-  List<DumpPlan> get inPausa =>
-      [for (final d in _piani) if (d.stato == DumpStato.inPausa) d];
+  List<DumpPlan> get inPausa => [
+    for (final d in _piani)
+      if (d.stato == DumpStato.inPausa) d,
+  ];
   void riprendiTutti() => inPausa.forEach(riprendi);
 
   // ------------------------------------------------- riprovarci da soli
@@ -793,9 +774,11 @@ class DumpManager extends ChangeNotifier {
       final dati = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       _piani
         ..clear()
-        ..addAll(((dati['piani'] as List?) ?? const [])
-            .map((e) => DumpPlan.fromJson((e as Map).cast<String, dynamic>()))
-            .whereType<DumpPlan>());
+        ..addAll(
+          ((dati['piani'] as List?) ?? const [])
+              .map((e) => DumpPlan.fromJson((e as Map).cast<String, dynamic>()))
+              .whereType<DumpPlan>(),
+        );
       _archiviati.clear();
       ((dati['archiviati'] as Map?) ?? const {}).forEach((k, v) {
         _archiviati[int.parse(k as String)] = {...(v as List).cast<String>()};
@@ -810,12 +793,12 @@ class DumpManager extends ChangeNotifier {
     if (f == null) return;
     try {
       final tmp = File('$f.tmp');
-      tmp.writeAsStringSync(jsonEncode({
-        'piani': [for (final d in _piani) d.toJson()],
-        'archiviati': {
-          for (final e in _archiviati.entries) '${e.key}': e.value.toList()
-        },
-      }));
+      tmp.writeAsStringSync(
+        jsonEncode({
+          'piani': [for (final d in _piani) d.toJson()],
+          'archiviati': {for (final e in _archiviati.entries) '${e.key}': e.value.toList()},
+        }),
+      );
       tmp.renameSync(f);
     } catch (e) {
       diag('dump: non salvato ($e)');
@@ -852,8 +835,7 @@ class DumpManager extends ChangeNotifier {
   Duration attesaFerma = const Duration(seconds: 20);
 
   /// Chi rilegge le puntate di una serie gia' vista (per trovarne di nuove).
-  Future<void> Function(MediaRepository, MediaItem) aggiornaEpisodi =
-      (repo, m) async {
+  Future<void> Function(MediaRepository, MediaItem) aggiornaEpisodi = (repo, m) async {
     if (await repo.hasEpisodesFor(m.id)) {
       await refreshEpisodes(repo, m);
     } else {
@@ -875,7 +857,7 @@ class DumpManager extends ChangeNotifier {
       while (true) {
         final attivi = [
           for (final d in _piani)
-            if (d.stato == DumpStato.attivo) d
+            if (d.stato == DumpStato.attivo) d,
         ];
         if (attivi.isEmpty) break;
         // Senza rete non si chiede niente a nessuno: sarebbero solo errori.
@@ -913,8 +895,7 @@ class DumpManager extends ChangeNotifier {
     if (inSospeso >= inAnticipo || (basta && inSospeso > 0)) return false;
     if (basta) {
       final tetto = fonte(d.sourceId)?.pagineMassime;
-      _chiudi(d, DumpStato.finito,
-          nota: tetto != null && d.pagina > tetto ? notaTetto : '');
+      _chiudi(d, DumpStato.finito, nota: tetto != null && d.pagina > tetto ? notaTetto : '');
       return true;
     }
     final prossimo = await _prossimo(d);
@@ -988,12 +969,10 @@ class DumpManager extends ChangeNotifier {
       // Quello che non era riuscito negli ultimi giorni si riprova da solo:
       // un canale automatico non ha qualcuno che preme «Riprova».
       final limite = ora.subtract(const Duration(days: 3));
-      for (final j in _coda.lavori
-          .where((j) =>
-              j.dumpId == d.id &&
-              j.conProblemi &&
-              (j.finito == null || j.finito!.isAfter(limite)))
-          .toList()) {
+      for (final j
+          in _coda.lavori
+              .where((j) => j.dumpId == d.id && j.conProblemi && (j.finito == null || j.finito!.isAfter(limite)))
+              .toList()) {
         for (final t in d.elenco) {
           if (t.chiave == j.gruppo) t.ko.remove(j.id);
         }
@@ -1096,13 +1075,11 @@ class DumpManager extends ChangeNotifier {
     if (_seguitaNellAltra(d, chiave, s)) return;
     try {
       final prima = await repo.ultimoIdTitolo();
-      final libreria = await repo.ensureLibrary(
-          switch (s.tipo) {
-            'anime' => 'Anime',
-            'manga' => 'Manga',
-            _ => 'Serie TV',
-          },
-          s.tipo);
+      final libreria = await repo.ensureLibrary(switch (s.tipo) {
+        'anime' => 'Anime',
+        'manga' => 'Manga',
+        _ => 'Serie TV',
+      }, s.tipo);
       final id = await repo.upsertRemote(
         sourceType: chiave.substring(0, taglio),
         sourceRef: chiave.substring(taglio + 1),
@@ -1116,14 +1093,10 @@ class DumpManager extends ChangeNotifier {
       if (media == null) return;
       await aggiornaEpisodi(repo, media).timeout(const Duration(seconds: 90));
       final puntate = await repo.episodesOf(id)
-        ..sort((a, b) => a.season != b.season
-            ? a.season.compareTo(b.season)
-            : a.episode.compareTo(b.episode));
+        ..sort((a, b) => a.season != b.season ? a.season.compareTo(b.season) : a.episode.compareTo(b.episode));
       final nuove = [
         for (final e in puntate)
-          if (!s.fatte.contains('${e.season}x${e.episode}') &&
-              (s.ko['${e.season}x${e.episode}'] ?? 0) < 3)
-            e
+          if (!s.fatte.contains('${e.season}x${e.episode}') && (s.ko['${e.season}x${e.episode}'] ?? 0) < 3) e,
       ];
       if (nuove.isEmpty || d.stato != DumpStato.attivo) {
         if (nuovo) await repo.deleteMedia(id);
@@ -1135,19 +1108,9 @@ class DumpManager extends ChangeNotifier {
         } catch (_) {}
         media = await repo.itemById(id) ?? media;
       }
-      final voce = DumpTitolo(
-          chiave: chiave,
-          titolo: media.title,
-          mediaId: id,
-          nuovo: nuovo,
-          nota: 'puntate nuove');
+      final voce = DumpTitolo(chiave: chiave, titolo: media.title, mediaId: id, nuovo: nuovo, nota: 'puntate nuove');
       for (final e in nuove) {
-        if (_coda.aggiungi(media,
-            episodio: e,
-            chatId: d.chatId,
-            elimina: d.elimina,
-            dumpId: d.id,
-            gruppo: chiave)) {
+        if (_coda.aggiungi(media, episodio: e, chatId: d.chatId, elimina: d.elimina, dumpId: d.id, gruppo: chiave)) {
           voce.totali++;
         }
       }
@@ -1192,9 +1155,8 @@ class DumpManager extends ChangeNotifier {
         pagina = await _leggiPagina(s, d);
         if (pagina == null || d.stato != DumpStato.attivo) return null;
         if (pagina.isEmpty) return null; // fine del catalogo
-        final tutteViste = d.indice == 0 &&
-            pagina.every((r) =>
-                d.elenco.any((t) => t.titolo == r.title || t.altra == r.title));
+        final tutteViste =
+            d.indice == 0 && pagina.every((r) => d.elenco.any((t) => t.titolo == r.title || t.altra == r.title));
         if (tutteViste) {
           if (++doppioni >= 3) return null;
         } else {
@@ -1228,12 +1190,7 @@ class DumpManager extends ChangeNotifier {
         return await s.search(d.query).timeout(const Duration(seconds: 60));
       }
       return await s
-          .browse(
-              page: d.pagina,
-              sort: d.ordine,
-              type: d.tipo,
-              query: d.query,
-              anno: d.anno)
+          .browse(page: d.pagina, sort: d.ordine, type: d.tipo, query: d.query, anno: d.anno)
           .timeout(const Duration(seconds: 60));
     } catch (e) {
       if (await _coda.reteCaduta()) {
@@ -1263,8 +1220,7 @@ class DumpManager extends ChangeNotifier {
       // L'altra versione l'ha gia' presa questo dump al posto di questa, o
       // questa c'e' gia' (le classifiche del sito si spostano, e un titolo
       // ricapita).
-      if (d.elenco.any((t) =>
-          t.totali > 0 && (t.altra == r.title || t.titolo == r.title && t.dopo == 0))) {
+      if (d.elenco.any((t) => t.totali > 0 && (t.altra == r.title || t.titolo == r.title && t.dopo == 0))) {
         return true;
       }
       // Questa versione sta gia' sul canale: cambiarla ne farebbe due.
@@ -1295,10 +1251,7 @@ class DumpManager extends ChangeNotifier {
       if (preso.puntate == 0 && !preso.gia) {
         // La scheda c'e' ma e' ancora vuota: meglio l'altra che niente.
         if (d.lingua != LinguaAnime.soloItaliano) await _metti(d, no, altra: si.title);
-      } else if (d.lingua == LinguaAnime.italiano &&
-          d.completa &&
-          !d.continuo &&
-          preso.puntate > 1) {
+      } else if (d.lingua == LinguaAnime.italiano && d.completa && !d.continuo && preso.puntate > 1) {
         await _metti(d, no, dopo: preso.puntate);
       }
       return true;
@@ -1315,11 +1268,14 @@ class DumpManager extends ChangeNotifier {
 
   void _nonPreso(DumpPlan d, SourceResult r, Object e) {
     diag('dump: ${r.title} non preso ($e)');
-    d.elenco.add(DumpTitolo(
+    d.elenco.add(
+      DumpTitolo(
         chiave: 'err|${r.title}|${d.elenco.length}',
         titolo: r.title,
         mediaId: 0,
-        nota: e is TimeoutException ? 'il sito non risponde' : '$e'));
+        nota: e is TimeoutException ? 'il sito non risponde' : '$e',
+      ),
+    );
     _unErrore(d, 'il sito non risponde');
     _salva();
     notifyListeners();
@@ -1344,19 +1300,16 @@ class DumpManager extends ChangeNotifier {
 
   /// Un titolo cosi' e' gia' su questo canale, o ci sta andando (anche per un
   /// altro dump)? Uno lasciato a meta' da «Ferma» non conta.
-  bool _sulCanale(DumpPlan d, bool Function(DumpTitolo) quale) => _piani.any((p) =>
-      p.chatId == d.chatId &&
-      p.sourceId == d.sourceId &&
-      p.elenco.any((t) =>
-          t.dopo == 0 &&
-          (!t.chiuso || t.fatti > 0 && t.nota != 'fermato') &&
-          quale(t)));
+  bool _sulCanale(DumpPlan d, bool Function(DumpTitolo) quale) => _piani.any(
+    (p) =>
+        p.chatId == d.chatId &&
+        p.sourceId == d.sourceId &&
+        p.elenco.any((t) => t.dopo == 0 && (!t.chiuso || t.fatti > 0 && t.nota != 'fermato') && quale(t)),
+  );
 
   void _saltaPerLingua(DumpPlan d, SourceResult r, String nota) {
     if (d.elenco.any((t) => t.titolo == r.title)) return;
-    d.elenco.add(DumpTitolo(
-        chiave: 'lin|${r.title}', titolo: r.title, mediaId: 0, nota: nota)
-      ..altra = r.title);
+    d.elenco.add(DumpTitolo(chiave: 'lin|${r.title}', titolo: r.title, mediaId: 0, nota: nota)..altra = r.title);
     _accorcia(d);
     _salva();
     notifyListeners();
@@ -1367,20 +1320,17 @@ class DumpManager extends ChangeNotifier {
   List<String> _daRicontrollare(DumpPlan d) {
     final tutte = d.serie.keys.toList().reversed.take(serieAControllo).toList();
     if (d.lingua == LinguaAnime.tutte) return tutte;
-    bool voluta(String k) =>
-        eInItaliano(d.serie[k]!.titolo) == d.lingua.vuoleItaliano;
+    bool voluta(String k) => eInItaliano(d.serie[k]!.titolo) == d.lingua.vuoleItaliano;
     return [...tutte.where((k) => !voluta(k)), ...tutte.where(voluta)];
   }
 
   /// Un canale automatico segue tutte e due le versioni di questa serie, e le
   /// puntate le sta gia' prendendo dall'altra?
   bool _seguitaNellAltra(DumpPlan d, String chiave, SerieSeguita s) {
-    if (d.lingua == LinguaAnime.tutte ||
-        !(fonte(d.sourceId)?.dueLingue ?? false)) {
+    if (d.lingua == LinguaAnime.tutte || !(fonte(d.sourceId)?.dueLingue ?? false)) {
       return false;
     }
-    bool avviata(String k, SerieSeguita x) =>
-        x.fatte.isNotEmpty || d.elenco.any((t) => t.chiave == k && !t.chiuso);
+    bool avviata(String k, SerieSeguita x) => x.fatte.isNotEmpty || d.elenco.any((t) => t.chiave == k && !t.chiuso);
     for (final e in d.serie.entries) {
       if (e.key == chiave || !dueVersioni(e.value.titolo, s.titolo)) continue;
       if (!avviata(e.key, e.value)) continue;
@@ -1408,8 +1358,7 @@ class DumpManager extends ChangeNotifier {
   }
 
   /// Le puntate di [t] che non sono ancora partite (o non sono riuscite).
-  int daPartire(DumpPlan d, DumpTitolo t) =>
-      _coda.lavori.where((j) => _nonPartito(d, t, j)).length;
+  int daPartire(DumpPlan d, DumpTitolo t) => _coda.lavori.where((j) => _nonPartito(d, t, j)).length;
 
   bool _nonPartito(DumpPlan d, DumpTitolo t, DownloadJob j) =>
       j.dumpId == d.id &&
@@ -1422,23 +1371,29 @@ class DumpManager extends ChangeNotifier {
   /// [alPosto]: le puntate di [t] non ancora partite si tolgono dalla coda.
   /// [soloMancanti]: di [r] si prendono solo quelle, le altre restano come
   /// sono. Ritorna quanti file ha messo in coda.
-  Future<int> prendiAltra(DumpPlan d, DumpTitolo t, SourceResult r,
-      {bool alPosto = false, bool soloMancanti = false}) async {
+  Future<int> prendiAltra(
+    DumpPlan d,
+    DumpTitolo t,
+    SourceResult r, {
+    bool alPosto = false,
+    bool soloMancanti = false,
+  }) async {
     final mancano = {
       for (final j in _coda.lavori)
-        if (_nonPartito(d, t, j)) j.puntata
+        if (_nonPartito(d, t, j)) j.puntata,
     };
     // Le puntate gia' prese da questa versione per completare l'altra.
     final prese = d.elenco.where((x) => x.titolo == r.title && x.dopo > 0).toList();
     final seguita = d.serie[t.chiave];
-    final preso = await _metti(d, r,
-        altra: t.altra == t.titolo ? '' : t.titolo,
-        solo: alPosto && soloMancanti ? mancano : null,
-        finoA: prese.isEmpty ? 0 : prese.first.dopo,
-        segui: alPosto && seguita != null
-            ? (soloMancanti ? {...seguita.fatte} : <String>{})
-            : null,
-        aMano: true);
+    final preso = await _metti(
+      d,
+      r,
+      altra: t.altra == t.titolo ? '' : t.titolo,
+      solo: alPosto && soloMancanti ? mancano : null,
+      finoA: prese.isEmpty ? 0 : prese.first.dopo,
+      segui: alPosto && seguita != null ? (soloMancanti ? {...seguita.fatte} : <String>{}) : null,
+      aMano: true,
+    );
     if (preso.inCoda == 0) return 0;
     if (alPosto) {
       // Solo adesso che l'altra e' in coda: se il sito non avesse risposto
@@ -1509,8 +1464,7 @@ class DumpManager extends ChangeNotifier {
       // il resto).
       if (d.elenco.any((t) => t.chiave == chiave && !(aMano && t.dopo > 0))) return gia;
       if (giaArchiviato(d.chatId, chiave) && finoA == 0) {
-        d.elenco.add(DumpTitolo(
-            chiave: chiave, titolo: media.title, mediaId: id, nota: 'gia sul canale'));
+        d.elenco.add(DumpTitolo(chiave: chiave, titolo: media.title, mediaId: id, nota: 'gia sul canale'));
         if (nuovo) await repo.deleteMedia(id);
         _accorcia(d);
         _salva();
@@ -1521,8 +1475,7 @@ class DumpManager extends ChangeNotifier {
       // Locandina, trama, anno, id TMDB: e' quello che finisce nella scheda.
       // (La musica no: la sua scheda la da' la fonte, col disco giusto; cercarla
       // altrove per nome metterebbe la copertina di un altro.)
-      if (!media.isAudio &&
-          (media.tmdbId == null || (media.posterUrl ?? '').isEmpty)) {
+      if (!media.isAudio && (media.tmdbId == null || (media.posterUrl ?? '').isEmpty)) {
         try {
           await arricchisci(media).timeout(const Duration(seconds: 25));
         } catch (_) {}
@@ -1531,8 +1484,7 @@ class DumpManager extends ChangeNotifier {
 
       // Di lei c'erano gia' le ultime puntate: si allunga quella riga.
       final giaRiga = d.elenco.where((t) => t.chiave == chiave).firstOrNull;
-      final voce = giaRiga ??
-          DumpTitolo(chiave: chiave, titolo: media.title, mediaId: id, nuovo: nuovo);
+      final voce = giaRiga ?? DumpTitolo(chiave: chiave, titolo: media.title, mediaId: id, nuovo: nuovo);
       voce
         ..altra = altra
         ..dopo = dopo
@@ -1542,26 +1494,17 @@ class DumpManager extends ChangeNotifier {
       if (media.hasParts) {
         await leggiEpisodi(repo, media).timeout(const Duration(seconds: 90));
         final eps = await repo.episodesOf(id)
-          ..sort((a, b) => a.season != b.season
-              ? a.season.compareTo(b.season)
-              : a.episode.compareTo(b.episode));
+          ..sort((a, b) => a.season != b.season ? a.season.compareTo(b.season) : a.episode.compareTo(b.episode));
         if (d.stato != DumpStato.attivo && !aMano) {
           await _rimetti(d, id, nuovo);
           return _nonMesso;
         }
         ultima = eps.fold(0, (n, e) => e.episode > n ? e.episode : n);
         for (final e in eps) {
-          if (e.episode <= dopo ||
-              (finoA > 0 && e.episode > finoA) ||
-              (solo != null && !solo.contains(e.episode))) {
+          if (e.episode <= dopo || (finoA > 0 && e.episode > finoA) || (solo != null && !solo.contains(e.episode))) {
             continue;
           }
-          if (_coda.aggiungi(media,
-              episodio: e,
-              chatId: d.chatId,
-              elimina: d.elimina,
-              dumpId: d.id,
-              gruppo: chiave)) {
+          if (_coda.aggiungi(media, episodio: e, chatId: d.chatId, elimina: d.elimina, dumpId: d.id, gruppo: chiave)) {
             voce.totali++;
           }
         }
@@ -1579,16 +1522,14 @@ class DumpManager extends ChangeNotifier {
         // (Un album no: i suoi brani sono quelli, non ne escono di nuovi.)
         if (d.continuo && !media.isAudio && (!aMano || segui != null)) {
           d.serie.remove(chiave); // in fondo: le piu' recenti per ultime
-          d.serie[chiave] = SerieSeguita(
-              titolo: media.title, tipo: media.type, anno: media.year, fatte: segui);
+          d.serie[chiave] = SerieSeguita(titolo: media.title, tipo: media.type, anno: media.year, fatte: segui);
         }
       } else {
         if (d.stato != DumpStato.attivo && !aMano) {
           await _rimetti(d, id, nuovo);
           return _nonMesso;
         }
-        if (_coda.aggiungi(media,
-            chatId: d.chatId, elimina: d.elimina, dumpId: d.id, gruppo: chiave)) {
+        if (_coda.aggiungi(media, chatId: d.chatId, elimina: d.elimina, dumpId: d.id, gruppo: chiave)) {
           voce.totali = 1;
         }
       }
@@ -1655,12 +1596,10 @@ class DumpManager extends ChangeNotifier {
     final s = fonte(d.sourceId);
     var vivo = false;
     try {
-      vivo = s != null &&
+      vivo =
+          s != null &&
           (!s.browsable ||
-              (await s
-                      .browse(sort: d.ordine, type: d.tipo)
-                      .timeout(const Duration(seconds: 40)))
-                  .isNotEmpty);
+              (await s.browse(sort: d.ordine, type: d.tipo).timeout(const Duration(seconds: 40))).isNotEmpty);
     } catch (_) {}
     _fileDiFila.remove(d.id);
     if (vivo || d.stato != DumpStato.attivo || await _coda.reteCaduta()) return;
@@ -1713,17 +1652,14 @@ class DumpManager extends ChangeNotifier {
         }
         if (t.nota.isEmpty) t.nota = j.errore;
         // Telegram scollegato o canale sparito: inutile andare avanti.
-        if (j.esitoUpload == EsitoUpload.nonCollegato ||
-            j.esitoUpload == EsitoUpload.nessunCanale) {
+        if (j.esitoUpload == EsitoUpload.nonCollegato || j.esitoUpload == EsitoUpload.nessunCanale) {
           if (d.stato == DumpStato.attivo) {
             _chiudi(d, DumpStato.inPausa, nota: notaTelegram);
           }
         } else {
           unawaited(_unFileNo(d, j.errore.isEmpty ? 'errore' : j.errore));
         }
-        if (primo &&
-            j.esitoUpload != EsitoUpload.nonCollegato &&
-            j.esitoUpload != EsitoUpload.nessunCanale) {
+        if (primo && j.esitoUpload != EsitoUpload.nonCollegato && j.esitoUpload != EsitoUpload.nessunCanale) {
           // Si conta una volta per titolo: una serie con 20 puntate che non
           // vanno non vale venti errori.
           _unErrore(d, j.errore.isEmpty ? 'errore' : j.errore);
