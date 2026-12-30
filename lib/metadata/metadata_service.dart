@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
@@ -32,6 +33,52 @@ class MetadataService {
   void init(MediaRepository repo, String Function() tmdbKey) {
     _repo = repo;
     _tmdbKey = tmdbKey;
+  }
+
+  /// Le serie divise in stagioni diverse da TMDB (vedi [enrichEpisodes]): un
+  /// giro su tutte, senza aspettare che se ne apra la scheda. Dall'avvio.
+  void avviaControlli() {
+    Timer(const Duration(minutes: 3), controllaNumerazioni);
+    Timer.periodic(const Duration(hours: 24), (_) => controllaNumerazioni());
+  }
+
+  bool _controllando = false;
+
+  /// Guarda le serie (con la scheda TMDB) non ancora controllate, o che hanno
+  /// puntate nuove da allora, una alla volta. Ritorna quante ne ha guardate.
+  Future<int> controllaNumerazioni({Duration pausa = const Duration(milliseconds: 1500)}) async {
+    final repo = _repo;
+    if (repo == null || _controllando || _tmdbKey().trim().isEmpty) return 0;
+    _controllando = true;
+    var n = 0;
+    try {
+      final serie = [
+        ...await repo.watchMedia(type: 'series').first,
+        ...await repo.watchMedia(type: 'anime').first,
+      ];
+      for (final m in serie) {
+        if (m.tmdbId == null || !m.hasEpisodes) continue;
+        final conto = (await repo.episodesOf(m.id)).length;
+        if (conto == 0 || _meta(m)['ep_controllo'] == conto) continue;
+        _puntateFatte.remove(m.id);
+        await enrichEpisodes(m);
+        n++;
+        await Future<void>.delayed(pausa);
+      }
+    } catch (e) {
+      diag('puntate: controllo delle numerazioni interrotto ($e)');
+    } finally {
+      _controllando = false;
+    }
+    return n;
+  }
+
+  static Map<String, dynamic> _meta(MediaItem m) {
+    try {
+      final d = jsonDecode(m.metadataJson);
+      if (d is Map<String, dynamic>) return d;
+    } catch (_) {}
+    return const {};
   }
 
   /// Cerca e salva i metadati di un titolo. Ritorna true se trovati.
@@ -81,13 +128,51 @@ class MetadataService {
     if (_tmdbKey().trim().isEmpty || !_puntateFatte.add(m.id)) return;
     try {
       final episodi = await repo.episodesOf(m.id);
+      final tmdb = TmdbProvider(client, _tmdbKey());
+      // Le stagioni del canale sono divise come quelle di TMDB? Dragon Ball Z
+      // in italiano ha 7 stagioni (35, 72, 10, 77...), su TMDB 9 divise in
+      // un altro modo: «S02E01» del canale non e' la S02E01 di TMDB, e sotto
+      // ogni file c'era la trama di un'altra puntata. Una stagione con piu'
+      // puntate di quante TMDB gliene da' lo dice: si abbina per numero
+      // assoluto (la 36ª del canale con la 36ª di TMDB).
+      final grandezze = <int, int>{};
+      for (final e in episodi) {
+        if (e.season < 1) continue;
+        if (e.episode > (grandezze[e.season] ?? 0)) grandezze[e.season] = e.episode;
+      }
+      final cache = <int, List<TmdbEpisode>>{};
+      Future<List<TmdbEpisode>> stagione(int n) async => cache[n] ??= await tmdb.season(id, n);
+      // Gia' guardata con queste puntate e numerata come TMDB: niente da
+      // chiedere oltre alle stagioni da riempire.
+      final dati = _meta(m);
+      final controllata = dati['ep_controllo'] == episodi.length;
+      final gia = dati['ep_assoluti'] == true;
+      final assoluto = controllata && !gia ? null : await numerazioneDiversa(grandezze, stagione);
+      // TMDB non ha risposto (rete, troppe domande): non si sa, si riguardera'.
+      final risposto = cache.values.any((l) => l.isNotEmpty);
+      if (!controllata && assoluto == null && risposto) {
+        if (gia) await repo.impostaMeta(m.id, 'ep_assoluti', null);
+        await repo.impostaMeta(m.id, 'ep_controllo', episodi.length);
+      }
+      if (assoluto != null) {
+        for (final e in episodi) {
+          if (gia && controllata && (e.overview.isNotEmpty || e.stillUrl.isNotEmpty)) continue;
+          final t = assoluto(e.season, e.episode);
+          if (t == null) continue;
+          await repo.applyEpisodeDetails(m.id, e.season, e.episode,
+              title: t.title, overview: t.overview, still: t.still, minutes: t.minutes);
+        }
+        // Segnato solo a lavoro finito: se si interrompe, si rifa'.
+        await repo.impostaMeta(m.id, 'ep_assoluti', true);
+        await repo.impostaMeta(m.id, 'ep_controllo', episodi.length);
+        return;
+      }
       final stagioni = {
         for (final e in episodi)
           if (e.overview.isEmpty && e.stillUrl.isEmpty) e.season,
       };
-      final tmdb = TmdbProvider(client, _tmdbKey());
       for (final s in stagioni) {
-        for (final e in await tmdb.season(id, s)) {
+        for (final e in await stagione(s)) {
           await repo.applyEpisodeDetails(m.id, s, e.number,
               title: e.title, overview: e.overview, still: e.still, minutes: e.minutes);
         }
@@ -96,6 +181,48 @@ class MetadataService {
       _puntateFatte.remove(m.id); // rete giu': si riprovera' alla prossima apertura
     }
   }
+
+  /// Se le stagioni del canale ([grandezze]: stagione → ultima puntata) non
+  /// sono quelle di TMDB, la puntata di TMDB per ogni puntata del canale,
+  /// contata dall'inizio. null = la numerazione e' la stessa (o non si sa).
+  static Future<TmdbEpisode? Function(int s, int e)?> numerazioneDiversa(
+      Map<int, int> grandezze, Future<List<TmdbEpisode>> Function(int n) stagione) async {
+    if (grandezze.isEmpty) return null;
+    final ultima = grandezze.keys.reduce((a, b) => a > b ? a : b);
+    var diversa = false;
+    for (final s in grandezze.keys) {
+      final t = await stagione(s);
+      if (t.isEmpty || grandezze[s]! > t.length + 1) diversa = true;
+      if (diversa) break;
+    }
+    if (!diversa) return null;
+    // Per contare dall'inizio servono tutte le stagioni, senza buchi.
+    for (var s = 1; s <= ultima; s++) {
+      if (!grandezze.containsKey(s)) return null;
+    }
+    final totale = grandezze.values.fold(0, (a, b) => a + b);
+    final tutte = <TmdbEpisode>[];
+    for (var n = 1; n <= 60 && tutte.length < totale; n++) {
+      final t = await stagione(n);
+      if (t.isEmpty) break;
+      tutte.addAll(t..sort((a, b) => a.number.compareTo(b.number)));
+    }
+    // TMDB ne ha molte meno: non e' la stessa serie divisa in un altro modo.
+    if (tutte.length < totale * 0.9) return null;
+    return abbinaAssoluto(grandezze, tutte);
+  }
+
+  /// La puntata [s]x[e] del canale contata dall'inizio, in [tutte] (le
+  /// puntate di TMDB in fila). Pura.
+  static TmdbEpisode? Function(int s, int e) abbinaAssoluto(Map<int, int> grandezze, List<TmdbEpisode> tutte) =>
+      (s, e) {
+        var prima = 0;
+        for (var k = 1; k < s; k++) {
+          prima += grandezze[k] ?? 0;
+        }
+        final i = prima + e - 1;
+        return i >= 0 && i < tutte.length ? tutte[i] : null;
+      };
 
   /// I film della saga di [m], in ordine di uscita. Vuoto se non ne fa parte.
   Future<List<TmdbHit>> saga(MediaItem m) async {

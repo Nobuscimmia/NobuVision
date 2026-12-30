@@ -108,7 +108,8 @@ void main() {
     expect({for (final (_, _, n) in nomi) tipoDalNome(n)}, {for (final (_, x, _) in nomi) x});
     expect(tipoDalNome('Musica Nobuvision'), isNull);
     expect(tipoDalNome('anime film nobuvision'), 'animefilm');
-    expect(tipoDalNome('Manga anime'), isNull);
+    expect(tipoDalNome('Manga anime'), 'manga', reason: 'dalla 0.4.31 i manga hanno il loro canale');
+    expect(tipoDalNome('Manhwa ITA'), 'manhwa');
     expect(tipoDalNome('Film e serie TV'), isNull, reason: 'sono tutti e due');
     expect(tipoDalNome('Animalia'), isNull);
     final due = indovinaCanali([(id: 1, name: 'Anime A'), (id: 2, name: 'Anime B'), (id: 3, name: 'I Film')]);

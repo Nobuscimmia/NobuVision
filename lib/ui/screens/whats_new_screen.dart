@@ -40,6 +40,10 @@ class NewsItem {
 /// Le voci, dalle più recenti. Titolo e testo stanno nelle traduzioni:
 /// `news.<id>.t` e `news.<id>.d` (il testo dice sempre anche DOVE si trova).
 const newsItems = <NewsItem>[
+  NewsItem('cards', Icons.add_photo_alternate_outlined, NewsTarget.telegram),
+  NewsItem('move', Icons.drive_file_move_outline, NewsTarget.none),
+  NewsItem('manhwa', Icons.menu_book_rounded, NewsTarget.none),
+  NewsItem('versionitutti', Icons.merge_rounded, NewsTarget.telegram),
   NewsItem('comics', Icons.auto_stories_rounded, NewsTarget.telegram),
   NewsItem('versioni', Icons.high_quality_rounded, NewsTarget.telegram),
   NewsItem('subtr', Icons.translate_rounded, NewsTarget.settings),

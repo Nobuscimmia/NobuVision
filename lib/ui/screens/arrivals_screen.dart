@@ -21,7 +21,7 @@ String quandoArrivo(DateTime q, DateTime ora) {
 
 IconData iconaArrivo(Arrivo a) => switch (a.tipo) {
       'movie' => Icons.movie_rounded,
-      'manga' => Icons.menu_book_rounded,
+      'manga' || 'manhwa' || 'manhua' || 'comic' => Icons.menu_book_rounded,
       'music' => Icons.music_note_rounded,
       _ => a.aParti ? Icons.live_tv_rounded : Icons.movie_rounded,
     };

@@ -1077,7 +1077,7 @@ class DumpManager extends ChangeNotifier {
       final prima = await repo.ultimoIdTitolo();
       final libreria = await repo.ensureLibrary(switch (s.tipo) {
         'anime' => 'Anime',
-        'manga' => 'Manga',
+        'manga' || 'manhwa' || 'manhua' => 'Manga',
         'comic' => 'Fumetti',
         _ => 'Serie TV',
       }, s.tipo);

@@ -23,6 +23,7 @@ import 'scrapers/animesaturn.dart';
 import 'scrapers/animeunity.dart';
 import 'scrapers/annasarchive.dart';
 import 'scrapers/mangaworld.dart';
+import '../library/tipo_lettura.dart' show tipoDaMangaWorld;
 import 'scrapers/domain_finder.dart';
 import 'scrapers/internetarchive.dart';
 import 'scrapers/streamingcommunity.dart';
@@ -508,8 +509,8 @@ class MangaWorldSource extends MediaSource {
           title: m.title,
           posterUrl: m.posterUrl,
           emoji: '📖',
-          subtitle: 'Manga',
-          tipo: 'manga',
+          subtitle: t('type.${tipoDaMangaWorld(m.tipo) ?? 'manga'}'),
+          tipo: tipoDaMangaWorld(m.tipo) ?? 'manga',
           add: (repo) => MangaWorldScraper.instance.addToLibrary(repo, m),
         ),
     ];
@@ -522,9 +523,15 @@ class MangaWorldSource extends MediaSource {
     if (await episodiGiaPresi(repo, media)) return;
     final ref = MangaWorldScraper.decodeRef(media.sourceRef);
     if (ref == null) return;
-    final chaps =
-        await MangaWorldScraper.instance.chapters(ref['url'] as String);
-    for (final ch in chaps) {
+    final pagina =
+        await MangaWorldScraper.instance.scheda(ref['url'] as String);
+    // Il sito dice se e' un manhwa o un manhua: i titoli presi prima di
+    // saperlo cambiano tipo qui.
+    final tipo = tipoDaMangaWorld(pagina.tipo);
+    if (tipo != null && tipo != 'manga') {
+      await repo.impostaTipoLettura(media.id, tipo, paese: 'mw');
+    }
+    for (final ch in pagina.capitoli) {
       await repo.upsertRemoteEpisode(
         mediaId: media.id,
         sourceRef: MangaWorldScraper.refForChapter(ch),

@@ -779,6 +779,7 @@ LavoroCanale lavoroDaSpostamento(
   String refTitolo = '',
   int? libreriaArrivo,
   Map<String, dynamic> scheda = const {},
+  String? id,
 }) {
   final passi = <Map<String, dynamic>>[];
   for (final g in piano.gruppi) {
@@ -793,7 +794,7 @@ LavoroCanale lavoroDaSpostamento(
   final via = [for (final d in piano.doppioni) ...d.pezzi, ...piano.locandineVecchie];
   if (via.isNotEmpty) passi.add({'op': 'cancella', 'msgs': via, 'stato': 'da_fare'});
   return LavoroCanale(
-    id: 'sposta_${da}_$mediaId',
+    id: id ?? 'sposta_${da}_$mediaId',
     tipo: 'spostamento',
     mediaId: mediaId,
     titolo: titolo,
@@ -2294,7 +2295,7 @@ class ChannelAdmin extends ChangeNotifier {
   Future<AnteprimaSpostamento> anteprimaSpostamento(MediaRepository repo, int fromChat, int toChat, int mediaId) async {
     final item = await repo.itemById(mediaId);
     if (item == null) throw const AdminError('admin.err.notchannel');
-    final l = await leggi(repo, item, film: !item.hasEpisodes);
+    final l = await leggi(repo, item, film: !item.hasParts);
     if (l.chat != fromChat) throw const AdminError('admin.err.notchannel');
     final arrivo = await repo.tgChannelByChatId(toChat);
     return AnteprimaSpostamento(
@@ -2331,6 +2332,50 @@ class ChannelAdmin extends ChangeNotifier {
       refTitolo: item.sourceRef,
       libreriaArrivo: arrivo?.libraryId,
       scheda: schedaDi(item),
+    );
+    salva(l);
+    return esegui(l, repo: repo);
+  }
+
+  /// I gruppi di [item] (le stagioni, o il film) che nel loro canale non
+  /// hanno una scheda: lettura vera del canale, non tocca niente.
+  Future<({LetturaCanale lettura, PianoSpostamento piano})> senzaScheda(MediaRepository repo, MediaItem item) async {
+    final l = await leggi(repo, item, film: !item.hasParts);
+    final tutto = pianificaSpostamento(canale: l.canale, file: l.file, locandineNote: l.locandineNote);
+    return (
+      lettura: l,
+      piano: PianoSpostamento(gruppi: [
+        for (final g in tutto.gruppi)
+          if (g.locandina == 0) g,
+      ]),
+    );
+  }
+
+  /// Mette la scheda (locandina coi dati di TMDB) ai file di [mediaId] che
+  /// non ce l'hanno: nello STESSO canale pubblica la scheda, ci ricopia sotto
+  /// i file in ordine e poi toglie gli originali (col motore di «Sposta»).
+  /// Serve per i file inoltrati o caricati a mano. Senza dati TMDB non si fa:
+  /// sarebbe una scheda vuota.
+  Future<EsitoLavoro> mettiScheda(MediaRepository repo, int mediaId) async {
+    final item = await repo.itemById(mediaId);
+    if (item == null || item.sourceType != 'tg' || !item.hasMetadata || item.isManga || item.isAudio) {
+      return EsitoLavoro.niente;
+    }
+    final x = await senzaScheda(repo, item);
+    if (x.piano.gruppi.isEmpty) return EsitoLavoro.niente;
+    final chat = x.lettura.chat;
+    await _servonoDiritti(chat, pubblica: true, cancella: true);
+    final canale = await repo.tgChannelByChatId(chat);
+    final l = lavoroDaSpostamento(
+      x.piano,
+      da: chat,
+      verso: chat,
+      mediaId: mediaId,
+      titolo: item.title,
+      refTitolo: item.sourceRef,
+      libreriaArrivo: canale?.libraryId,
+      scheda: schedaDi(item),
+      id: 'scheda_${chat}_$mediaId',
     );
     salva(l);
     return esegui(l, repo: repo);

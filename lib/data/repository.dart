@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../metadata/details.dart';
 import 'db/database.dart';
+import 'models.dart' show MediaItemX, tipiDaLeggere, tipoLibreria;
 import '../sync/snapshot.dart';
 
 enum MediaOrder { az, recent, year, rating }
@@ -72,7 +73,7 @@ class MediaRepository {
     final q = db.select(db.episodes).join([
       innerJoin(db.mediaItems, db.mediaItems.id.equalsExp(db.episodes.mediaId), useColumns: false),
     ])
-      ..where(db.mediaItems.libraryId.isIn(librerie) & db.mediaItems.type.isIn(const ['manga', 'comic']).not())
+      ..where(db.mediaItems.libraryId.isIn(librerie) & db.mediaItems.type.isIn(tipiDaLeggere).not())
       ..orderBy([OrderingTerm.asc(db.episodes.season), OrderingTerm.asc(db.episodes.episode)]);
     final per = <int, List<Episode>>{};
     for (final riga in await q.get()) {
@@ -239,7 +240,12 @@ class MediaRepository {
     int? limit,
   }) {
     final q = db.select(db.mediaItems);
-    if (libraryId != null) q.where((m) => m.libraryId.equals(libraryId));
+    if (libraryId != null) {
+      // Nella pagina di un canale ci sono anche i titoli uniti che stanno
+      // nella libreria di un altro canale ma hanno file (puntate o versioni)
+      // in questo (vedi library/versioni.dart).
+      q.where((m) => m.libraryId.equals(libraryId) | _anchePerIlCanale(libraryId));
+    }
     if (type != null) q.where((m) => m.type.equals(type));
     if (types != null && types.isNotEmpty) q.where((m) => m.type.isIn(types));
     if (sourceType != null) q.where((m) => m.sourceType.equals(sourceType));
@@ -452,11 +458,14 @@ class MediaRepository {
             ..where((m) => m.libraryId.equals(ch.libraryId)))
           .get();
       for (final m in items) {
+        // I titoli uniti con file anche in un altro canale restano, nell'altro.
+        if (m.sourceType == 'tg' && await _passaAltrove(m, const {})) continue;
         await (db.delete(db.episodes)..where((e) => e.mediaId.equals(m.id))).go();
+        await (db.delete(db.mediaItems)..where((x) => x.id.equals(m.id))).go();
       }
-      await (db.delete(db.mediaItems)
-            ..where((m) => m.libraryId.equals(ch.libraryId)))
-          .go();
+      // Le puntate e le versioni di questo canale dentro i titoli di altri.
+      await (db.delete(db.episodes)..where((e) => e.sourceRef.like('{"chat":${ch.chatId},%'))).go();
+      await (db.delete(db.versioni)..where((v) => v.sourceRef.like('{"chat":${ch.chatId},%'))).go();
       await (db.delete(db.tgChannels)..where((c) => c.id.equals(id))).go();
       await (db.delete(db.libraries)..where((l) => l.id.equals(ch.libraryId)))
           .go();
@@ -626,7 +635,7 @@ class MediaRepository {
           ..limit(1))
         .getSingleOrNull();
     if (gia != null) return null;
-    final libId = await ensureLibrary(_nomiLibrerie[type] ?? 'Film', type);
+    final libId = await ensureLibrary(_nomiLibrerie[type] ?? 'Film', tipoLibreria(type));
     return db.into(db.mediaItems).insert(MediaItemsCompanion.insert(
           libraryId: libId,
           title: title,
@@ -658,7 +667,7 @@ class MediaRepository {
   /// per file), come li metteva la lettura dei canali fino alla 0.4.5.
   Future<int> capitoliSciolti(int libraryId) async {
     final r = await db.customSelect(
-        "SELECT COUNT(*) AS n FROM media_items WHERE library_id = ? AND type = 'manga' "
+        "SELECT COUNT(*) AS n FROM media_items WHERE library_id = ? AND type IN ('manga', 'manhwa', 'manhua') "
         "AND source_type = 'tg' AND source_ref LIKE '%\"msg\"%'",
         variables: [Variable.withInt(libraryId)]).getSingle();
     return r.read<int>('n');
@@ -743,16 +752,27 @@ class MediaRepository {
         // Il titolo resta, ma dentro possono esserci puntate che ora stanno
         // altrove (o sono diventate pezzi di un'altra): si tolgono quelle mai
         // guardate.
-        await (db.delete(db.episodes)
-              ..where((e) =>
-                  e.mediaId.equals(m.id) &
-                  e.sourceRef.isNotIn(tenere) &
-                  e.watched.equals(false) &
-                  e.positionSeconds.equals(0) &
-                  e.localPath.equals('')))
-            .go();
+        // Solo quelle di questo canale: in una serie unita ci sono anche le
+        // puntate di altri canali, che qui non si leggono.
+        final mio = _chatDi(m.sourceRef);
+        final via = [
+          for (final e in await (db.select(db.episodes)
+                ..where((e) =>
+                    e.mediaId.equals(m.id) &
+                    e.sourceRef.isNotIn(tenere) &
+                    e.watched.equals(false) &
+                    e.positionSeconds.equals(0) &
+                    e.localPath.equals('')))
+              .get())
+            if (_chatDi(e.sourceRef) == mio) e,
+        ];
+        final tolte = await _soloSenzaAltri(via, mio);
+        if (tolte.isNotEmpty) await (db.delete(db.episodes)..where((e) => e.id.isIn(tolte))).go();
         continue;
       }
+      // Un titolo unito che in questo canale non c'e' piu', ma ha file in un
+      // altro: passa a quello invece di sparire.
+      if (m.sourceType == 'tg' && await _passaAltrove(m, tenere)) continue;
       final toccato = m.watched ||
           m.favorite ||
           m.positionSeconds > 0 ||
@@ -770,6 +790,107 @@ class MediaRepository {
       tolti++;
     }
     return tolti;
+  }
+
+  /// La chat di un riferimento Telegram (anche di una serie), o null.
+  static int? _chatDi(String ref) {
+    if (!ref.startsWith('{')) return null;
+    try {
+      return ((jsonDecode(ref) as Map)['chat'] as num?)?.toInt();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// I titoli di un altro canale che hanno file in quello della libreria
+  /// [libraryId]: le serie e i film uniti (library/versioni.dart).
+  Expression<bool> _anchePerIlCanale(int libraryId) => CustomExpression<bool>(
+    'media_items.id IN ('
+    'SELECT v.media_id FROM versioni v JOIN tg_channels c ON c.library_id = $libraryId '
+    "WHERE v.source_ref LIKE '{\"chat\":' || c.chat_id || ',%' "
+    'UNION SELECT e.media_id FROM episodes e JOIN tg_channels c ON c.library_id = $libraryId '
+    "WHERE e.source_ref LIKE '{\"chat\":' || c.chat_id || ',%')",
+  );
+
+  /// Un titolo unito il cui canale lo perde (il file non c'e' piu', o il
+  /// canale va via) ma che ha file in un altro canale: passa alla libreria di
+  /// quello, con un riferimento di quel canale. I file del canale perso che
+  /// non sono in [tenere] vanno via. false = non ha file altrove.
+  Future<bool> _passaAltrove(MediaItem m, Set<String> tenere) async {
+    final mio = _chatDi(m.sourceRef);
+    if (mio == null) return false;
+    final puntate = await (db.select(db.episodes)..where((e) => e.mediaId.equals(m.id))).get();
+    final versioni = await (db.select(db.versioni)..where((v) => v.mediaId.equals(m.id))).get();
+    final fuori = [
+      for (final e in puntate)
+        if (_chatDi(e.sourceRef) case final c? when c != mio) c,
+      for (final v in versioni)
+        if (_chatDi(v.sourceRef) case final c? when c != mio) c,
+    ];
+    TgChannel? verso;
+    for (final c in fuori) {
+      verso = await (db.select(db.tgChannels)..where((x) => x.chatId.equals(c))).getSingleOrNull();
+      if (verso != null) break;
+    }
+    if (verso == null) return false;
+    final chat = verso.chatId;
+    Map<String, dynamic> dati;
+    try {
+      dati = Map<String, dynamic>.from(jsonDecode(m.metadataJson) as Map);
+    } catch (_) {
+      dati = {};
+    }
+    final uniti = [for (final r in dati['uniti_serie'] as List? ?? const []) '$r'];
+    String ref;
+    if (puntate.isNotEmpty) {
+      ref = uniti.firstWhere(
+        (r) => _chatDi(r) == chat,
+        orElse: () => jsonEncode({'chat': chat, 'serie': 'unita-${m.id}'}),
+      );
+      uniti.remove(ref);
+    } else {
+      ref = versioni.firstWhere((v) => _chatDi(v.sourceRef) == chat).sourceRef;
+    }
+    dati['uniti_serie'] = uniti;
+    final via = await _soloSenzaAltri([
+      for (final e in puntate)
+        if (_chatDi(e.sourceRef) == mio && !tenere.contains(e.sourceRef)) e,
+    ], mio);
+    if (via.isNotEmpty) await (db.delete(db.episodes)..where((e) => e.id.isIn(via))).go();
+    for (final v in versioni) {
+      if (_chatDi(v.sourceRef) == mio && !tenere.contains(v.sourceRef)) {
+        await (db.delete(db.versioni)..where((x) => x.id.equals(v.id))).go();
+      }
+    }
+    await (db.update(db.mediaItems)..where((x) => x.id.equals(m.id))).write(
+      MediaItemsCompanion(
+        libraryId: Value(verso.libraryId),
+        sourceRef: Value(ref),
+        metadataJson: Value(jsonEncode(dati)),
+      ),
+    );
+    return true;
+  }
+
+  /// Delle puntate [via] che il canale [mio] perde, quelle che hanno una
+  /// versione in un altro canale restano, con quel file (e chi le ha viste
+  /// resta segnato); ritorna le altre, da togliere.
+  Future<List<int>> _soloSenzaAltri(List<Episode> via, int? mio) async {
+    final out = <int>[];
+    for (final e in via) {
+      final altre = [
+        for (final v in await (db.select(db.versioni)..where((v) => v.episodeId.equals(e.id))).get())
+          if (_chatDi(v.sourceRef) != mio && v.sourceRef != e.sourceRef) v,
+      ];
+      if (altre.isEmpty) {
+        out.add(e.id);
+        continue;
+      }
+      await (db.update(db.episodes)..where((x) => x.id.equals(e.id)))
+          .write(EpisodesCompanion(sourceRef: Value(altre.first.sourceRef)));
+      await (db.delete(db.versioni)..where((v) => v.sourceRef.equals(e.sourceRef))).go();
+    }
+    return out;
   }
 
   Future<bool> hasEpisodesFor(int mediaId) async {
@@ -995,6 +1116,33 @@ class MediaRepository {
       (db.update(db.mediaItems)..where((m) => m.id.equals(id)))
           .write(MediaItemsCompanion(metadataJson: Value(jsonEncode(dati))));
 
+  /// Scrive un dato nei metadati di un titolo (null = lo toglie).
+  Future<void> impostaMeta(int id, String chiave, Object? valore) async {
+    final dati = await _metaDi(id);
+    if (jsonEncode(dati[chiave]) == jsonEncode(valore)) return;
+    valore == null ? dati.remove(chiave) : dati[chiave] = valore;
+    await _scriviMeta(id, dati);
+  }
+
+  /// Il tipo di un titolo da leggere: manga, manhwa, manhua o fumetto.
+  /// [aMano] = l'ha scelto l'utente sulla scheda, e nessun controllo lo
+  /// cambia piu'. Senza [aMano] un titolo scelto a mano non si tocca, e un
+  /// manhwa (o manhua) non torna manga: [paese] dice da dove viene l'indizio.
+  Future<void> impostaTipoLettura(int id, String tipo,
+      {bool aMano = false, String? paese}) async {
+    final m = await itemById(id);
+    if (m == null || !m.isManga || !tipiDaLeggere.contains(tipo)) return;
+    final dati = await _metaDi(id);
+    if (!aMano && dati.containsKey('tipo_a_mano')) return;
+    if (aMano) dati['tipo_a_mano'] = tipo;
+    if (paese != null) dati['paese'] = paese;
+    final nuovo =
+        aMano || m.type == 'manga' && tipo != 'comic' ? tipo : m.type;
+    await (db.update(db.mediaItems)..where((x) => x.id.equals(id))).write(
+        MediaItemsCompanion(
+            type: Value(nuovo), metadataJson: Value(jsonEncode(dati))));
+  }
+
   /// Le due etichette sulla copertina: la qualita' migliore e le lingue,
   /// lette dai nomi dei file. Vuote = si tolgono.
   Future<void> setLabels(int id, {String quality = '', String langs = ''}) async {
@@ -1130,6 +1278,8 @@ class MediaRepository {
     'series': 'Serie TV',
     'anime': 'Anime',
     'manga': 'Manga',
+    'manhwa': 'Manga',
+    'manhua': 'Manga',
     'comic': 'Fumetti',
     'book': 'Libri',
     'music': 'Musica',
@@ -1204,7 +1354,7 @@ class MediaRepository {
       int mediaId;
       if (locale == null) {
         final libId = await ensureLibrary(
-            _nomiLibrerie[r.type] ?? 'Film', r.type);
+            _nomiLibrerie[r.type] ?? 'Film', tipoLibreria(r.type));
         mediaId = await db.into(db.mediaItems).insert(
               MediaItemsCompanion.insert(
                 libraryId: libId,

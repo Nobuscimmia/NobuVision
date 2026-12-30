@@ -201,6 +201,13 @@ String siglaLingua(String codice) {
     'ita' || 'it' => 'ITA',
     'eng' || 'en' => 'ENG',
     'jpn' || 'jap' || 'ja' => 'JAP',
+    'spa' || 'es' => 'SPA',
+    'fra' || 'fre' || 'fr' => 'FRA',
+    'ger' || 'deu' || 'de' => 'GER',
+    'por' || 'pt' => 'POR',
+    'kor' || 'ko' => 'KOR',
+    'chi' || 'zho' || 'zh' => 'CHI',
+    'rus' || 'ru' => 'RUS',
     _ => c.toUpperCase(),
   };
 }

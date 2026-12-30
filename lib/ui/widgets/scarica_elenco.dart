@@ -57,7 +57,7 @@ class VoceElenco {
         poster: r.posterUrl,
         emoji: r.emoji,
         film: r.tipo == 'movie',
-        manga: r.tipo == 'manga' || r.tipo == 'comic',
+        manga: tipiDaLeggere.contains(r.tipo),
         suTelegram: () => risultatoSuTelegram(r),
         stato: () => statoDiRisultato(r),
         prendi: () async => repo.itemById(await r.add(repo)),

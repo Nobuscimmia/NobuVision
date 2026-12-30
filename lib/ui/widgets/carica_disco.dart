@@ -252,7 +252,7 @@ class _CaricaDiscoState extends State<CaricaDisco> {
     super.dispose();
   }
 
-  static const _cose = tipiCanale;
+  static const _cose = tipiVideo;
   static String _cosa(TitoloDisco x) => tipoTitolo(x.media);
   int _verso(TitoloDisco x) => _canali[_cosa(x)]?.id ?? 0;
 
@@ -260,6 +260,7 @@ class _CaricaDiscoState extends State<CaricaDisco> {
   /// serie.
   void _comeLeSerie() {
     for (final e in ripiegoTipo.entries) {
+      if (!_cose.contains(e.key)) continue;
       final c = _canali[e.value];
       if (c != null) _canali.putIfAbsent(e.key, () => c);
     }

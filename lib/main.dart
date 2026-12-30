@@ -23,6 +23,8 @@ import 'dump/arrivi.dart';
 import 'dump/arrivi_fuori.dart';
 import 'dump/dump.dart';
 import 'dump/rimasti.dart';
+import 'library/tipo_lettura.dart';
+import 'sources/telegram/schede_mancanti.dart';
 import 'library/versioni.dart';
 import 'player/traduttore.dart';
 import 'library/vix_addio.dart';
@@ -93,6 +95,7 @@ Future<void> main() async {
   final repo = MediaRepository(AppDatabase());
   await repo.purgeDemoContent();
   MetadataService.instance.init(repo, () => state.tmdbApiKey);
+  MetadataService.instance.avviaControlli();
   NobuStreamSource.instance.init(repo, () => state.nobuServerUrl);
   StreamingCommunityScraper.instance.init(() => state.scDomain);
   AnimeSaturnScraper.instance.init(() => state.asDomain);
@@ -144,6 +147,8 @@ Future<void> main() async {
   // Chi riprova un lavoro il cui titolo non e' piu' in libreria lo rimette, e
   // gli servono locandina e dati per la scheda.
   DownloadQueue.instance.arricchisci = MetadataService.instance.enrich;
+  // I file arrivati senza scheda: i dati per la scheda nuova.
+  SchedeMancanti.instance.arricchisci = MetadataService.instance.enrich;
   // **Telegram si accende all'avvio**, non quando si apre la sua sezione.
   // Prima, dopo un riavvio, la coda riprendeva a scaricare ma al momento di
   // caricare trovava Telegram spento: il dump si metteva in pausa e restava
@@ -255,6 +260,8 @@ Future<void> main() async {
   // Le serie che si stanno seguendo si ricontrollano da sole: le puntate
   // nuove uscite sul sito entrano in libreria senza fare niente.
   EpisodeWatcher.instance.init(repo);
+  // Manga, manhwa o manhua: i titoli senza tipo sicuro, uno alla volta.
+  ClassificaLettura.instance.init(repo);
   // Profili («Chi guarda?») e sync nei Messaggi salvati.
   await ProfilesService.instance.init(
     repo.db,

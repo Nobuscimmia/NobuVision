@@ -420,7 +420,22 @@ class _DetailBody extends StatelessWidget {
           children: [
             _chip('★ ${m.rating}', gold: true),
             _chip('${m.year}'),
-            _chip(t(m.typeLabelKey)),
+            if (m.isManga)
+              // Manga, manhwa, manhua o fumetto: si corregge a mano, e la
+              // scelta resta (nessun controllo la cambia piu').
+              PopupMenuButton<String>(
+                tooltip: t('detail.kind.change'),
+                initialValue: m.type,
+                onSelected: (tipo) =>
+                    repo.impostaTipoLettura(m.id, tipo, aMano: true),
+                itemBuilder: (_) => [
+                  for (final tipo in tipiDaLeggere)
+                    PopupMenuItem(value: tipo, child: Text(t('type.$tipo'))),
+                ],
+                child: _chip('${t(m.typeLabelKey)} ▾'),
+              )
+            else
+              _chip(t(m.typeLabelKey)),
             if (m.seasons > 0 && !m.isAudio)
               _chip(t('detail.seasons', {'n': m.seasons})),
             for (final g in m.genreList) _chip(g),
@@ -668,12 +683,12 @@ class _DetailBody extends StatelessWidget {
         ],
         // «Dove lo trovo»: le altre fonti che hanno questo titolo (libri e
         // musica esclusi: li' una fonte vale l'altra).
-        if (!m.isBook && !m.isManga) ...[
+        if (!m.isBook) ...[
           const SizedBox(height: 22),
           Wrap(spacing: 10, runSpacing: 10, children: [
             // Il telefono fa partire il titolo sulla TV o sul PC (i file di
             // questo disco no: l'altro dispositivo non li ha).
-            if (m.sourceType != 'file')
+            if (m.sourceType != 'file' && !m.isManga)
               OutlinedButton.icon(
                 onPressed: () => apriSuDispositivo(context, repo, m),
                 icon: const Icon(Icons.settings_remote_rounded, size: 20),
@@ -686,6 +701,23 @@ class _DetailBody extends StatelessWidget {
                 onPressed: () => mostraStrumentiCanale(context, repo, m),
                 icon: const Icon(Icons.build_rounded, size: 20),
                 label: Text(t('admin.title')),
+              ),
+            // Lo spostamento a mano, senza cercarlo fra gli strumenti: tutta
+            // la serie, il film, l'opera intera.
+            if (m.sourceType == 'tg')
+              OutlinedButton.icon(
+                key: const Key('sposta-titolo'),
+                onPressed: () => spostaInAltroCanale(context, repo, m),
+                icon: const Icon(Icons.drive_file_move_outline, size: 20),
+                label: Text(t(switch (m.type) {
+                  'movie' => 'move.btn.movie',
+                  'series' => 'move.btn.series',
+                  'anime' => 'move.btn.anime',
+                  'music' => 'move.btn.music',
+                  'comic' => 'move.btn.comic',
+                  _ when m.isManga => 'move.btn.manga',
+                  _ => 'move.btn.other',
+                })),
               ),
           ]),
         ],

@@ -140,7 +140,7 @@ Map<int, List<GruppoDoppi>> pianificaPeggiori(List<FileVersione> file) {
   final gruppi = <String, List<FileVersione>>{};
   for (final f in file) {
     if (f.v.langs.isEmpty || f.v.quality.isEmpty || f.msg.isEmpty) continue;
-    gruppi.putIfAbsent('${f.chiave}|${f.v.langs}', () => []).add(f);
+    gruppi.putIfAbsent('${f.chat}|${f.chiave}|${f.v.langs}', () => []).add(f);
   }
   int risoluzione(VersioneFile v) => qualityRank(v.quality) ~/ 10;
   final out = <int, List<GruppoDoppi>>{};
@@ -368,7 +368,7 @@ class ControlloTotale extends ChangeNotifier {
             n = f.length;
             libreria[c.chat] = await (porte.inLibreria ?? ChannelAdmin.messaggiInLibreria)(repo, c.chat);
             for (final x in await (porte.titoli ?? _titoliVeri)(repo, c.chat)) {
-              final giusto = perTipo[tipoTitolo(x.m)]?.id;
+              final giusto = (x.m.isManga ? canaleDelTipo(tipoTitolo(x.m), perTipo) : perTipo[tipoTitolo(x.m)])?.id;
               if (giusto == c.chat) giusti.addAll(x.msg.map((m) => (chat: c.chat, msg: m)));
               if (x.m.hasEpisodes) serie++;
             }
@@ -749,9 +749,7 @@ class ControlloTotale extends ChangeNotifier {
   }
 
   static Future<List<FileVersione>> _versioniVere(MediaRepository repo, int chat) async {
-    final c = await repo.tgChannelByChatId(chat);
-    if (c == null) return const [];
-    return repo.versioniDellaLibreria(c.libraryId);
+    return repo.versioniDelCanale(chat);
   }
 
   static Future<int> _togliVero(PianoDoppi piano) => ChannelAdmin.instance.togliDoppi(piano, conferma: true);
@@ -812,7 +810,7 @@ SourceResult? sceltaDalSito(MediaItem m, List<SourceResult> trovati) {
   SourceResult? meglio;
   var top = 0.0;
   for (final r in trovati) {
-    if (r.tipo == 'movie' || r.tipo == 'manga' || r.tipo == 'comic') continue;
+    if (r.tipo == 'movie' || tipiDaLeggere.contains(r.tipo)) continue;
     if (m.year > 0 && r.anno > 0 && (r.anno - m.year).abs() > 1) continue;
     var s = TmdbProvider.titleScore(nome, senzaLingua(r.title));
     final rIta = RegExp(r'\(ita\)', caseSensitive: false).hasMatch(r.title);

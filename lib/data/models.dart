@@ -6,6 +6,14 @@ import 'db/database.dart';
 
 export 'db/database.dart' show Library, MediaItem, Episode, AppDatabase;
 
+/// I tipi che si leggono a pagine, un capitolo (o un volume) alla volta:
+/// i manga giapponesi, i manhwa coreani, i manhua cinesi e i fumetti.
+const tipiDaLeggere = ['manga', 'manhwa', 'manhua', 'comic'];
+
+/// La libreria in cui va un tipo: manhwa e manhua stanno con i manga (stessa
+/// sorgente, stesso lettore), divisi dal tipo. Puro.
+String tipoLibreria(String tipo) => tipo == 'manhwa' || tipo == 'manhua' ? 'manga' : tipo;
+
 /// Comodità di presentazione sui record drift.
 extension MediaItemX on MediaItem {
   List<String> get genreList {
@@ -37,10 +45,14 @@ extension MediaItemX on MediaItem {
   /// vale anche per un album.
   bool get hasEpisodes => type == 'series' || type == 'anime' || isAlbum;
 
-  /// Si legge a pagine, un capitolo (o un numero) alla volta: i manga e i
-  /// fumetti. Tutto quello che vale per un manga — il lettore, il .cbz, i
-  /// capitoli da scaricare — vale anche per un fumetto.
-  bool get isManga => type == 'manga' || type == 'comic';
+  /// Si legge a pagine, un capitolo (o un numero) alla volta: i manga, i
+  /// manhwa, i manhua e i fumetti. Tutto quello che vale per un manga — il
+  /// lettore, il .cbz, i capitoli da scaricare — vale anche per gli altri.
+  bool get isManga => tipiDaLeggere.contains(type);
+
+  /// Un manhwa (coreano) o un manhua (cinese): si legge come un manga, ma ha
+  /// la sua sezione.
+  bool get isManhwa => type == 'manhwa' || type == 'manhua';
 
   /// Un fumetto (italiano o no): si legge come un manga, ma sta nella sua
   /// sezione, con la sua scheda (autori, editore, saga).

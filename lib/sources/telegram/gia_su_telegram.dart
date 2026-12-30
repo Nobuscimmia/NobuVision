@@ -30,7 +30,7 @@ enum FamigliaTitolo {
   static FamigliaTitolo? da(String tipo) => switch (tipo) {
         'movie' => film,
         'series' || 'anime' || 'tv' => serie,
-        'manga' || 'comic' => manga,
+        'manga' || 'manhwa' || 'manhua' || 'comic' => manga,
         _ => null,
       };
 }

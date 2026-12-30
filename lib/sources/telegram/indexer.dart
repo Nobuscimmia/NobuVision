@@ -18,6 +18,7 @@ import 'channel_admin.dart' show rimappaTitolo;
 import 'channel_context.dart';
 import 'file_cache.dart';
 import 'musica.dart';
+import '../../library/tipo_lettura.dart' show tipoDaTesto;
 import '../../library/versioni.dart';
 import 'naming.dart';
 import 'telegram_service.dart';
@@ -80,8 +81,7 @@ List<ScannedItem> scannedFromChannel({
   // I volumi di un FUMETTO: .cbz e .cbr, ma anche i .pdf, sotto una scheda di
   // fumetto o in un canale di fumetti.
   bool fumetto(TgMedia m) =>
-      (m.type == 'manga' || m.type == 'book') &&
-      (perId[m.replyTo]?.fumetto == true || kind == ChannelKind.fumetti);
+      (m.type == 'manga' || m.type == 'book') && (perId[m.replyTo]?.fumetto == true || kind == ChannelKind.fumetti);
   final altri = trovati.where((m) => m.type != 'movie' && m.type != 'manga' && !fumetto(m));
   // Le schede degli album non c'entrano coi film: tenerle fra le altre
   // farebbe passare un video vicino per «il film di quell'album».
@@ -120,6 +120,7 @@ List<ScannedItem> scannedFromChannel({
             ? qualityOf(testoDi(o))
             : qualitaDaAltezza(altezze[(o.parts.isNotEmpty ? o.parts.first : o.pieces).first] ?? 0),
         langs: langsOf(testoDi(o)),
+        scheda: o.card != null,
       ),
     // I capitoli di un manga: una fila di .cbz che e' UN'opera sola. Il
     // titolo viene dalla scheda a cui rispondono (l'ha scritta chi ha caricato
@@ -270,7 +271,11 @@ ScannedItem _capitolo(TgMedia m, TgCard? scheda, Map<int, String> copertine, {bo
   return ScannedItem(
     ref: tgRef(m.chatId, m.messageId),
     title: titolo,
-    type: fumetto ? 'comic' : 'manga',
+    // Manhwa e manhua si riconoscono da quello che e' scritto: nome del file,
+    // didascalia, scheda (#manhwa, «webtoon»).
+    type: fumetto
+        ? 'comic'
+        : tipoDaTesto('${m.fileName} ${m.caption} ${scheda?.title ?? ''} ${scheda?.overview ?? ''}') ?? 'manga',
     season: numero == null ? null : 1,
     episode: numero,
     year: scheda?.year ?? m.year,
@@ -406,7 +411,7 @@ Future<IndexResult> indicizzaCanale({
   // sue versioni (vedi `library/versioni.dart`). Letto tutto il canale, le
   // versioni dei file che non ci sono piu' vanno via.
   if (ultimoVisto == null) {
-    await repo.togliVersioniSparite(libraryId, {
+    await repo.togliVersioniSparite(chat, {
       for (final s in tutti) ...[s.ref, ...s.parts],
     });
   }

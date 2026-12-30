@@ -21,11 +21,33 @@ import 'channel_admin.dart';
 
 typedef CanaleScelto = ({int id, String name});
 
-/// I tipi, nell'ordine in cui si mostrano. `anime` e `cartoni` sono le serie.
-const tipiCanale = ['film', 'serie', 'animefilm', 'anime', 'cartonifilm', 'cartoni'];
+/// I tipi, nell'ordine in cui si mostrano. `anime` e `cartoni` sono le serie;
+/// dopo i video, quelli da leggere.
+const tipiCanale = [
+  'film', 'serie', 'animefilm', 'anime', 'cartonifilm', 'cartoni', //
+  'manga', 'manhwa', 'manhua', 'fumetti',
+];
 
-/// Dove va un tipo finche' non gli si da' un canale suo.
-const ripiegoTipo = {'animefilm': 'film', 'cartonifilm': 'film', 'anime': 'serie', 'cartoni': 'serie'};
+/// Solo i video: «Carica dal disco» manda film e serie.
+const tipiVideo = ['film', 'serie', 'animefilm', 'anime', 'cartonifilm', 'cartoni'];
+
+/// Dove va un tipo finche' non gli si da' un canale suo (si risale: un manhua
+/// senza canale va fra i manhwa, se manca anche quello fra i manga).
+const ripiegoTipo = {
+  'animefilm': 'film', 'cartonifilm': 'film', 'anime': 'serie', 'cartoni': 'serie', //
+  'manhua': 'manhwa', 'manhwa': 'manga',
+};
+
+/// Il canale di un tipo, o di quello in cui ripiega. Puro.
+CanaleScelto? canaleDelTipo(String tipo, Map<String, CanaleScelto> canali) {
+  String? x = tipo;
+  for (var i = 0; x != null && i < 4; i++) {
+    final c = canali[x];
+    if (c != null) return c;
+    x = ripiegoTipo[x];
+  }
+  return null;
+}
 
 final _kana = RegExp(r'[\u3040-\u30ff]');
 final _ideogrammi = RegExp(r'[\u4e00-\u9fff]');
@@ -37,6 +59,8 @@ bool eAnimazione(MediaItem m) =>
 /// Di che tipo e' [m]. Fra giapponese e no decide la lingua originale; se non
 /// la si sa, il titolo originale. Pura.
 String tipoTitolo(MediaItem m) {
+  // Da leggere: il tipo lo dice gia' il titolo (vedi library/tipo_lettura.dart).
+  if (m.isManga) return m.isComic ? 'fumetti' : m.type;
   final film = m.type == 'anime' ? m.formato == 'MOVIE' : !m.hasEpisodes;
   if (!eAnimazione(m)) return film ? 'film' : 'serie';
   final l = m.linguaOriginale;
@@ -91,7 +115,12 @@ Future<List<MediaItem>> conLingua(MediaRepository repo, MetadataService metadati
 String? tipoDalNome(String nome) {
   final n = nome.toLowerCase();
   bool ha(String r) => RegExp('(?:^|[^a-zà-ú])(?:$r)(?:\$|[^a-zà-ú])').hasMatch(n);
-  if (ha('musica|music|canzoni|manga|libri|libro|giochi|podcast')) return null;
+  if (ha('musica|music|canzoni|libri|libro|giochi|podcast')) return null;
+  // Da leggere: prima i nomi piu' precisi.
+  if (ha('manhua|manhuas')) return 'manhua';
+  if (ha('manhwa|manhwas|manwha|webtoon|webtoons')) return 'manhwa';
+  if (ha('manga|mangas')) return 'manga';
+  if (ha('fumetti|fumetto|comics|comic|bd')) return 'fumetti';
   final film = ha('film|films|movie|movies|lungometraggi');
   if (ha('anime|animes')) return film ? 'animefilm' : 'anime';
   if (ha('animazione|animazioni|animation|cartoni|cartone|cartoons?|animati')) {
@@ -116,6 +145,8 @@ Map<String, CanaleScelto> indovinaCanali(Iterable<CanaleScelto> canali) {
 /// dei tipi: un canale che non c'entra resta quello scelto. Pura.
 int canaleGiusto(MediaItem m, int chat, Map<String, CanaleScelto> canali, {bool generale = false}) {
   if (!generale && !canali.values.any((c) => c.id == chat)) return chat;
+  // Da leggere: il tipo si sa senza chiedere niente a nessuno.
+  if (m.isManga) return canaleDelTipo(tipoTitolo(m), canali)?.id ?? chat;
   // Senza dati non si sa cos'e': resta dov'era.
   if (!const {'movie', 'series', 'anime'}.contains(m.type) || !m.hasMetadata && m.type != 'anime') return chat;
   final x = tipoTitolo(m);
@@ -182,7 +213,8 @@ Future<EsameCanali> trovaFuoriPosto(
     nomi[id] = c.title;
     perCanale[id] = [
       for (final m in await (repo.db.select(repo.db.mediaItems)
-                ..where((m) => m.libraryId.equals(c.libraryId) & m.type.isIn(const ['movie', 'series', 'anime'])))
+                ..where((m) =>
+                    m.libraryId.equals(c.libraryId) & m.type.isIn(const ['movie', 'series', 'anime', ...tipiDaLeggere])))
               .get())
         if (m.sourceType == 'tg') m,
     ];
@@ -193,12 +225,12 @@ Future<EsameCanali> trovaFuoriPosto(
   for (final e in perCanale.entries) {
     for (final vecchio in e.value) {
       final m = aggiornati[vecchio.id]!;
-      if (!m.hasMetadata) {
+      if (!m.hasMetadata && !m.isManga) {
         ignoti++;
         continue;
       }
       final x = tipoTitolo(m);
-      final verso = canali[x];
+      final verso = m.isManga ? canaleDelTipo(x, canali) : canali[x];
       // Senza un canale suo, quel tipo resta dov'e'.
       if (verso == null || verso.id == e.key) {
         aPosto++;
@@ -208,7 +240,9 @@ Future<EsameCanali> trovaFuoriPosto(
       if (chatDiTitolo(m, episodi) != e.key) continue;
       fuori.add(FuoriPosto(m, x, e.key, nomi[e.key]!, verso,
           file: episodi.isEmpty ? 1 : episodi.length,
-          incerto: m.needsReview || _linguaIgnota(m),
+          // Un «manga» che AniList non ha ancora guardato potrebbe essere un
+          // manhwa: si aspetta il controllo prima di spostarlo.
+          incerto: m.isManga ? m.type == 'manga' && !m.metadataJson.contains('"paese"') : m.needsReview || _linguaIgnota(m),
           doppio: (perCanale[verso.id] ?? const []).any((y) =>
               y.hasEpisodes == m.hasEpisodes &&
               (y.tmdbId != null && y.tmdbId == m.tmdbId ||

@@ -136,8 +136,7 @@ class EpisodeWatcher {
       final tutte = [
         ...await repo.watchMedia(type: 'series').first,
         ...await repo.watchMedia(type: 'anime').first,
-        ...await repo.watchMedia(type: 'manga').first,
-        ...await repo.watchMedia(type: 'comic').first,
+        ...await repo.watchMedia(types: tipiDaLeggere).first,
       ];
       for (final m in serieSeguite(tutte)) {
         if (!daRicontrollare(m)) continue;

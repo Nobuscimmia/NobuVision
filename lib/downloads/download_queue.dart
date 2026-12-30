@@ -1383,7 +1383,7 @@ class DownloadQueue extends ChangeNotifier {
       final libreria = await repo.ensureLibrary(switch (tipo) {
         'movie' => 'Film',
         'anime' => 'Anime',
-        'manga' => 'Manga',
+        'manga' || 'manhwa' || 'manhua' => 'Manga',
         'comic' => 'Fumetti',
         'music' => 'Musica',
         _ => 'Serie TV',

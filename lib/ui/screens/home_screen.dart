@@ -99,6 +99,19 @@ class HomeScreen extends StatelessWidget {
           repo: repo,
           cardWidth: cardWidth,
         ),
+        // Vuote non si vedono: compaiono col primo manhwa (o manhua).
+        MediaShelf(
+          title: t('type.manhwa'),
+          stream: repo.watchMedia(type: 'manhwa', escludi: _telegram),
+          repo: repo,
+          cardWidth: cardWidth,
+        ),
+        MediaShelf(
+          title: t('type.manhua'),
+          stream: repo.watchMedia(type: 'manhua', escludi: _telegram),
+          repo: repo,
+          cardWidth: cardWidth,
+        ),
       ],
     );
   }

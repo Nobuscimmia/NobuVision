@@ -234,29 +234,51 @@ class _DividiCanaliDialogState extends State<DividiCanaliDialog> {
     );
   }
 
+  /// Due colonne quando c'e' posto, una sul telefono.
+  Widget _colonne(List<Widget> voci) => LayoutBuilder(
+        builder: (context, box) => Wrap(children: [
+          for (final v in voci) SizedBox(width: box.maxWidth >= 560 ? box.maxWidth / 2 : box.maxWidth, child: v),
+        ]),
+      );
+
+  Widget _tipo(String x) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t('split.type.$x'), style: const TextStyle(fontSize: 13.5)),
+          TextButton.icon(
+            key: Key('dividi-$x'),
+            style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+            onPressed: _occupato ? null : () => _scegli(x),
+            icon: const Icon(Icons.send_rounded, size: 16),
+            label: Text([
+              _canali[x]?.name ?? t('settings.dl.channel.pick'),
+              if (_proposti.contains(x)) t('split.guess'),
+            ].join(' ')),
+          ),
+        ]),
+      );
+
   Widget _testa() => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(t('split.intro'), style: _grigio.copyWith(fontSize: 13)),
           const SizedBox(height: 8),
-          for (final x in tipiCanale)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(t('split.type.$x'), style: const TextStyle(fontSize: 13.5)),
-                TextButton.icon(
-                  key: Key('dividi-$x'),
-                  style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
-                  onPressed: _occupato ? null : () => _scegli(x),
-                  icon: const Icon(Icons.send_rounded, size: 16),
-                  label: Text([
-                    _canali[x]?.name ?? t('settings.dl.channel.pick'),
-                    if (_proposti.contains(x)) t('split.guess'),
-                  ].join(' ')),
-                ),
+          _colonne([for (final x in tipiVideo) _tipo(x)]),
+          // Manga, manhwa, manhua e fumetti: chiusi finche' non servono, se no
+          // la finestra non ci sta piu' sullo schermo del telefono.
+          ExpansionTile(
+            key: const Key('dividi-leggere'),
+            tilePadding: EdgeInsets.zero,
+            initiallyExpanded: _canali.keys.any((x) => !tipiVideo.contains(x)),
+            title: Text(t('split.read'), style: const TextStyle(fontSize: 13.5)),
+            children: [
+              _colonne([
+                for (final x in tipiCanale)
+                  if (!tipiVideo.contains(x)) _tipo(x),
               ]),
-            ),
+            ],
+          ),
           SwitchListTile(
             key: const Key('dividi-solo'),
             contentPadding: EdgeInsets.zero,

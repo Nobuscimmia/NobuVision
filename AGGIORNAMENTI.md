@@ -5,6 +5,62 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.31 — 30 dicembre 2026
+
+### Nuovo: ogni file nei canali con la sua scheda
+- Un file che arriva in un canale **senza scheda** (lo inoltri tu, lo carichi a mano) ora la riceve da solo: l'app
+  trova i dati su TMDB, pubblica la locandina coi metadati nello stesso canale e ci rimette sotto il file, togliendo
+  l'originale. Prima di farlo rilegge il canale: se la scheda c'era già (per esempio più in alto), non tocca niente.
+- Per quello che c'era già c'è il tasto **«Metti le schede mancanti»** (Telegram, in alto accanto a «Un canale per
+  tipo»): mostra quanti e quali titoli sono, e dopo la conferma li sistema uno alla volta. Toccandolo di nuovo si
+  ferma. I titoli che TMDB non riconosce si saltano; i canali dove non puoi pubblicare e cancellare non si toccano.
+- Per ora vale per film, serie e anime; manga, fumetti e musica hanno le loro schede a parte.
+
+### Nuovo: «Sposta in un altro canale» sulla scheda di ogni titolo
+- Sulla scheda di ogni titolo che sta su Telegram c'è il tasto per spostarlo a mano: **«Sposta il film in un altro
+  canale»**, **«Sposta tutta la serie in un altro canale»**, e lo stesso per anime, album, manga e fumetti. Scegli il
+  canale, vedi quanti messaggi sono e quanto ci vuole, confermi: l'app copia schede e file nel canale nuovo, in
+  ordine, e poi toglie gli originali (prima stava solo dentro «Strumenti del canale»).
+
+### Corretto: le puntate delle serie divise in stagioni diverse da TMDB
+- **Dragon Ball Z** in italiano ha 7 stagioni (35, 72, 10, 77, 10, 45 e 42 puntate), su TMDB le stesse 291 sono
+  divise in un altro modo: sotto «S02E01» del canale c'era la trama e l'immagine di un'altra puntata. Ora, quando una
+  stagione del canale ha più puntate di quelle che TMDB le dà, le puntate si abbinano contando dall'inizio (la 36ª
+  del canale con la 36ª di TMDB). Le serie già in libreria si sistemano da sole aprendo la loro scheda.
+
+### Nuovo: manga, manhwa, manhua e fumetti divisi
+- I titoli da leggere ora sono di quattro tipi: **manga** (giapponesi), **manhwa** (coreani), **manhua** (cinesi) e
+  **fumetti**. L'app lo capisce da sola: da quello che scrive MangaWorld su ogni opera, dai nomi dei file e dalle
+  schede dei canali (#manhwa, «webtoon»), dal nome del canale; per gli altri chiede ad AniList il paese d'origine, un
+  titolo alla volta e una volta sola.
+- Ognuno ha il suo filtro in **Libreria**, la sua fila nella **Home** e la sua cartella nel **disco virtuale**
+  (Manga, Manhwa, Manhua, Fumetti).
+- Se sbaglia, sulla **scheda del titolo** si tocca il tipo sotto il nome e lo si cambia: la scelta resta.
+- **Un canale per tipo** ha quattro righe nuove: Manga, Manhwa, Manhua e Fumetti. I file nuovi vanno da soli nel
+  canale del loro tipo (un manhua senza canale va coi manhwa, un manhwa coi manga), e il **Controllo totale** sposta
+  quelli che stanno nel canale sbagliato, con le loro schede. Un «manga» che AniList non ha ancora guardato aspetta.
+
+### Nuovo: le versioni in tutte le lingue
+- Oltre a italiano, inglese e giapponese, nei nomi dei file si riconoscono anche **spagnolo, francese, tedesco,
+  portoghese, coreano, cinese e russo** (audio e sottotitoli). Le versioni dello stesso titolo si uniscono in
+  qualunque lingua, e «Dark - SPA» o «Dark (KOR)» sono la stessa serie di «Dark». Con l'app in spagnolo, francese o
+  tedesco parte la versione nella tua lingua. Per aggiungere un'altra lingua basta una riga nel codice.
+
+### Nuovo: lo stesso titolo unito in tutti i canali
+- Lo stesso film o la stessa serie in **più canali** diventa un titolo solo. Nel lettore, «Qualità e lingua» fa
+  scegliere fra i file di tutti i canali (per esempio la versione italiana di un canale e quella inglese di un altro).
+- Si uniscono anche le **serie con nomi diversi**, come «Dark», «Dark (ITA)» e «Dark [SUB ITA]»: una serie sola con
+  tutte le puntate, e le puntate doppie diventano una puntata con le sue versioni. Conta la scheda TMDB; senza, lo
+  stesso nome (senza le sigle di lingua e qualità), lo stesso tipo e un anno vicino.
+- Il titolo unito si vede nella pagina di **ogni canale** che ha i suoi file. Le puntate nuove di un canale vanno
+  nella serie unita.
+- Se togli un canale, o se un file sparisce dal canale, il titolo resta negli altri canali con i loro file, e chi
+  l'ha visto resta segnato.
+- Su Telegram i file restano tutti com'erano. «Tieni solo la qualità migliore» nel Controllo totale confronta
+  sempre i file di un canale alla volta: non cancella un file perché un altro canale ne ha uno migliore.
+
+---
+
 ## 0.4.30 — 29 dicembre 2026
 
 ### Nuovo: i fumetti, copiati da un altro canale con le loro schede

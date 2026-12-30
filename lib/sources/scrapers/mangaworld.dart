@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../../core/diag.dart';
 import 'redirects.dart';
 import '../../data/repository.dart';
+import '../../library/tipo_lettura.dart' show tipoDaMangaWorld;
 
 /// Scraper nativo MangaWorld (manga ITA da leggere), porta in Dart del template
 /// di NobuStream. NON scarica: restituisce gli URL delle immagini delle pagine,
@@ -121,9 +122,14 @@ class MangaWorldScraper {
   static List<MwManga> parseSearch(String html) {
     final out = <MwManga>[];
     final seen = <String>{};
-    for (final blk in RegExp(r'<a class="?(?:card-cover|thumb)\b.*?</a>', dotAll: true)
-        .allMatches(html)) {
+    final carte = RegExp(r'<a class="?(?:card-cover|thumb)\b.*?</a>', dotAll: true).allMatches(html).toList();
+    for (var i = 0; i < carte.length; i++) {
+      final blk = carte[i];
       final t = blk.group(0)!;
+      // Il tipo (Manga, Manhwa, Manhua...) sta dopo la copertina, fra le
+      // etichette della scheda: fino alla carta dopo.
+      final dopo = html.substring(blk.end, i + 1 < carte.length ? carte[i + 1].start : html.length);
+      final tipo = RegExp(r'archive\?type=([a-z]+)', caseSensitive: false).firstMatch(dopo)?.group(1);
       final url = _attr(t, 'href');
       // il titolo sta in title= sull'<a>, in alternativa in alt= sull'<img>
       final title = _attr(t, 'title') ?? _attr(t, 'alt');
@@ -131,7 +137,7 @@ class MangaWorldScraper {
       if (url == null || title == null || title.isEmpty) continue;
       final id = _mangaId(url);
       if (id == null || !seen.add(id)) continue;
-      out.add(MwManga(url: url, title: _unescape(title).trim(), posterUrl: cover));
+      out.add(MwManga(url: url, title: _unescape(title).trim(), posterUrl: cover, tipo: tipo?.toLowerCase()));
     }
     return out;
   }
@@ -151,11 +157,22 @@ class MangaWorldScraper {
 
   // ---------- Capitoli ----------
 
-  Future<List<MwChapter>> chapters(String mangaUrl) async {
+  Future<List<MwChapter>> chapters(String mangaUrl) async => (await scheda(mangaUrl)).capitoli;
+
+  /// La pagina di un'opera: i capitoli e il tipo («manhwa»), se lo dice.
+  Future<({List<MwChapter> capitoli, String? tipo})> scheda(String mangaUrl) async {
     final r = await _get(mangaUrl);
-    if (r.statusCode != 200) return [];
-    return parseChapters(r.body, base);
+    if (r.statusCode != 200) return (capitoli: <MwChapter>[], tipo: null);
+    return (capitoli: parseChapters(r.body, base), tipo: parseTipo(r.body));
   }
+
+  /// Il tipo scritto sulla pagina di un'opera: `<dt>Tipo:</dt><dd><a
+  /// href=".../archive?type=manhwa">`. Non il primo `type=` della pagina:
+  /// in alto c'e' il filtro con tutti i tipi.
+  static String? parseTipo(String html) => RegExp(
+        r'Tipo:\s*</dt>\s*<dd>\s*<a[^>]*archive\?type=([a-z]+)',
+        caseSensitive: false,
+      ).firstMatch(html)?.group(1)?.toLowerCase();
 
   /// Righe `<a class="ch" href=.../read/<oid>>` con dentro
   /// `<span class="ch-name">Capitolo 100</span>` (nel DOM sono dal più recente
@@ -310,7 +327,7 @@ class MangaWorldScraper {
       sourceRef: refForManga(m),
       libraryId: libId,
       title: m.title,
-      type: 'manga',
+      type: tipoDaMangaWorld(m.tipo) ?? 'manga',
       posterUrl: m.posterUrl,
       seasons: 1,
     );
@@ -322,7 +339,11 @@ class MwManga {
   final String title;
   final String? posterUrl;
 
-  const MwManga({required this.url, required this.title, this.posterUrl});
+  /// Il tipo che scrive il sito: manga, manhwa, manhua, oneshot... null =
+  /// non si sa.
+  final String? tipo;
+
+  const MwManga({required this.url, required this.title, this.posterUrl, this.tipo});
 }
 
 class MwChapter {

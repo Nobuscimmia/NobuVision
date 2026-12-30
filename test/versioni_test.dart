@@ -17,10 +17,10 @@ import 'package:sqlite3/open.dart';
 
 const chat = -1007770001;
 
-TgMedia video(int msg, String nome, {int altezza = 0, String didascalia = '', int size = 0}) {
+TgMedia video(int msg, String nome, {int altezza = 0, String didascalia = '', int size = 0, int canale = chat}) {
   final info = parseName(nome);
   return TgMedia(
-    chatId: chat,
+    chatId: canale,
     messageId: msg,
     fileId: msg,
     title: info.title,
@@ -79,6 +79,175 @@ void main() {
       expect(chiaveFilm(titolo: 'Dune', anno: 2021), chiaveFilm(titolo: 'dune', anno: 2021));
       expect(chiaveFilm(titolo: 'Dune', anno: 2021), isNot(chiaveFilm(titolo: 'Dune', anno: 1984)));
       expect(chiaveFilm(titolo: 'Halloween', anno: 0), isNull, reason: 'senza anno non si sa');
+    });
+
+    test('il nome senza le sigle di lingua e qualita', () {
+      for (final n in [
+        'One Piece [SUB ITA]',
+        'One Piece (ITA)',
+        'One Piece - ITA',
+        'One Piece Sub Ita',
+        'One Piece (2023)',
+      ]) {
+        expect(nomeSenzaTag(n), 'One Piece', reason: n);
+      }
+      expect(nomeSenzaTag('Ita'), 'Ita', reason: 'non resta vuoto');
+      expect(nomeSenzaTag('Lazarus (ITA) [1080p]'), 'Lazarus');
+    });
+
+    test('quali titoli sono lo stesso, in tutti i canali', () {
+      List<List<int>> serie(List<TitoloDaUnire> t) => gruppiStessoTitolo(t, serie: true);
+      List<List<int>> film(List<TitoloDaUnire> t) => gruppiStessoTitolo(t, serie: false);
+      // Stessa scheda TMDB, anche con nomi diversi.
+      expect(film([TitoloDaUnire(1, tmdb: 7, titolo: 'Dune'), TitoloDaUnire(2, tmdb: 7, titolo: 'Dune Parte Uno')]), [
+        [1, 2],
+      ]);
+      // Senza scheda: il nome senza sigle e l'anno.
+      expect(
+        film([
+          const TitoloDaUnire(1, titolo: 'Dune (ITA)', anno: 2021),
+          const TitoloDaUnire(2, titolo: 'Dune', anno: 2021),
+          const TitoloDaUnire(3, titolo: 'Dune', anno: 1984),
+          const TitoloDaUnire(4, titolo: 'Dune', anno: 0),
+          const TitoloDaUnire(5, tmdb: 9, titolo: 'Dune', anno: 2022),
+        ]),
+        [
+          [1, 2, 5],
+        ],
+        reason: 'il 1984 e quello senza anno no; con la scheda un anno di scarto va',
+      );
+      // Le serie: anno vicino o non detto, ma lo stesso tipo.
+      expect(
+        serie([
+          const TitoloDaUnire(1, titolo: 'Dark (ITA)', anno: 2017, tipo: 'series'),
+          const TitoloDaUnire(2, titolo: 'Dark [SUB ITA]', tipo: 'series'),
+          const TitoloDaUnire(3, titolo: 'Dark', anno: 2017, tipo: 'anime'),
+        ]),
+        [
+          [1, 2],
+        ],
+      );
+      // Due schede diverse non si uniscono, neanche passando da un terzo.
+      expect(
+        serie([
+          const TitoloDaUnire(1, tmdb: 1, titolo: 'The Office', tipo: 'series'),
+          const TitoloDaUnire(2, titolo: 'The Office', tipo: 'series'),
+          const TitoloDaUnire(3, tmdb: 2, titolo: 'The Office', tipo: 'series'),
+        ]),
+        [
+          [1, 2],
+        ],
+      );
+    });
+  });
+
+  group('in tutti i canali', () {
+    const altro = -1007770002;
+    late AppDatabase db;
+    late MediaRepository repo;
+    late int libA, libB;
+    setUp(() async {
+      db = AppDatabase(NativeDatabase.memory());
+      repo = MediaRepository(db);
+      libA = (await repo.addTgChannel(chatId: chat, title: 'I miei film')).libraryId;
+      libB = (await repo.addTgChannel(chatId: altro, title: 'Altri film')).libraryId;
+    });
+    tearDown(() => db.close());
+
+    Future<List<MediaItem>> tutte() => db.select(db.mediaItems).get();
+    Future<List<MediaItem>> pagina(int lib) => repo.watchMedia(libraryId: lib).first;
+    Future<void> leggi(int lib, List<TgMedia> file) async {
+      final e = await indicizzaCanale(repo: repo, libraryId: lib, trovati: file, enrich: false);
+      await repo.pruneLibrary(lib, e.refs);
+    }
+
+    test('lo stesso film in due canali: un titolo, nelle pagine di tutti e due', () async {
+      final a = [video(10, 'Dune.2021.1080p.ITA.mkv')];
+      final b = [video(50, 'Dune (2021) 720p ENG.mkv', canale: altro), video(51, 'Arrival.2016.mkv', canale: altro)];
+      await leggi(libA, a);
+      await leggi(libB, b);
+      final dune = (await tutte()).where((m) => m.title == 'Dune').single;
+      expect((await repo.versioniDi(dune.id)).map((v) => v.langs), unorderedEquals(['ITA', 'ENG']));
+      expect((await pagina(libA)).map((m) => m.title), ['Dune']);
+      expect((await pagina(libB)).map((m) => m.title), unorderedEquals(['Dune', 'Arrival']));
+
+      // Rileggendo i due canali resta uno, con tutte e due le versioni.
+      await leggi(libB, b);
+      await leggi(libA, a);
+      expect((await tutte()).where((m) => m.title == 'Dune'), hasLength(1));
+      expect(await repo.versioniDi(dune.id), hasLength(2), reason: 'rileggere A non toglie la versione di B');
+    });
+
+    test('la stessa serie con nomi diversi in due canali: una serie, e le puntate nuove ci vanno', () async {
+      final a = [video(20, 'Dark (ITA) S01E01 1080p.mkv'), video(21, 'Dark (ITA) S01E02 1080p.mkv')];
+      final b = [
+        video(60, 'Dark S01E01 SUB ITA.mkv', canale: altro),
+        video(61, 'Dark S01E03 SUB ITA.mkv', canale: altro),
+      ];
+      await leggi(libA, a);
+      await leggi(libB, b);
+      Future<MediaItem> dark() async => (await tutte()).where((m) => m.hasEpisodes || m.type == 'series').single;
+      var d = await dark();
+      var ep = await repo.episodesOf(d.id);
+      expect(ep.map((e) => e.episode), [1, 2, 3]);
+      expect(await repo.versioniDi(d.id, episodeId: ep.first.id), hasLength(2));
+      expect((await pagina(libB)).map((m) => m.id), [d.id]);
+
+      // Rilettura completa di B: la serie non rinasce.
+      await leggi(libB, b);
+      await leggi(libA, a);
+      d = await dark();
+      expect((await repo.episodesOf(d.id)).map((e) => e.episode), [1, 2, 3]);
+
+      // Una puntata nuova in B (lettura dei soli file nuovi): va nella serie unita.
+      await indicizzaCanale(
+        repo: repo,
+        libraryId: libB,
+        enrich: false,
+        ultimoVisto: 61,
+        trovati: [
+          ...b,
+          video(62, 'Dark S01E04 SUB ITA.mkv', canale: altro),
+        ],
+      );
+      d = await dark();
+      expect((await repo.episodesOf(d.id)).map((e) => e.episode), [1, 2, 3, 4]);
+    });
+
+    test('se il canale del titolo unito va via, il titolo passa all altro', () async {
+      await leggi(libA, [video(20, 'Dark (ITA) S01E01.mkv'), video(21, 'Dark (ITA) S01E02.mkv')]);
+      await leggi(libB, [
+        video(60, 'Dark S01E01 SUB ITA.mkv', canale: altro),
+        video(61, 'Dark S01E03.mkv', canale: altro),
+      ]);
+      final ch = await repo.tgChannelByChatId(chat);
+      await repo.removeTgChannel(ch!.id);
+      final d = (await tutte()).single;
+      expect(d.libraryId, libB);
+      final ep = await repo.episodesOf(d.id);
+      expect(ep.map((e) => e.episode), [1, 3]);
+      expect(ep.every((e) => parseTgRef(e.sourceRef)!.chat == altro), isTrue);
+      expect(
+        (await db.select(db.versioni).get()).map((v) => parseTgRef(v.sourceRef)!.chat).toSet(),
+        isNot(contains(chat)),
+        reason: 'le versioni del canale tolto vanno via',
+      );
+
+      // E rileggendo B tutto resta com'e'.
+      await leggi(libB, [
+        video(60, 'Dark S01E01 SUB ITA.mkv', canale: altro),
+        video(61, 'Dark S01E03.mkv', canale: altro),
+      ]);
+      expect((await tutte()).single.id, d.id);
+    });
+
+    test('un film unito che sparisce dal suo canale passa all altro', () async {
+      await leggi(libA, [video(10, 'Dune.2021.1080p.ITA.mkv'), video(11, 'Arrival.2016.mkv')]);
+      await leggi(libB, [video(50, 'Dune (2021) 720p ENG.mkv', canale: altro)]);
+      final dune = (await tutte()).where((m) => m.title == 'Dune').single;
+      await leggi(libA, [video(11, 'Arrival.2016.mkv')]);
+      final dopo = await repo.itemById(dune.id);
+      expect((dopo?.libraryId, dopo?.sourceRef), (libB, tgRef(altro, 50)));
     });
   });
 

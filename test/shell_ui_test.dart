@@ -74,8 +74,8 @@ void main() {
     await prepara(tester, const Size(1400, 900));
     // In cima, le novita' piu' recenti (la lista e' lunga: quelle sotto si
     // costruiscono solo scorrendo, quindi qui si guardano le prime).
-    expect(find.text('Fumetti: copia da un altro canale, con le schede'), findsOneWidget);
-    expect(find.text('Un titolo solo, più qualità e lingue'), findsOneWidget);
+    expect(find.text('Ogni file nei canali con la sua scheda'), findsOneWidget);
+    expect(find.text('Sposta un titolo in un altro canale, dalla sua scheda'), findsOneWidget);
     expect(state.seenVersion, AppState.appVersion);
 
     // Quelle di prima restano, piu' giu'.

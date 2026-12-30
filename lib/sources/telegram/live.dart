@@ -39,6 +39,7 @@ import 'channel_context.dart';
 import 'doppioni.dart';
 import 'indexer.dart';
 import 'musica.dart';
+import 'schede_mancanti.dart';
 import 'tdlib.dart';
 import 'telegram_service.dart';
 
@@ -385,7 +386,12 @@ class LiveChannels {
         newestIndexed: finestra.massimo,
         itemCount: await repo.countInLibrary(c.libraryId),
       );
-      if (nuoviFile > 0) unawaited(RequestsBot.instance.avvisaArrivi());
+      if (nuoviFile > 0) {
+        unawaited(RequestsBot.instance.avvisaArrivi());
+        // File arrivati senza scheda (inoltrati o caricati a mano): la scheda
+        // si mette da sola.
+        SchedeMancanti.instance.dopoArrivi(repo);
+      }
       return nuoviFile;
     } finally {
       _inCorso.remove(c.chatId);

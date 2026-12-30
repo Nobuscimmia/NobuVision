@@ -302,8 +302,30 @@ int qualityRank(String q) {
   return base + (q.endsWith('HDR') ? 1 : 0);
 }
 
-/// L'ordine in cui si scrivono le lingue sull'etichetta.
-const langOrder = ['ITA', 'ENG', 'JAP', 'SUB ITA', 'SUB ENG'];
+/// Le lingue che si riconoscono nei nomi: la sigla, le sigle corte che la
+/// dicono e le parole intere. Per aggiungerne una basta una riga qui.
+/// ITA, ENG e JAP valgono ovunque nel nome (come sempre); le altre solo
+/// nella parte «tecnica», dopo l'anno o la qualita', perche' «por», «chi» o
+/// «spa» sono anche parole dei titoli.
+const lingueNote = <(String, String, String)>[
+  ('ITA', 'ita', 'italian|italiano'),
+  ('ENG', 'eng', 'english'),
+  ('JAP', 'jap|jpn', 'japanese|giapponese'),
+  ('SPA', 'spa|esp', 'spanish|espanol|español|castellano|latino'),
+  ('FRA', 'fra|fre', 'french|francais|français'),
+  ('GER', 'ger|deu', 'german|deutsch|tedesco'),
+  ('POR', 'por', 'portuguese|portugues|português|dublado'),
+  ('KOR', 'kor', 'korean|coreano'),
+  ('CHI', 'chi|chn', 'chinese|mandarin|cinese'),
+  ('RUS', 'rus', 'russian|russo'),
+];
+
+/// L'ordine in cui si scrivono le lingue sull'etichetta: prima l'audio, poi
+/// i sottotitoli.
+final langOrder = [
+  for (final l in lingueNote) l.$1,
+  for (final l in lingueNote) 'SUB ${l.$1}',
+];
 
 /// Le lingue scritte in un nome di file (o in una didascalia): audio ITA /
 /// ENG / JAP e sottotitoli SUB ITA / SUB ENG.
@@ -314,29 +336,23 @@ const langOrder = ['ITA', 'ENG', 'JAP', 'SUB ITA', 'SUB ENG'];
 Set<String> langsOf(String testo) {
   final n = ' ${testo.toLowerCase().replaceAll(RegExp(r'[._\-\[\]()+,]+'), ' ')} ';
   final out = <String>{};
-  if (RegExp(r' sub(s|bed|titles)? ?(ita|italian|italiano) | subita | sottotitoli ita').hasMatch(n)) {
-    out.add('SUB ITA');
+  var audio = n;
+  for (final (sigla, corte, parole) in lingueNote) {
+    final sub = RegExp(' sub(?:s|bed|titles)? ?(?:$corte|$parole)(?= )| sub(?:$corte)(?= )');
+    if (sub.hasMatch(n) || sigla == 'ITA' && n.contains(' sottotitoli ita')) out.add('SUB $sigla');
+    // Via i sottotitoli gia' letti: quello che resta e' audio.
+    audio = audio.replaceAll(sub, ' ');
   }
-  if (RegExp(r' sub(s|bed|titles)? ?(eng|english) | subeng ').hasMatch(n)) {
-    out.add('SUB ENG');
-  }
-  // Via i sottotitoli gia' letti, poi quello che resta e' audio.
-  final audio = n
-      .replaceAll(RegExp(r' sub(s|bed|titles)? ?(ita|italian|italiano|eng|english)(?= )'), ' ')
-      .replaceAll(RegExp(r' sub(ita|eng)(?= )'), ' ');
   // Le sigle (ITA, ENG) valgono ovunque. Le parole intere solo nella parte
   // "tecnica" del nome, dopo l'anno o la qualita': prima stanno nel TITOLO, e
   // «The Italian Job» non e' un film in italiano.
   final taglio = RegExp(r' ((19|20)\d{2}|2160p|1080[pi]?|720p?|480p|4k|uhd) ').firstMatch(audio);
   final coda = taglio == null ? '' : audio.substring(taglio.start);
-  if (RegExp(r' ita ').hasMatch(audio) || RegExp(r' (italian|italiano) ').hasMatch(coda)) {
-    out.add('ITA');
-  }
-  if (RegExp(r' eng ').hasMatch(audio) || RegExp(r' english ').hasMatch(coda)) {
-    out.add('ENG');
-  }
-  if (RegExp(r' (jap|jpn) ').hasMatch(audio) || RegExp(r' japanese ').hasMatch(coda)) {
-    out.add('JAP');
+  for (final (sigla, corte, parole) in lingueNote) {
+    final ovunque = sigla == 'ITA' || sigla == 'ENG' || sigla == 'JAP';
+    if (RegExp(' (?:$corte) ').hasMatch(ovunque ? audio : coda) || RegExp(' (?:$parole) ').hasMatch(coda)) {
+      out.add(sigla);
+    }
   }
   return out;
 }

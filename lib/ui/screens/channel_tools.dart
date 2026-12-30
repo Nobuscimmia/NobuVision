@@ -83,7 +83,7 @@ Future<void> mostraStrumentiCanale(
     case _Azione.riordina:
       await _riordina(context, repo, media);
     case _Azione.sposta:
-      await _sposta(context, repo, media);
+      await spostaInAltroCanale(context, repo, media);
     case _Azione.unisci:
       await _unisci(context, repo, media);
     case _Azione.cestino:
@@ -458,7 +458,10 @@ Future<void> _riordina(BuildContext context, MediaRepository repo, MediaItem med
 
 // ------------------------------------------------------------ sposta
 
-Future<void> _sposta(BuildContext context, MediaRepository repo, MediaItem media) async {
+/// «Sposta in un altro canale»: sceglie il canale, mostra cosa succedera' e
+/// sposta tutto il titolo (la serie intera, il film coi suoi tempi, l'opera
+/// coi capitoli) dopo la conferma. Anche dal tasto sulla scheda.
+Future<void> spostaInAltroCanale(BuildContext context, MediaRepository repo, MediaItem media) async {
   final admin = ChannelAdmin.instance;
   final episodi = await repo.episodesOf(media.id);
   final da = chatDiTitolo(media, episodi);

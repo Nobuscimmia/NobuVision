@@ -24,6 +24,7 @@ import '../widgets/carica_disco.dart';
 import '../widgets/copia_canale.dart';
 import '../widgets/copia_musica.dart';
 import '../widgets/controllo_totale.dart';
+import '../widgets/schede_mancanti.dart';
 import '../widgets/dividi_canali.dart';
 import '../widgets/musica_per_artista.dart';
 import '../widgets/poster_card.dart';
@@ -456,6 +457,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
                         icon: const Icon(Icons.rule_folder_rounded, size: 18),
                         label: Text(t('split.btn')),
                       ),
+                      TastoSchedeMancanti(repo: widget.repo),
                     ],
                     TextButton.icon(
                       onPressed: _scegliDaIscritti,

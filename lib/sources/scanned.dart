@@ -6,9 +6,11 @@
 /// una volta sola invece che copiato due volte.
 library;
 
-import 'package:drift/drift.dart' show BooleanExpressionOperators;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 
+import '../data/db/database.dart' show MediaItemsCompanion;
 import '../data/models.dart';
+import '../library/tipo_lettura.dart';
 import '../library/trash.dart';
 import '../library/versioni.dart';
 import '../data/repository.dart';
@@ -69,6 +71,11 @@ class ScannedItem {
   /// stanno nella sorgente (su Telegram, il numero del messaggio).
   final int order;
 
+  /// Su Telegram: il file ha la sua scheda (locandina coi dati) nel canale.
+  /// false = arrivato da solo (inoltrato o caricato a mano): la scheda la si
+  /// mette dopo (sources/telegram/schede_mancanti.dart).
+  final bool scheda;
+
   const ScannedItem({
     required this.ref,
     required this.title,
@@ -91,6 +98,7 @@ class ScannedItem {
     this.link = '',
     this.ownTitle = '',
     this.order = 0,
+    this.scheda = true,
   });
 
   /// Il brano di un album, o uno dei brani di un artista.
@@ -144,7 +152,7 @@ class ScannedItem {
   bool get isEpisode => episode != null;
 
   /// Il capitolo di un manga: come una puntata, ma di un fumetto.
-  bool get isChapter => (type == 'manga' || type == 'comic') && episode != null;
+  bool get isChapter => tipiDaLeggere.contains(type) && episode != null;
 
   /// Due puntate con la stessa chiave sono della stessa serie. I manga hanno
   /// le loro: un manga e l'anime che ne e' tratto si chiamano uguale.
@@ -155,7 +163,13 @@ class ScannedItem {
     // Un titolo senza lettere latine (giapponese, coreano) darebbe una
     // chiave vuota, cioe' la stessa per tutti.
     if (k.isEmpty) k = 'x${title.trim().toLowerCase().hashCode.abs()}';
-    return type == 'manga' ? 'manga$k' : type == 'comic' ? 'fumetto$k' : k;
+    // Manga, manhwa e manhua insieme: basta un capitolo che dice «manhwa»
+    // per cambiare il tipo, non per spezzare l'opera in due.
+    return type == 'manga' || type == 'manhwa' || type == 'manhua'
+        ? 'manga$k'
+        : type == 'comic'
+        ? 'fumetto$k'
+        : k;
   }
 }
 
@@ -212,6 +226,9 @@ Future<IndexResult> indicizzaTrovati({
   // Contano lo stesso per capire cosa e' una serie, quindi si saltano solo
   // al momento di salvarli.
   final nascosti = sourceType == 'tg' ? await repo.refNascosti() : const <String>{};
+  // Le serie di questo canale unite a quella di un altro (stessa serie in piu'
+  // canali, o con piu' nomi): le loro puntate vanno li'.
+  final unite = sourceType == 'tg' ? await repo.serieUnite() : const <String, int>{};
 
   // 1. divide: puntate da una parte, titoli singoli dall'altra
   final serie = <String, List<ScannedItem>>{};
@@ -235,7 +252,7 @@ Future<IndexResult> indicizzaTrovati({
                 ..where((m) => m.sourceType.equals(sourceType) & m.sourceRef.equals(seriesRef(k)))
                 ..limit(1))
               .getSingleOrNull();
-      if (c != null) gia.add(k);
+      if (c != null || unite.containsKey(seriesRef(k))) gia.add(k);
     }
   }
   serie.removeWhere((k, v) {
@@ -286,26 +303,46 @@ Future<IndexResult> indicizzaTrovati({
     }
     final manga = gruppo.first.isChapter;
     final musica = gruppo.first.isTrack;
-    final id = await repo.upsertRemote(
-      sourceType: sourceType,
-      sourceRef: serieRef,
-      libraryId: libraryId,
-      title: titolo,
-      // Un album e' musica coi dischi (`seasons` >= 1: vedi `isAlbum`).
-      type: manga
-          ? gruppo.first.type
-          : musica
-          ? 'music'
-          : 'series',
-      year: anno,
-      seasons: manga ? 0 : stagioniTotali,
-    );
-    nuovi.add(id);
+    final unita = manga || musica ? null : unite[serieRef];
+    if (unita != null) {
+      // La serie e' gia' dentro un'altra: le puntate vanno li', e la scheda
+      // (titolo, locandina) resta quella del titolo unito.
+      final c = await repo.itemById(unita);
+      if (c != null && stagioniTotali > c.seasons) {
+        await (repo.db.update(
+          repo.db.mediaItems,
+        )..where((m) => m.id.equals(unita))).write(MediaItemsCompanion(seasons: Value(stagioniTotali)));
+      }
+    }
+    final id =
+        unita ??
+        await repo.upsertRemote(
+          sourceType: sourceType,
+          sourceRef: serieRef,
+          libraryId: libraryId,
+          title: titolo,
+          // Un album e' musica coi dischi (`seasons` >= 1: vedi `isAlbum`).
+          type: manga
+              ? tipoDelGruppo(gruppo.map((g) => g.type))
+              : musica
+              ? 'music'
+              : 'series',
+          year: anno,
+          seasons: manga ? 0 : stagioniTotali,
+        );
     refs.add(serieRef);
-    indizi[id] = gruppo.firstWhere(
-      (m) => m.tmdbId != null || m.cover != null || m.genres.isNotEmpty,
-      orElse: () => gruppo.first,
-    );
+    if (manga && unita == null) {
+      // Un capitolo nuovo dice «manhwa»: l'opera gia' presente cambia tipo.
+      final tipo = tipoDelGruppo(gruppo.map((g) => g.type));
+      if (tipo == 'manhwa' || tipo == 'manhua') await repo.impostaTipoLettura(id, tipo);
+    }
+    if (unita == null) nuovi.add(id);
+    if (unita == null) {
+      indizi[id] = gruppo.firstWhere(
+        (m) => m.tmdbId != null || m.cover != null || m.genres.isNotEmpty,
+        orElse: () => gruppo.first,
+      );
+    }
 
     var ordinati = [...gruppo]
       ..sort((a, b) {
@@ -340,7 +377,12 @@ Future<IndexResult> indicizzaTrovati({
         ];
       }
     }
-    await _etichette(repo, id, gruppo, aggiungi: incrementale);
+    await _etichette(repo, id, gruppo, aggiungi: incrementale || unita != null);
+    if (sourceType == 'tg' && !manga && !musica && unita == null) {
+      // «nuovo» = arrivato adesso (lettura dal vivo): si sistema da solo; il
+      // pregresso aspetta il tasto.
+      await repo.impostaMeta(id, 'senza_scheda', gruppo.any((g) => !g.scheda) ? (incrementale ? 'nuovo' : true) : null);
+    }
     // Lo stesso capitolo caricato due volte (un caricamento ripetuto) e' un
     // capitolo solo: si tiene il primo, l'altro sarebbe una riga doppia.
     final visti = <int>{};
@@ -393,6 +435,9 @@ Future<IndexResult> indicizzaTrovati({
     refs.add(m.ref);
     indizi[id] = m;
     await _etichette(repo, id, [m]);
+    if (sourceType == 'tg' && m.type == 'movie') {
+      await repo.impostaMeta(id, 'senza_scheda', m.scheda ? null : (incrementale ? 'nuovo' : true));
+    }
     // Un film in piu' tempi: i tempi si salvano come "puntate" del film, cosi'
     // il player li fa partire uno dopo l'altro e ricorda dove si era rimasti.
     if (m.parts.length > 1) {
