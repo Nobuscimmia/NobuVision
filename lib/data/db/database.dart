@@ -270,8 +270,25 @@ class AppDatabase extends _$AppDatabase {
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
+          // Fino alla 0.4.31 nessun indice: le puntate di un titolo si
+          // cercavano scorrendo tutta la tabella, e con decine di migliaia
+          // di file il Controllo totale passava minuti solo li' (e ogni
+          // titolo cancellato scorreva puntate e versioni per la cascata).
+          // IF NOT EXISTS: la prima volta li crea, poi non costa niente.
+          for (final indice in indici) {
+            await customStatement(indice);
+          }
         },
       );
+
+  static const indici = [
+    'CREATE INDEX IF NOT EXISTS episodi_titolo ON episodes (media_id, season, episode)',
+    'CREATE INDEX IF NOT EXISTS episodi_file ON episodes (source_ref)',
+    'CREATE INDEX IF NOT EXISTS titoli_libreria ON media_items (library_id)',
+    'CREATE INDEX IF NOT EXISTS titoli_fonte ON media_items (source_type, source_ref)',
+    'CREATE INDEX IF NOT EXISTS versioni_titolo ON versioni (media_id)',
+    'CREATE INDEX IF NOT EXISTS versioni_puntata ON versioni (episode_id)',
+  ];
 
   static QueryExecutor _open() {
     return LazyDatabase(() async {

@@ -5,6 +5,24 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.32 — 31 dicembre 2026
+
+### Più veloce: i controlli dei canali, anche con centinaia di migliaia di file
+- Il **Controllo totale** (e la ricerca dei doppi) la prima volta legge ogni canale da capo e se ne **salva l'elenco dei
+  file**; dalla volta dopo chiede a Telegram solo i messaggi arrivati nel frattempo. Un canale di centomila file
+  voleva mille domande a Telegram e più di un'ora: ora, se non è arrivato niente, una sola.
+- I file cancellati escono dall'elenco da soli (dalle notizie di Telegram mentre l'app è aperta). Per quelli
+  cancellati ad app chiusa, una volta al mese si rilegge tutto da capo; e prima di togliere un doppio l'app
+  controlla che la copia da tenere ci sia ancora: se non c'è, le altre restano.
+- Dopo aver tolto i doppi non si rilegge più tutto il canale: si tolgono dalla libreria solo i messaggi cancellati.
+- Il database ha finalmente i suoi **indici**: le puntate di un titolo si trovano subito, senza scorrere tutte quelle
+  della libreria. Sulla libreria di prova (17.000 titoli, 83.000 puntate) il passo del controllo che raccoglie titoli e
+  puntate di ogni canale è passato da **186 secondi a pochi secondi**, e il tempo cresce col numero dei file invece che
+  col suo quadrato. Ne guadagnano anche cancellare titoli, aggiornare i canali e aprire le schede.
+- Dove: Telegram, «Controllo totale». La prima volta dopo l'aggiornamento è lunga come prima (si fa l'elenco).
+
+---
+
 ## 0.4.31 — 30 dicembre 2026
 
 ### Nuovo: ogni file nei canali con la sua scheda

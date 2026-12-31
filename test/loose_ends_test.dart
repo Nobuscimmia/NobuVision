@@ -58,8 +58,11 @@ class TgFinto implements TelegramCanale {
   @override
   Future<void> scrivi(int chat, int msg, String testo) => throw UnimplementedError();
 
+  /// Messaggi gia' spariti dal canale (cancellati da un'altra parte).
+  final spariti = <int>{};
+
   @override
-  Future<bool> esiste(int chat, int msg) => throw UnimplementedError();
+  Future<bool> esiste(int chat, int msg) async => !spariti.contains(msg) && !cancellati.contains(msg);
 
   @override
   Future<int> nuovaScheda({required int verso, required UploadCard scheda, bool silenzioso = true}) =>
@@ -484,6 +487,23 @@ void main() {
       expect(tg.richieste, [100, 100, 50]);
       expect(tg.cancellati.toSet(), {for (var i = 1; i <= 250; i++) 1000 + i});
       expect(admin.occupato, isFalse);
+    });
+
+    test('la copia da tenere non c e piu: le altre restano', () async {
+      // L'elenco del canale e' salvato da giorni: nel frattempo qualcuno ha
+      // cancellato la copia che si voleva tenere.
+      final tmp = await Directory.systemTemp.createTemp('nobudoppi');
+      addTearDown(() => tmp.delete(recursive: true));
+      final tg = TgFinto()..spariti.add(1);
+      final admin = ChannelAdmin(cartella: tmp.path, tg: tg, passo: Duration.zero);
+      final piano = PianoDoppi(-100, 4, trovaDoppi(const [
+        FileCanale(1, 'a.mkv', 5),
+        FileCanale(2, 'a.mkv', 5),
+        FileCanale(3, 'b.mkv', 7),
+        FileCanale(4, 'b.mkv', 7),
+      ]));
+      expect(await admin.cancellaDoppi(piano), 1);
+      expect(tg.cancellati, [4]);
     });
 
     test('senza conferma non si cancella niente', () async {

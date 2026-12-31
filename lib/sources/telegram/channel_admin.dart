@@ -46,6 +46,7 @@ import '../../data/repository.dart';
 import 'channel_context.dart';
 import 'copia_fumetti.dart' show cardaFumetto;
 import 'copie_film.dart';
+import 'elenco_canale.dart';
 import 'indexer.dart';
 import 'musica.dart';
 import 'musica_riordino.dart';
@@ -2003,21 +2004,41 @@ class ChannelAdmin extends ChangeNotifier {
   /// Si legge e basta: puo' andare mentre una copia lavora, senza
   /// aspettarla e senza toccare quello che la copia mostra. [letti]: quanti
   /// file ha gia' trovato; [basta]: vero per smettere.
-  Future<List<FileCanale>> leggiFileCanale(int chat, {void Function(int)? letti, bool Function()? basta}) async {
+  ///
+  /// Dalla seconda volta legge solo i messaggi arrivati dopo l'ultima (vedi
+  /// [ElenchiCanali]); [daCapo] rilegge tutto.
+  Future<List<FileCanale>> leggiFileCanale(
+    int chat, {
+    void Function(int)? letti,
+    bool Function()? basta,
+    bool daCapo = false,
+  }) async {
+    final vecchio = daCapo ? null : elenchi.valido(chat);
+    final gia = vecchio?.file.length ?? 0;
     final out = <FileCanale>[];
-    await _scorri(
+    var fino = vecchio?.fino ?? 0;
+    final finito = await _scorri(
       chat,
       (id, m) {
+        if (id > fino) fino = id;
         final f = TelegramService.mediaDaMessaggio(m);
         if (f != null) out.add(FileCanale(id, f.fileName, f.size));
-        return out.length;
+        return gia + out.length;
       },
       libero: true,
       letti: letti,
       basta: basta,
+      fino: vecchio?.fino ?? 0,
     );
-    return out;
+    if (!finito) return vecchio == null ? out : ElenchiCanali.unisci(out, vecchio);
+    final tutti = vecchio == null ? out : ElenchiCanali.unisci(out, vecchio);
+    elenchi.salva(chat, ElencoCanale(fino, vecchio?.completo ?? DateTime.now(), tutti));
+    if (vecchio != null) diag('canali: $chat letto dal suo elenco, ${out.length} file nuovi su ${tutti.length}');
+    return tutti;
   }
+
+  /// Gli elenchi dei file dei canali, per non rileggerli da capo.
+  late final ElenchiCanali elenchi = ElenchiCanali(p.join(_dir.path, 'elenchi'));
 
   // ---------- il turno fra un lavoro e l'altro
 
@@ -2103,7 +2124,11 @@ class ChannelAdmin extends ChangeNotifier {
 
   /// I messaggi di [chat] a cui punta la libreria (titoli e puntate, pezzi
   /// compresi).
-  static Future<Set<int>> messaggiInLibreria(MediaRepository repo, int chat) async {
+  static Future<Set<int>> messaggiInLibreria(MediaRepository repo, int chat) async =>
+      (await messaggiInLibreriaPerCanale(repo))[chat] ?? <int>{};
+
+  /// Come [messaggiInLibreria], per tutti i canali in un giro solo.
+  static Future<Map<int, Set<int>>> messaggiInLibreriaPerCanale(MediaRepository repo) async {
     final righe = await repo.db
         .customSelect(
           "SELECT source_ref AS r FROM media_items WHERE source_type = 'tg' "
@@ -2111,33 +2136,33 @@ class ChannelAdmin extends ChangeNotifier {
           "JOIN media_items m ON m.id = e.media_id WHERE m.source_type = 'tg'",
         )
         .get();
-    final out = <int>{};
+    final out = <int, Set<int>>{};
     for (final riga in righe) {
       final r = parseTgRef(riga.read<String>('r'));
-      if (r != null && r.chat == chat) out.addAll(r.pieces);
+      if (r != null) out.putIfAbsent(r.chat, () => <int>{}).addAll(r.pieces);
     }
     return out;
   }
 
   /// Tutti i file di [chat], dal piu' recente al piu' vecchio.
-  Future<List<FileCanale>> _leggiFile(int chat) async {
-    final out = <FileCanale>[];
-    await _scorri(chat, (id, m) {
-      final f = TelegramService.mediaDaMessaggio(m);
-      if (f != null) out.add(FileCanale(id, f.fileName, f.size));
-      return out.length;
-    });
-    return out;
-  }
+  Future<List<FileCanale>> _leggiFile(int chat) => leggiFileCanale(
+        chat,
+        basta: () => _ferma,
+        letti: (n) => _avanza('admin.reading', args: {'n': n}),
+      );
 
   /// Passa in rassegna TUTTI i messaggi di [chat] (quelli ancora in salita
   /// no), dal piu' recente. [per] ritorna quanti ne ha presi, per dirlo.
-  Future<void> _scorri(
+  ///
+  /// [fino]: si ferma al primo messaggio gia' visto (id non oltre questo).
+  /// Vero se e' arrivato in fondo (o a [fino]), falso se fermato prima.
+  Future<bool> _scorri(
     int chat,
     int Function(int id, Map<String, dynamic> m) per, {
     bool libero = false,
     void Function(int)? letti,
     bool Function()? basta,
+    int fino = 0,
   }) async {
     final td = TdCanale();
     final c = TelegramService.instance.client;
@@ -2179,10 +2204,15 @@ class ChannelAdmin extends ChangeNotifier {
         }
         vuoti = 0;
         falliti = 0;
+        var arrivato = false;
         for (final m in msgs) {
           da = (m['id'] as num).toInt();
           // Un messaggio che sta ancora salendo non e' un doppio di niente.
           if (m['sending_state'] != null) continue;
+          if (fino > 0 && da <= fino) {
+            arrivato = true;
+            break;
+          }
           presi = per(da, m);
         }
         if (libero) {
@@ -2190,7 +2220,9 @@ class ChannelAdmin extends ChangeNotifier {
         } else {
           _avanza('admin.reading', args: {'n': presi});
         }
+        if (arrivato) return true;
       }
+      return vuoti >= 3;
     } finally {
       if (!libero) c.invia({'@type': 'closeChat', 'chat_id': chat});
     }
@@ -2273,12 +2305,24 @@ class ChannelAdmin extends ChangeNotifier {
     _occupa();
     var tolti = 0;
     try {
-      final tutti = [for (final g in piano.gruppi) ...g.daTogliere];
+      // L'elenco del canale puo' essere di qualche giorno fa: se la copia
+      // da tenere non c'e' piu', le altre non sono doppi e restano.
+      final gruppi = <GruppoDoppi>[];
+      for (final g in piano.gruppi) {
+        if (_ferma) break;
+        if (await tg.esiste(piano.chat, g.tenuto)) {
+          gruppi.add(g);
+        } else {
+          diag('canali: «${g.nome}» non ha piu\' la copia da tenere, le altre restano');
+        }
+      }
+      final tutti = [for (final g in gruppi) ...g.daTogliere];
       _avanza('admin.phase.doubles', fatti: 0, totali: tutti.length);
       // A blocchi: Telegram ne accetta cento per richiesta.
       for (var i = 0; i < tutti.length && !_ferma; i += 100) {
         final blocco = tutti.sublist(i, i + 100 > tutti.length ? tutti.length : i + 100);
         await tg.cancella(piano.chat, blocco);
+        elenchi.dimentica(piano.chat, blocco.toSet());
         tolti += blocco.length;
         _avanza('admin.phase.doubles', fatti: tolti, totali: tutti.length);
         if (i + 100 < tutti.length) await tg.pausa(const Duration(seconds: 1));

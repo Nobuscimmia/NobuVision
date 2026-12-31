@@ -488,6 +488,7 @@ class LiveChannels {
       if (isTdError(r)) spariti.add(id);
     }
     if (spariti.isEmpty) return;
+    ChannelAdmin.instance.elenchi.dimentica(chat, spariti);
     final tolti = await togliMessaggi(repo, chat, spariti);
     if (tolti > 0) diag('live: $tolti voci tolte dopo la cancellazione su Telegram');
   }

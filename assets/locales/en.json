@@ -816,6 +816,8 @@
   "vfs.letter_busy": "Letter {l}: is already used by another drive. Pick another one here.",
   "vfs.off": "Turn the virtual drive on first with the switch above.",
   "vfs.mount_failed": "Could not mount the drive: {e}",
+  "news.veloce.t": "Much faster channel checks",
+  "news.veloce.d": "The Total check and the other channel checks are now much faster, even with hundreds of thousands of files. The first time the app reads each channel from the start and saves its list of files; from then on it only reads the messages that arrived in the meantime, and removes deleted files from the list by itself. Once a month it reads everything again from the start. The library also finds a title’s episodes right away, without going through all of them. Where: Telegram, “Total check”.",
   "news.cards.t": "Every file in your channels with its card",
   "news.cards.d": "A file that lands in a channel without a card (you forward it, you upload it by hand) now gets one by itself: the app finds the details on TMDB, posts the poster with the metadata in the same channel and puts the file back under it, removing the original. For what was already there, the “Add missing cards” button fixes them all after showing you which ones. Where: Telegram, at the top next to “One channel per type”.",
   "news.move.t": "Move a title to another channel, from its page",

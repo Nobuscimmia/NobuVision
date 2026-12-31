@@ -816,6 +816,8 @@
   "vfs.letter_busy": "La lettera {l}: è già usata da un altro disco. Scegline un'altra qui accanto.",
   "vfs.off": "Accendi prima il disco virtuale con l'interruttore qui sopra.",
   "vfs.mount_failed": "Non sono riuscito a montare il disco: {e}",
+  "news.veloce.t": "Controlli dei canali molto più veloci",
+  "news.veloce.d": "Il Controllo totale e gli altri controlli dei canali ora sono molto più veloci, anche con centinaia di migliaia di file. La prima volta l’app legge ogni canale da capo e se ne salva l’elenco dei file; dalla volta dopo legge solo i messaggi arrivati nel frattempo, e i file cancellati li toglie dall’elenco da sola. Una volta al mese rilegge tutto da capo. Anche la libreria trova le puntate di un titolo subito, senza scorrerle tutte. Dove: Telegram, «Controllo totale».",
   "news.cards.t": "Ogni file nei canali con la sua scheda",
   "news.cards.d": "Un file che arriva in un canale senza scheda (lo inoltri tu, lo carichi a mano) ora la riceve da solo: l’app trova i dati su TMDB, pubblica la locandina coi metadati nello stesso canale e ci rimette sotto il file, togliendo l’originale. Per quello che c’era già c’è il tasto «Metti le schede mancanti», che li sistema tutti dopo averti mostrato quali sono. Dove: Telegram, in alto accanto a «Un canale per tipo».",
   "news.move.t": "Sposta un titolo in un altro canale, dalla sua scheda",

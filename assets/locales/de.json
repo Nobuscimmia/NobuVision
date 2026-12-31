@@ -816,6 +816,8 @@
   "vfs.letter_busy": "Der Buchstabe {l}: wird schon von einem anderen Laufwerk benutzt. Wähle hier einen anderen.",
   "vfs.off": "Schalte zuerst das virtuelle Laufwerk mit dem Schalter oben ein.",
   "vfs.mount_failed": "Das Laufwerk konnte nicht eingebunden werden: {e}",
+  "news.veloce.t": "Viel schnellere Kanalprüfungen",
+  "news.veloce.d": "Die Gesamtprüfung und die anderen Kanalprüfungen sind jetzt viel schneller, auch bei Hunderttausenden von Dateien. Beim ersten Mal liest die App jeden Kanal von Anfang an und speichert seine Dateiliste; danach liest sie nur noch die inzwischen eingetroffenen Nachrichten und entfernt gelöschte Dateien selbst aus der Liste. Einmal im Monat liest sie alles neu von Anfang an. Auch die Bibliothek findet die Folgen eines Titels sofort, ohne alle durchzugehen. Wo: Telegram, „Gesamtprüfung“.",
   "news.cards.t": "Jede Datei in den Kanälen mit ihrer Karte",
   "news.cards.d": "Eine Datei, die ohne Karte in einem Kanal landet (du leitest sie weiter, du lädst sie von Hand hoch), bekommt jetzt von selbst eine: die App sucht die Daten bei TMDB, veröffentlicht das Poster mit den Metadaten im selben Kanal und setzt die Datei darunter, das Original wird entfernt. Für das, was schon da war, gibt es die Taste „Fehlende Karten ergänzen“, die alle ordnet, nachdem sie dir gezeigt hat, welche es sind. Wo: Telegram, oben neben „Ein Kanal pro Typ“.",
   "news.move.t": "Einen Titel von seiner Seite aus in einen anderen Kanal verschieben",

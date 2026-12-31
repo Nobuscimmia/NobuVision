@@ -28,6 +28,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Variable;
+
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
@@ -337,6 +339,8 @@ class ControlloTotale extends ChangeNotifier {
       final giusti = <CopiaFile>{};
       final versioni = <FileVersione>[];
       var serie = 0;
+      // Quello che la libreria conosce di ogni canale: letto una volta sola.
+      Map<int, Set<int>>? tuttiInLibreria;
       totali = elenco.length;
       fatti = 0;
       for (final c in elenco) {
@@ -366,7 +370,9 @@ class ControlloTotale extends ChangeNotifier {
             if (_ferma) return null;
             file[c.chat] = f;
             n = f.length;
-            libreria[c.chat] = await (porte.inLibreria ?? ChannelAdmin.messaggiInLibreria)(repo, c.chat);
+            libreria[c.chat] = porte.inLibreria != null
+                ? await porte.inLibreria!(repo, c.chat)
+                : (tuttiInLibreria ??= await ChannelAdmin.messaggiInLibreriaPerCanale(repo))[c.chat] ?? <int>{};
             for (final x in await (porte.titoli ?? _titoliVeri)(repo, c.chat)) {
               final giusto = (x.m.isManga ? canaleDelTipo(tipoTitolo(x.m), perTipo) : perTipo[tipoTitolo(x.m)])?.id;
               if (giusto == c.chat) giusti.addAll(x.msg.map((m) => (chat: c.chat, msg: m)));
@@ -537,8 +543,16 @@ class ControlloTotale extends ChangeNotifier {
         final tolti = await _aTurno(() => (porte.togli ?? _togliVero)(PianoDoppi(chat, 0, gruppi)));
         conti['doppi'] = (conti['doppi'] ?? 0) + tolti;
         // I file tolti non sono piu' versioni da scegliere nel lettore.
-        await repo.togliVersioniDeiMessaggi(chat, {for (final g in gruppi) ...g.daTogliere});
-        await (porte.rileggi ?? LiveChannels.instance.rileggi)(chat);
+        final via = {for (final g in gruppi) ...g.daTogliere};
+        await repo.togliVersioniDeiMessaggi(chat, via);
+        // Prima si rileggeva tutto il canale (ore, con centomila file). Non
+        // serve: dei doppi resta sempre la copia che la libreria conosce, e
+        // basta togliere dalla libreria i messaggi cancellati.
+        if (porte.rileggi != null) {
+          await porte.rileggi!(chat);
+        } else {
+          await togliMessaggi(repo, chat, via);
+        }
       } catch (e) {
         conti['errori'] = (conti['errori'] ?? 0) + 1;
         errore = '$e';
@@ -736,12 +750,24 @@ class ControlloTotale extends ChangeNotifier {
     final c = await repo.tgChannelByChatId(chat);
     if (c == null) return const [];
     final items = await (repo.db.select(repo.db.mediaItems)..where((m) => m.libraryId.equals(c.libraryId))).get();
+    // Le puntate di tutta la libreria in una domanda sola, non una per titolo.
+    final puntate = <int, List<String>>{};
+    final righe = await repo.db
+        .customSelect(
+          'SELECT e.media_id AS m, e.source_ref AS r FROM episodes e '
+          'JOIN media_items i ON i.id = e.media_id WHERE i.library_id = ?',
+          variables: [Variable.withInt(c.libraryId)],
+        )
+        .get();
+    for (final r in righe) {
+      puntate.putIfAbsent(r.read<int>('m'), () => []).add(r.read<String>('r'));
+    }
     final out = <({MediaItem m, Set<int> msg})>[];
     for (final m in items) {
       if (m.sourceType != 'tg') continue;
       final msg = <int>{...?parseTgRef(m.sourceRef)?.pieces};
-      for (final e in await repo.episodesOf(m.id)) {
-        msg.addAll(parseTgRef(e.sourceRef)?.pieces ?? const []);
+      for (final ref in puntate[m.id] ?? const <String>[]) {
+        msg.addAll(parseTgRef(ref)?.pieces ?? const []);
       }
       out.add((m: m, msg: msg));
     }
