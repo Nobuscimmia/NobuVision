@@ -201,6 +201,37 @@ void main() {
       expect(m.file?.artista, 'In This Moment');
       expect(m.file?.secondi, 231);
     });
+
+    // 1 gennaio 2027: «ha trovato l'album, fa vedere le canzoni, pero' non
+    // le inoltra», e la fila chiedeva lo stesso disco ogni venti minuti.
+    test('le canzoni mandate come file sono canzoni lo stesso', () {
+      Map<String, dynamic> doc(String nome, String tipo) => {
+        'id': 6,
+        'is_outgoing': false,
+        'date': 1767000000,
+        'content': {
+          '@type': 'messageDocument',
+          'document': {'file_name': nome, 'mime_type': tipo, 'document': {'size': 30000000}},
+          'caption': {'text': ''},
+        },
+      };
+      expect(messaggioBot(doc('01 - Usseewa.flac', 'audio/flac')).file?.audio, isTrue);
+      expect(messaggioBot(doc('Ado - Odo.mp3', 'application/octet-stream')).file?.audio, isTrue);
+      expect(messaggioBot(doc('Film.mkv', 'video/x-matroska')).file?.audio, isFalse);
+      expect(branoArrivato(const FileBot('01 - Usseewa.flac', 1, audio: true)), (titolo: 'Usseewa', artista: ''));
+      expect(branoArrivato(const FileBot('Ado - 03. Odo.flac', 1, audio: true)), (titolo: 'Odo', artista: 'Ado'));
+      expect(branoArrivato(const FileBot('12 Show.mp3', 1, audio: true)), (titolo: 'Show', artista: ''));
+    });
+
+    test('nel registro cosa ha mandato il bot', () {
+      final scheda = messaggioBot({
+        'id': 7,
+        'is_outgoing': false,
+        'date': 1,
+        'content': {'@type': 'messagePhoto', 'caption': {'text': 'Album: Ado\'s Utattemita Album 2'}},
+      });
+      expect(cosaHaMandato([scheda]), '1 messaggi, 1 foto, testo «Album: Ado\'s Utattemita Album 2»');
+    });
   });
 
   group('il disco chiesto al bot', () {

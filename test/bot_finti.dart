@@ -234,6 +234,10 @@ class BotFinti implements TdPorta {
   var appMenuRifiutata = false;
   var appDallaChat = true;
 
+  /// Come Wicked dal 29 dicembre 2026: il pulsante del menu e' «menu://…» e
+  /// il numero dell'app aperta arriva scritto come testo (int64).
+  var comeWickedOggi = false;
+
   /// I bot che non rispondono piu' a niente.
   final zitti = <int>{};
 
@@ -444,13 +448,17 @@ class BotFinti implements TdPorta {
           '@type': 'userFullInfo',
           'bot_info': {
             'menu_button': r['user_id'] == 100 + wicked
-                ? {'text': 'Apri', 'url': 'https://tma.example/app'}
+                ? {'text': 'Apri', 'url': comeWickedOggi ? 'menu://https//tma.example/' : 'https://tma.example/app'}
                 : {'text': '', 'url': ''},
           },
         };
       case 'getWebAppUrl' when appMenuRifiutata:
         return {'@type': 'error', 'code': 400, 'message': 'Invalid URL specified'};
       case 'openWebApp' when appMenuRifiutata && !appDallaChat:
+        return {'@type': 'error', 'code': 400, 'message': 'Invalid URL specified'};
+      case 'openWebApp' when comeWickedOggi:
+        return {'@type': 'webAppInfo', 'launch_id': '7700000000000000077', 'url': 'https://tma.example/#tgWebAppData=dallachat'};
+      case 'getWebAppUrl' when comeWickedOggi:
         return {'@type': 'error', 'code': 400, 'message': 'Invalid URL specified'};
       case 'openWebApp' when appMenuRifiutata:
         return {'@type': 'webAppInfo', 'launch_id': 77, 'url': '${r['url']}#tgWebAppData=dallachat'};

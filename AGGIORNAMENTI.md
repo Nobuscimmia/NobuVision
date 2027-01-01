@@ -5,6 +5,25 @@ nascono dalle idee di **TeeJay**, l'app di **KiraOkabe**, riscritte da zero in D
 
 ---
 
+## 0.4.33 — 1 gennaio 2027
+
+### Corretto: la musica chiesta al bot non arrivava nel canale
+- Il bot della musica ha cominciato a mandare le canzoni **come file** (un .flac, un .mp3 «come documento») invece che
+  come messaggio audio: l'app vedeva la scheda dell'album, aspettava le canzoni senza riconoscerle, diceva «il bot non
+  risponde» e richiedeva lo stesso disco all'infinito. Ora un file audio è una canzone, comunque arrivi, e titolo e
+  artista li prende dal nome del file anche quando comincia col numero della traccia («01 - Titolo.flac»).
+- Quando il bot non manda canzoni, il registro dice cosa ha mandato, per capire subito un bot che cambia modo.
+- «Riprovo fra un'ora» ora vuol dire un'ora: il giro dei canali di ogni venti minuti svegliava prima del tempo la fila
+  della musica (e quella dei film e degli anime), che tornava a tempestare il bot.
+
+### Corretto: WickedArchivioBot si fermava a ogni titolo
+- Aprendo l'app del bot, Telegram dà il numero dell'apertura scritto come testo (è un numero molto grande): l'app si
+  aspettava una cifra e ogni titolo finiva con «type 'String' is not a subtype of type 'num?'». Ora li legge tutti e due.
+- Il pulsante dell'app di Wicked ha un indirizzo «menu://…» che si apre solo dalla chat: l'app ci va subito, senza
+  chiedere prima a Telegram nel modo che falliva ogni volta.
+
+---
+
 ## 0.4.32 — 31 dicembre 2026
 
 ### Più veloce: i controlli dei canali, anche con centinaia di migliaia di file

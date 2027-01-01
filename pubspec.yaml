@@ -1,7 +1,7 @@
 name: nobuvision
 description: "NobuVision - media center nativo multipiattaforma."
 publish_to: 'none'
-version: 0.4.32+46
+version: 0.4.33+47
 
 environment:
   sdk: ^3.12.2

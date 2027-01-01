@@ -250,6 +250,22 @@ void main() {
       expect(tg.richieste.any((r) => r['@type'] == 'closeWebApp' && r['web_app_launch_id'] == 77), isTrue);
     });
 
+    // 1 gennaio 2027: «dall'archivio di Wicked non inoltra i messaggi degli
+    // anime». Ogni titolo finiva con «type 'String' is not a subtype...».
+    test('Wicked oggi: «menu://» si apre dalla chat, col numero dell app scritto come testo', () async {
+      final c = apri('WickedArchivioBot');
+      await c.apri();
+      tg.comeWickedOggi = true;
+      expect(await c.indirizzoApp(), 'https://tma.example/#tgWebAppData=dallachat');
+      expect(tg.richieste.where((r) => r['@type'] == 'getWebAppUrl'), isEmpty, reason: 'fallisce sempre: non si chiede');
+      c.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        tg.richieste.any((r) => r['@type'] == 'closeWebApp' && r['web_app_launch_id'] == 7700000000000000077),
+        isTrue,
+      );
+    });
+
     test('un nome che non e\' un bot', () async {
       await expectLater(
         apri('qualcuno').apri(),
@@ -475,4 +491,11 @@ void main() {
       await tester.runAsync(() => repo.db.close());
     });
   }
+
+  test('i numeri grandi di TDLib arrivano come testo (il launch_id di Wicked)', () {
+    expect(numeroTd('8123456789012345678'), 8123456789012345678);
+    expect(numeroTd(42), 42);
+    expect(numeroTd(null), isNull);
+    expect(numeroTd('x'), isNull);
+  });
 }

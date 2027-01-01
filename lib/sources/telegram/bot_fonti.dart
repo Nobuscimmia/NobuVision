@@ -145,6 +145,16 @@ String statoIscrizione(Map<String, dynamic>? s) => switch (s?['@type']) {
 
 final _linkNudo = RegExp(r'(?:https?://|(?:t|telegram)\.me/)[^\s<>()"]+', caseSensitive: false);
 
+/// Un numero di TDLib: i numeri grandi (int64, come il `launch_id` di
+/// un'app aperta) arrivano scritti come testo. Pura.
+int? numeroTd(Object? x) => switch (x) {
+  final num n => n.toInt(),
+  final String s => int.tryParse(s),
+  _ => null,
+};
+
+final _estensioniAudio = RegExp(r'\.(mp3|flac|m4a|aac|ogg|opus|wav|alac|wma)$', caseSensitive: false);
+
 /// Un messaggio di TDLib come lo mostra la pagina «Bot». Pura.
 MessaggioBot messaggioBot(Map<String, dynamic> m) {
   final c = (m['content'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -172,12 +182,14 @@ MessaggioBot messaggioBot(Map<String, dynamic> m) {
     case 'messageDocument':
       final d = ft(c['document']);
       final nome = '${d['file_name'] ?? ''}';
+      final tipo = '${d['mime_type'] ?? ''}';
       file = FileBot(
         nome,
         byte(ft(d['document'])),
-        video:
-            '${d['mime_type'] ?? ''}'.startsWith('video/') ||
-            RegExp(r'\.(mkv|mp4|avi|webm|m4v|ts)$', caseSensitive: false).hasMatch(nome),
+        video: tipo.startsWith('video/') || RegExp(r'\.(mkv|mp4|avi|webm|m4v|ts)$', caseSensitive: false).hasMatch(nome),
+        // Una canzone mandata come file (un .flac, o un .mp3 «come documento»):
+        // e' una canzone lo stesso. Titolo e artista li da' il nome del file.
+        audio: tipo.startsWith('audio/') || _estensioniAudio.hasMatch(nome),
       );
     case 'messageAudio':
       final a = ft(c['audio']);
@@ -552,11 +564,15 @@ class ChatBot extends ChangeNotifier {
         'reply_to': null,
       });
       if (!isTdError(r)) {
-        if ((r['launch_id'] as num?)?.toInt() case final id? when id != 0) _appAperte.add(id);
+        if (numeroTd(r['launch_id']) case final id? when id != 0) _appAperte.add(id);
         return '${r['url'] ?? ''}';
       }
     }
-    final r = await _conParametri({'@type': 'getWebAppUrl', 'bot_user_id': userId, 'url': url});
+    // «menu://…» (il pulsante del menu di Wicked) non e' un indirizzo da
+    // firmare: si apre solo dalla chat. Chiederlo qui falliva sempre.
+    final r = url.startsWith('menu://')
+        ? {'@type': 'error', 'message': 'Invalid URL specified'}
+        : await _conParametri({'@type': 'getWebAppUrl', 'bot_user_id': userId, 'url': url});
     if (!isTdError(r)) return '${r['url'] ?? ''}';
     // «Invalid URL specified» (Wicked dal 28 dicembre 2026): si prova come
     // la apre Telegram stesso, poi le altre strade.
@@ -572,7 +588,7 @@ class ChatBot extends ChangeNotifier {
       'reply_to': null,
     });
     if (!isTdError(dentro) && '${dentro['url'] ?? ''}'.isNotEmpty) {
-      if ((dentro['launch_id'] as num?)?.toInt() case final id? when id != 0) _appAperte.add(id);
+      if (numeroTd(dentro['launch_id']) case final id? when id != 0) _appAperte.add(id);
       diag('bot $username: app $dove aperta dalla chat');
       return '${dentro['url']}';
     }

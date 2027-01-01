@@ -711,7 +711,9 @@ class FilaBot extends ChangeNotifier {
     _leggi();
     _guardaUscite();
     notifyListeners();
-    if (attiva) _parti();
+    // In pausa (il bot e' fermo, il limite di oggi): non la sveglia il giro
+    // dei canali di ogni venti minuti.
+    if (attiva && !(_sveglia?.isActive ?? false)) _parti();
   }
 
   // ---------- il giro

@@ -299,15 +299,33 @@ bool risultatoDelDisco(Map r, DiscoDeezer d) {
       chiaveMusica('${r['description'] ?? ''}').contains(chiaveMusica(d.artista));
 }
 
-/// Titolo e artista di un brano arrivato: dai tag, o da «Artista - Titolo.mp3».
+/// Titolo e artista di un brano arrivato: dai tag, o dal nome del file
+/// («Artista - Titolo.mp3», «01 - Titolo.flac», «Artista - 01 - Titolo»).
 /// Pura.
 ({String titolo, String artista}) branoArrivato(FileBot f) {
   if (f.titolo.isNotEmpty) return (titolo: f.titolo, artista: f.artista);
-  final nome = p.basenameWithoutExtension(f.nome);
+  final numero = RegExp(r'^\s*\d{1,3}\s*(?:[-.)_]\s*|\s+)');
+  var nome = p.basenameWithoutExtension(f.nome).replaceFirst(numero, '');
   final i = nome.indexOf(' - ');
-  return i < 0
-      ? (titolo: nome, artista: f.artista)
-      : (titolo: nome.substring(i + 3).trim(), artista: nome.substring(0, i).trim());
+  if (i < 0) return (titolo: nome.trim(), artista: f.artista);
+  return (
+    titolo: nome.substring(i + 3).replaceFirst(numero, '').trim(),
+    artista: nome.substring(0, i).trim(),
+  );
+}
+
+/// Quello che il bot ha mandato dopo la domanda, in una riga: file, foto e
+/// testo. Pura.
+String cosaHaMandato(List<MessaggioBot> arrivati) {
+  final file = [for (final m in arrivati) if (m.file != null) m.file!];
+  final testi = [for (final m in arrivati) if (m.file == null && m.testo.trim().isNotEmpty) m.testo.trim()];
+  return [
+    '${arrivati.length} messaggi',
+    if (file.isNotEmpty) '${file.length} file (${file.take(2).map((f) => '«${f.nome}»').join(', ')})',
+    if (arrivati.any((m) => m.foto)) '${arrivati.where((m) => m.foto).length} foto',
+    if (arrivati.any((m) => m.pulsanti.isNotEmpty)) 'pulsanti',
+    if (testi.isNotEmpty) 'testo «${testi.last.length > 80 ? testi.last.substring(0, 80) : testi.last}»',
+  ].join(', ');
 }
 
 class EsitoDisco {
@@ -369,7 +387,11 @@ Future<EsitoDisco> chiediDisco(ChatBot chat, DiscoDeezer d, {Duration pazienza =
           await Future.delayed(chat.passo);
         }
         final tutti = brani.values.toList()..sort((a, b) => a.id.compareTo(b.id));
-        if (tutti.isEmpty) return EsitoDisco(finito ? 'assente' : 'muto');
+        if (tutti.isEmpty) {
+          // Nel registro cosa ha mandato, per capire un bot che cambia modo.
+          return EsitoDisco(finito ? 'assente' : 'muto',
+              detto: cosaHaMandato([for (final m in chat.messaggi) if (m.id > dopo && !m.mio) m]));
+        }
         return EsitoDisco('ok', scheda: scheda, brani: tutti);
       } finally {
         chat.segna('');
@@ -772,7 +794,9 @@ class FilaMusica extends ChangeNotifier {
   Future<void> riprendiDaSoli() async {
     _leggi();
     notifyListeners();
-    if (attiva) _parti();
+    // Sta gia' aspettando (il bot non risponde: «riprovo fra un'ora»): il
+    // giro di ogni venti minuti dei canali non lo sveglia prima.
+    if (attiva && !(_sveglia?.isActive ?? false)) _parti();
   }
 
   /// Per mostrare nella ricerca cosa c'e' gia' nel canale.
